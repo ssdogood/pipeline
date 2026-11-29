@@ -6,6 +6,7 @@ Shared utilities: config loading, vault-backed credentials, manifests, paths.
 from __future__ import annotations
 
 import csv
+import fnmatch
 import json
 import shutil
 from datetime import date, timedelta
@@ -34,6 +35,7 @@ FAILURE_STATUSES = frozenset({"failed"})
 
 # ------------------------------------------------------------------- schema helpers
 
+
 def _valid_folder_segment(folder: str) -> str:
     """Validate that `folder` is a safe single path segment."""
     if not isinstance(folder, str):
@@ -48,12 +50,14 @@ def _valid_folder_segment(folder: str) -> str:
         raise SchemaError("folder cannot be a URL")
     return folder
 
+
 # --------------------------------------------------- settings knob registry
 # PT-040 Phase 2: the strict registry-based schema. Every legal knob is
 # declared in dpl/lib/knob_registry.py; unknown keys at ANY level refuse
 # loudly naming the file, section and key - the old design rule
 # "unknown keys are tolerated" (silently ignored typos) is DEAD by
 # design decision 2026-11-20.
+
 
 def build_settings_schema() -> Schema:
     """Compile the knob registry into a strict schema (no catch-alls).
@@ -73,7 +77,7 @@ def build_settings_schema() -> Schema:
 
     def knob_validator(spec: dict) -> And:
         t = spec["type"]
-        if t == "zstd_level":                       # special: int 1-22
+        if t == "zstd_level":  # special: int 1-22
             return And(int, lambda n: 1 <= n <= 22)
         checks = [t]
         if spec.get("positive"):
@@ -113,6 +117,7 @@ def build_settings_schema() -> Schema:
 
 SETTINGS_SCHEMA = build_settings_schema()
 
+
 # ------------------------------------------------------- unknown-knob guard
 def validate_unknown_knobs(raw: dict, source: str) -> None:
     """Pre-pass: refuse anything the registry doesn't know, loudly.
@@ -137,8 +142,9 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
                 f"{RETIRED_SETTINGS_SECTIONS[section]}"
             )
         if section not in SETTINGS_KNOBS:
-            known = ", ".join(sorted(
-                list(SETTINGS_KNOBS) + list(RETIRED_SETTINGS_SECTIONS)))
+            known = ", ".join(
+                sorted(list(SETTINGS_KNOBS) + list(RETIRED_SETTINGS_SECTIONS))
+            )
             raise ValueError(
                 f"{source}: unknown settings section '{section}'. "
                 f"Legal sections: {known}. "
@@ -159,6 +165,7 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
                     f"dpl/lib/knob_registry.py first."
                 )
 
+
 def normalize_settings(settings: dict) -> dict | None:
     """Post-validation fix-ups. Currently: derive runs_root default.
 
@@ -177,6 +184,7 @@ def normalize_settings(settings: dict) -> dict | None:
 def runs_dir(runs_root: str | Path, load_date: date, folder: str) -> Path:
     """Manifest archive path: <runs_root>/<date>/<folder> (mirrors landing)."""
     return Path(runs_root) / load_date.isoformat() / folder
+
 
 # ------------------------------------------------------------------- dedup
 def parse_dedup_spec(spec: Any) -> dict:
@@ -241,8 +249,7 @@ def parse_dedup_spec(spec: Any) -> dict:
             columns = [c[1:].strip() for c in negatives]
             if any(not c for c in columns):
                 raise ValueError(
-                    "dedup_columns: exclusion entry with no column name "
-                    "(bare '-')"
+                    "dedup_columns: exclusion entry with no column name (bare '-')"
                 )
             return {"mode": "exclude", "columns": [c.lower() for c in columns]}
 
@@ -252,6 +259,7 @@ def parse_dedup_spec(spec: Any) -> dict:
         f"dedup_columns must be a keyword ('none'/'all') or a list of "
         f"column names, got {type(spec).__name__}"
     )
+
 
 # ------------------------------------------------------------------- sort
 def parse_sort_spec(cell: str | None) -> list[tuple[str, str]]:
@@ -280,7 +288,8 @@ def parse_sort_spec(cell: str | None) -> list[tuple[str, str]]:
         if not tok:
             raise ValueError(
                 f"sort_order: empty token in '{cell}' "
-                f"(consecutive '|' or stray whitespace)")
+                f"(consecutive '|' or stray whitespace)"
+            )
 
         direction = "asc"
         if tok.endswith("-"):
@@ -291,28 +300,39 @@ def parse_sort_spec(cell: str | None) -> list[tuple[str, str]]:
 
         if not tok:
             raise ValueError(
-                f"sort_order: bare direction sign in '{token}' "
-                f"(no column name)")
+                f"sort_order: bare direction sign in '{token}' (no column name)"
+            )
         if tok.endswith(("-", "+")):
             # catches 'col--' and 'col-+' after the first strip
             raise ValueError(
-                f"sort_order: malformed token '{token}' "
-                f"(multiple trailing signs)")
+                f"sort_order: malformed token '{token}' (multiple trailing signs)"
+            )
 
         result.append((tok.lower(), direction))
     return result
 
+
 # ------------------------------------------------- CSV registries (M1)
-SCHEMA_MASTER_COLUMNS = ["folder", "connection_name", "schema", 
-                         "table_name", "column_seq", "column_name",
-                         "dtype", "description", "policy_flags"]
+SCHEMA_MASTER_COLUMNS = [
+    "folder",
+    "connection_name",
+    "schema",
+    "table_name",
+    "column_seq",
+    "column_name",
+    "dtype",
+    "description",
+    "policy_flags",
+]
 TABLE_RULES_COLUMNS = ["folder", "table_name", "dedup_columns", "sort_order"]
-CELL_SEPARATOR = "|"          # multi-value cells: never comma (see spec D3.2)
+CELL_SEPARATOR = "|"  # multi-value cells: never comma (see spec D3.2)
 
 PENDING_FILE = CONFIG_DIR / "_pending.yaml"
 
-def _read_registry_csv(path: str | Path, expected_header: list[str],
-                       required: bool) -> list[tuple[int, list[str]]] | None:
+
+def _read_registry_csv(
+    path: str | Path, expected_header: list[str], required: bool
+) -> list[tuple[int, list[str]]] | None:
     """Read a registry CSV into (lineno, cells) tuples.
 
     - '#' as the FIRST non-blank character of a line marks a comment (D3.2)
@@ -324,8 +344,8 @@ def _read_registry_csv(path: str | Path, expected_header: list[str],
     if not p.exists():
         if required:
             raise FileNotFoundError(
-                f"Registry file not found: {p} "
-                f"(expected header: {expected_header})")
+                f"Registry file not found: {p} (expected header: {expected_header})"
+            )
         return None
 
     rows: list[tuple[int, list[str]]] = []
@@ -338,8 +358,8 @@ def _read_registry_csv(path: str | Path, expected_header: list[str],
             if not header_seen:
                 if [c.lower() for c in cells] != expected_header:
                     raise ValueError(
-                        f"{p}:{lineno}: header must be {expected_header}, "
-                        f"got {cells}")
+                        f"{p}:{lineno}: header must be {expected_header}, got {cells}"
+                    )
                 header_seen = True
                 continue
             if len(cells) != len(expected_header):
@@ -347,11 +367,13 @@ def _read_registry_csv(path: str | Path, expected_header: list[str],
                     f"{p}:{lineno}: expected {len(expected_header)} cells, "
                     f"got {len(cells)}: {cells} "
                     f"(hint: does a value contain a comma? cell values must be comma-free - use '.' inside dtype notation, "
-                    f"e.g. Decimal(12.2) not Decimal(12,2), and '|' between multi-values)")
+                    f"e.g. Decimal(12.2) not Decimal(12,2), and '|' between multi-values)"
+                )
             rows.append((lineno, cells))
     if not header_seen:
         raise ValueError(f"{p}: no header row found")
     return rows
+
 
 def _parse_flags(cell: str) -> dict:
     """Parse 'k=v|k2|k3=v3' policy_flags into a dict."""
@@ -366,32 +388,53 @@ def _parse_flags(cell: str) -> dict:
             flags[part.lower()] = True
     return flags
 
+
 def _check_master_row(path, lineno, cells):
     (folder, conn, schema, table, seq, column, dtype, *_rest) = cells
     if not (folder and conn and schema and table and column and dtype):
-        raise ValueError(
-            f"{path}:{lineno}: table-level identity cells cannot be empty")
+        raise ValueError(f"{path}:{lineno}: table-level identity cells cannot be empty")
     try:
         int(seq)
     except (TypeError, ValueError):
         raise ValueError(f"{path}:{lineno}: column_seq must be an integer")
 
-def _insert_master_row(master, path, lineno, folder, conn, schema, table,
-                       seq, column, dtype, description, flags):
+
+def _insert_master_row(
+    master,
+    path,
+    lineno,
+    folder,
+    conn,
+    schema,
+    table,
+    seq,
+    column,
+    dtype,
+    description,
+    flags,
+):
     key = f"{folder}.{table}".lower()
-    entry = master.setdefault(key, {
-        "columns": {}, "descriptions": {}, "flags": {},
-        "connection": conn, "schema": schema})
+    entry = master.setdefault(
+        key,
+        {
+            "columns": {},
+            "descriptions": {},
+            "flags": {},
+            "connection": conn,
+            "schema": schema,
+        },
+    )
     col = column.lower()
     if col in entry["columns"]:
-        raise ValueError(
-            f"{path}:{lineno}: duplicate column '{col}' for '{key}'")
+        raise ValueError(f"{path}:{lineno}: duplicate column '{col}' for '{key}'")
     entry["columns"][col] = dtype.lower()
     entry["descriptions"][col] = description or None
     entry["flags"][col] = _parse_flags(flags)
 
-def load_schema_master(auto_path: str | Path,
-                        ad_path: str | Path | None = None) -> dict:
+
+def load_schema_master(
+    auto_path: str | Path, ad_path: str | Path | None = None
+) -> dict:
     """Load and merge auto (generated) + ad (hand-maintained) master CSVs.
 
     auto_path is required. ad_path optional (absent -> no AD tables).
@@ -410,27 +453,60 @@ def load_schema_master(auto_path: str | Path,
     for lineno, cells in rows:
         (folder, conn, schema, table, seq, column, dtype, description, flags) = cells
         _check_master_row(auto_path, lineno, cells)
-        _insert_master_row(master, auto_path, lineno, folder, conn, schema,
-                           table, seq, column, dtype, description, flags)
+        _insert_master_row(
+            master,
+            auto_path,
+            lineno,
+            folder,
+            conn,
+            schema,
+            table,
+            seq,
+            column,
+            dtype,
+            description,
+            flags,
+        )
 
     # -- ad file: merge with disjointness check --
     if ad_path is not None:
-        ad_rows = _read_registry_csv(ad_path, SCHEMA_MASTER_COLUMNS,
-                                     required=False)
+        ad_rows = _read_registry_csv(ad_path, SCHEMA_MASTER_COLUMNS, required=False)
         if ad_rows is not None:
             for lineno, cells in ad_rows:
-                (folder, conn, schema, table, seq, column,
-                 dtype, description, flags) = cells
+                (
+                    folder,
+                    conn,
+                    schema,
+                    table,
+                    seq,
+                    column,
+                    dtype,
+                    description,
+                    flags,
+                ) = cells
                 _check_master_row(ad_path, lineno, cells)
                 key = f"{folder}.{table}".lower()
                 if key in master:
                     raise ValueError(
                         f"table '{key}' exists in BOTH {auto_path} and "
-                        f"{ad_path} - remove it from one of them")
-                _insert_master_row(master, ad_path, lineno, folder, conn,
-                                   schema, table, seq, column, dtype,
-                                   description, flags)
+                        f"{ad_path} - remove it from one of them"
+                    )
+                _insert_master_row(
+                    master,
+                    ad_path,
+                    lineno,
+                    folder,
+                    conn,
+                    schema,
+                    table,
+                    seq,
+                    column,
+                    dtype,
+                    description,
+                    flags,
+                )
     return master
+
 
 def load_table_rules(path: str | Path) -> dict | None:
     """Load the curated table rules CSV. OPTIONAL (D3).
@@ -452,8 +528,7 @@ def load_table_rules(path: str | Path) -> dict | None:
     for lineno, (folder, table, dedup_cell, sort_cell) in rows:
         key = f"{folder}.{table}".lower()
         if key in rules:
-            raise ValueError(
-                f"{path}:{lineno}: duplicate rules entry for '{key}'")
+            raise ValueError(f"{path}:{lineno}: duplicate rules entry for '{key}'")
 
         dedup_parsed = None
         if dedup_cell:
@@ -468,26 +543,33 @@ def load_table_rules(path: str | Path) -> dict | None:
 
         sort_spec = parse_sort_spec(sort_cell)
 
-        rules[key] = {"dedup": dedup_parsed,
-                      "sort_spec": sort_spec,
-                      "sort_cols": [c for c, _d in sort_spec],
-                      "raw_dedup": dedup_cell}
+        rules[key] = {
+            "dedup": dedup_parsed,
+            "sort_spec": sort_spec,
+            "sort_cols": [c for c, _d in sort_spec],
+            "raw_dedup": dedup_cell,
+        }
 
     return rules
+
 
 def _reject_retired_keys(cfg: dict) -> None:
     """Config keys that moved elsewhere (e.g. dedup -> table_rules_oracle_to_stg.csv)
     must fail loudly if they reappear - silent ignore is drift."""
     offenders = [
-        (i, k) for i, t in enumerate(cfg.get("tables", []))
-        for k in RETIRED_TABLE_KEYS if k in t
+        (i, k)
+        for i, t in enumerate(cfg.get("tables", []))
+        for k in RETIRED_TABLE_KEYS
+        if k in t
     ]
     if offenders:
         detail = ", ".join(f"tables[{i}].{k}" for i, k in offenders)
         raise ValueError(
             f"retired config key(s) present: {detail}. "
             f"These now live in the env folder's extractors/table_rules_oracle_to_stg.csv - remove them "
-            f"from config yaml.")
+            f"from config yaml."
+        )
+
 
 def validate_rules_references(schema_master: dict, rules: dict | None) -> None:
     """Every rules column (dedup keys, sort columns) must exist in the master.
@@ -507,22 +589,20 @@ def validate_rules_references(schema_master: dict, rules: dict | None) -> None:
         available = set(entry["columns"])
         mode = rule["dedup"]["mode"] if rule["dedup"] else "none"
         if mode in ("include", "exclude"):
-            missing = [c for c in rule["dedup"]["columns"]
-                       if c not in available]
+            missing = [c for c in rule["dedup"]["columns"] if c not in available]
             if missing:
-                problems.append(
-                    f"{key}: dedup column(s) {missing} not in master")
+                problems.append(f"{key}: dedup column(s) {missing} not in master")
         for c, _direction in rule["sort_spec"]:
             if c not in available:
                 problems.append(f"{key}: sort column '{c}' not in master")
 
     if problems:
         raise ValueError(
-            "table_rules references unknown columns:\n  - "
-            + "\n  - ".join(problems))
+            "table_rules references unknown columns:\n  - " + "\n  - ".join(problems)
+        )
 
-def validate_master_vs_config(cfg: dict, schema_master: dict,
-                              source_type: str) -> None:
+
+def validate_master_vs_config(cfg: dict, schema_master: dict, source_type: str) -> None:
     """Master-CSV table-level fields must match config.yaml. Strict fail.
 
     Only checks tables whose connection type is `source_type` - the master
@@ -538,18 +618,26 @@ def validate_master_vs_config(cfg: dict, schema_master: dict,
         key = f"{conn['folder']}.{t['name']}".lower()
         entry = schema_master.get(key)
         if entry is None:
-            problems.append(f"configured table '{key}' absent from master CSV "
-                           f"- run: python -m lib.generate_schemas --force")
+            problems.append(
+                f"configured table '{key}' absent from master CSV "
+                f"- run: python -m lib.generate_schemas --force"
+            )
             continue
         if entry["connection"].lower() != t["connection"].lower():
-            problems.append(f"{key}: connection is '{t['connection']}' in "
-                            f"config but '{entry['connection']}' in master")
+            problems.append(
+                f"{key}: connection is '{t['connection']}' in "
+                f"config but '{entry['connection']}' in master"
+            )
         if entry["schema"].lower() != t["schema"].lower():
-            problems.append(f"{key}: schema is '{t['schema']}' in config "
-                            f"but '{entry['schema']}' in master")
+            problems.append(
+                f"{key}: schema is '{t['schema']}' in config "
+                f"but '{entry['schema']}' in master"
+            )
     if problems:
-        raise ValueError("master CSV inconsistent with config.yaml:\n  - "
-                         + "\n  - ".join(problems))
+        raise ValueError(
+            "master CSV inconsistent with config.yaml:\n  - " + "\n  - ".join(problems)
+        )
+
 
 # ---------------------------------------------------- pending ledger (D5)
 def read_pending(path: str | Path | None = None) -> dict:
@@ -558,6 +646,7 @@ def read_pending(path: str | Path | None = None) -> dict:
     if not p.exists():
         return {}
     return yaml.safe_load(p.read_text()) or {}
+
 
 def update_pending(findings: list[dict], path: str | Path | None = None) -> dict:
     """Record undocumented-column findings; bump counters.
@@ -574,12 +663,13 @@ def update_pending(findings: list[dict], path: str | Path | None = None) -> dict
         e["last_seen"] = today
         e["occurrences"] += 1
         pending[key] = e
-    Path(path).write_text(yaml.safe_dump(pending, sort_keys=True)) if path \
-        else PENDING_FILE.write_text(yaml.safe_dump(pending, sort_keys=True))
+    Path(path).write_text(
+        yaml.safe_dump(pending, sort_keys=True)
+    ) if path else PENDING_FILE.write_text(yaml.safe_dump(pending, sort_keys=True))
     return pending
 
-def reconcile_pending(schema_master: dict,
-                       path: str | Path | None = None) -> list[str]:
+
+def reconcile_pending(schema_master: dict, path: str | Path | None = None) -> list[str]:
     """Drop ledger entries whose column now exists in the master CSV.
 
     Returns the resolved keys - the 'you finished something' report.
@@ -611,7 +701,8 @@ def validate_config_folders(cfg: dict) -> None:
     if not isinstance(cfg, dict) or not isinstance(cfg.get("connections"), dict):
         raise ValueError(
             "config is missing or invalid (load_config failed upstream) - "
-            "fix the config error reported in the log before running")
+            "fix the config error reported in the log before running"
+        )
 
     folders_seen: dict[str, str] = {}  # folder -> connection_name
 
@@ -632,18 +723,26 @@ def validate_config_folders(cfg: dict) -> None:
 
     cfg["folder_validated"] = True
 
+
 # secrets/ may hold ONLY the vault files and the machine-managed dirs.
 # Anything else is treated as a suspected plaintext password file and
 # stops the run before any connection is opened (2026-11-05 policy).
+# PT-048: the staging key bin (stg_keys-<env>.bin) is machine-managed
+# alongside the vaults - accepted by PATTERN, not a frozen name, so the
+# validator never needs the environment resolver (no import-time
+# coupling, no circular import) and any environment's bin passes.
 ALLOWED_SECRET_FILES = frozenset({"secrets.fernet.bin", "secrets.sops.yaml"})
+ALLOWED_SECRET_FILES_PATTERN = "stg_keys-*.bin"
 ALLOWED_SECRET_DIRS = frozenset({"backups", "logs"})
+
 
 def validate_secrets_layout() -> None:
     """Refuse to run when secrets/ contains unexpected entries.
 
     Passwords live ONLY in the vaults. Hidden files (macOS .DS_Store,
     the tool's transient .tmp files) are ignored; everything else that
-    is not the two vault files or backups//logs/ raises, naming the
+    is not the two vault files, a PT-048 staging-key bin
+    (stg_keys-<env>.bin), or backups//logs/ raises, naming the
     offenders. Raises ValueError; called by the extractors at startup.
     """
     if not SECRET_DIR.is_dir():
@@ -655,17 +754,21 @@ def validate_secrets_layout() -> None:
         if entry.is_dir():
             if entry.name not in ALLOWED_SECRET_DIRS:
                 offenders.append(entry.name + "/")
-        elif entry.name not in ALLOWED_SECRET_FILES:
+        elif entry.name not in ALLOWED_SECRET_FILES and not fnmatch.fnmatch(
+            entry.name, ALLOWED_SECRET_FILES_PATTERN
+        ):
             offenders.append(entry.name)
     if offenders:
         raise ValueError(
             f"secrets/ contains unexpected entries: {offenders}. Only the "
-            f"vault files (secrets.fernet.bin, secrets.sops.yaml) and the "
+            f"vault files (secrets.fernet.bin, secrets.sops.yaml), the "
+            f"staging key bin (stg_keys-<env>.bin, PT-048), and the "
             f"machine-managed dirs (backups/, logs/) may exist there. "
             f"Passwords now live in the vault - add or rotate them with: "
             f"./vault.sh scan <env>. Delete legacy plaintext password "
             f"files by hand once their secrets are vaulted."
         )
+
 
 def table_collision_check(cfg: dict) -> None:
     """Detect tables with same (folder, table_name) → silent overwrite risk.
@@ -680,7 +783,9 @@ def table_collision_check(cfg: dict) -> None:
         try:
             folder = cfg["connections"][conn_name]["folder"]
         except KeyError:
-            raise ValueError(f"Connection '{conn_name}' in table '{table_cfg['name']}' not found")
+            raise ValueError(
+                f"Connection '{conn_name}' in table '{table_cfg['name']}' not found"
+            )
 
         table_key = f"{folder}:{table_cfg['name'].lower()}"
         if table_key in seen:
@@ -691,6 +796,7 @@ def table_collision_check(cfg: dict) -> None:
                 "Rename one table or use a different folder for its connection."
             )
         seen[table_key] = f"{conn_name}.{table_cfg['schema']}.{table_cfg['name']}"
+
 
 # ------------------------------------------------------------------- loaders
 def load_config(path: str, schema: Schema) -> dict | None:
@@ -711,7 +817,7 @@ def load_config(path: str, schema: Schema) -> dict | None:
         log.error("validation error in %s: %s", path, e)
         return None
 
-    _reject_retired_keys(cfg)     # NEW - raises ValueError
+    _reject_retired_keys(cfg)  # NEW - raises ValueError
     return cfg
 
 
@@ -735,19 +841,22 @@ def load_settings(path: str) -> dict | None:
         settings = load_config(path, SETTINGS_SCHEMA)
         return normalize_settings(settings) if settings else settings
     if isinstance(raw, dict):
-        validate_unknown_knobs(raw, path)   # raises loudly - house pattern
+        validate_unknown_knobs(raw, path)  # raises loudly - house pattern
     settings = load_config(path, SETTINGS_SCHEMA)
     return normalize_settings(settings) if settings else settings
+
 
 # --------------------------------------------------------------- landing i/o
 def landing_dir(landing_root: str | Path, load_date: date, source: str) -> Path:
     """Build landing path: <root>/<date>/<source>."""
     return Path(landing_root) / load_date.isoformat() / source
 
+
 def write_manifest(directory: Path, name: str, payload: dict) -> None:
     """Write a JSON manifest into the directory. Creates dir if needed."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"_manifest_{name}.json").write_text(json.dumps(payload, indent=2))
+
 
 def clean_scratch(root: Path) -> None:
     """Remove all *.parquet files from scratch (transient files)."""
@@ -755,13 +864,14 @@ def clean_scratch(root: Path) -> None:
     for f in root.glob("*.parquet"):
         f.unlink()
 
+
 def _prune_date_dirs(root: Path, days: int, what: str) -> None:
     """Remove YYYY-MM-DD-named subdirectories older than `days`.
 
     NON-date subdirectories are DELIBERATELY EXEMPT: runs/ and history/
     (manifest archive, SQLite) live under the staging root alongside the
     landing date-dirs. Their survival depends on failing the date-name
-        check below - locked by tests/unit/test_common.py::test_prune_protects_non_date_dirs. 
+        check below - locked by tests/unit/test_common.py::test_prune_protects_non_date_dirs.
     Never relax this to 'delete everything older than cutoff'.
     """
     cutoff = (date.today() - timedelta(days=days)).isoformat()
@@ -788,8 +898,8 @@ def prune_old_runs(root: Path, days: int) -> None:
     root.mkdir(parents=True, exist_ok=True)
     _prune_date_dirs(root, days, "manifest archive")
 
-def make_run_id(prefix: str = "run_",
-                ts_format: str = "%Y%m%d_%H%M%S") -> str:
+
+def make_run_id(prefix: str = "run_", ts_format: str = "%Y%m%d_%H%M%S") -> str:
     """Timestamp-derived run identifier: filesystem-safe, sortable.
 
     Shared by the extractor's CLI (manual runs -> 'manual_...' prefix)
@@ -797,4 +907,5 @@ def make_run_id(prefix: str = "run_",
     prefixes log lines, manifest filenames, and SQLite rows.
     """
     import time
+
     return f"{prefix}{time.strftime(ts_format)}"

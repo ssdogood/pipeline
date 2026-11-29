@@ -786,3 +786,53 @@ def test_ingest_legacy_manifest_yields_nulls(db):
     finally:
         conn.close()
     assert row == (None, None)
+
+
+# ── PT-048 Fix 3: open_db self-heals an old database ───────────────────
+
+
+def test_open_db_auto_upgrades_v2_2_database(tmp_path):
+    """An existing v2.2 DB opened the ordinary way gains v2.3 columns
+    in place - the office failure mode, fixed at the source."""
+    db_path = tmp_path / "h.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(_v2_2_ddl())
+    conn.execute(
+        "INSERT INTO table_runs (run_id, folder, table_name, status) "
+        "VALUES ('r','stg','t1','extracted')"
+    )
+    conn.commit()
+    conn.close()
+
+    conn = open_db(db_path)  # the ordinary wrapper path - no init_db
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(table_runs)")}
+    assert {"encryption_key", "verification_passed"} <= cols
+    row = conn.execute(
+        "SELECT encryption_key, verification_passed FROM table_runs"
+    ).fetchone()
+    assert row == (None, None)  # old rows keep their NULLs
+    conn.close()
+
+
+def test_open_db_leaves_fresh_database_alone(tmp_path):
+    """Fresh-DB doctrine unchanged: no tables created, instructive
+    failure on write still applies until init_db runs."""
+    db_path = tmp_path / "fresh.db"
+    conn = open_db(db_path)
+    names = [
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    ]
+    assert names == []  # nothing auto-created
+    with pytest.raises(sqlite3.OperationalError):
+        conn.execute("SELECT * FROM table_runs")
+    conn.close()
+
+
+def test_open_db_on_current_schema_is_cheap_noop(tmp_path):
+    db_path = tmp_path / "h.db"
+    init_db(db_path)
+    conn = open_db(db_path)
+    assert "verification_passed" in {
+        r[1] for r in conn.execute("PRAGMA table_info(table_runs)")
+    }
+    conn.close()

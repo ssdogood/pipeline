@@ -211,6 +211,31 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+def _auto_upgrade_additive(conn: sqlite3.Connection) -> None:
+    """PT-048 Fix 3 (2026-11-29): self-healing additive upgrades.
+
+    open_db() never creates schema (fresh-DB doctrine unchanged), but an
+    EXISTING database opened by any caller must never be silently older
+    than the code writing to it - the office v2.2 DB failed its first
+    PT-048 ingest exactly that way ('no column named encryption_key').
+    Cheap marker check, then the individually-idempotent additive
+    migrations run in order and commit. v1 rename stays an init_db-only
+    ceremony (deliberate, needs re-ingest). No-op cost on current DBs:
+    one PRAGMA table_info per open.
+    """
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "table_runs" not in tables:
+        return  # fresh DB: schema stays init_db's job
+    if "verification_passed" in _table_columns(conn, "table_runs"):
+        return  # current shape: nothing to do
+    _migrate_v2_1(conn)
+    _migrate_v2_2(conn)
+    _migrate_v2_3(conn)
+    conn.commit()
+
+
 def open_db(db_path: Path) -> sqlite3.Connection:
     """Open the history DB with safe-concurrency pragmas. Caller closes.
 
@@ -218,14 +243,19 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     once set) and busy_timeout on every connection (interleaved writers
     queue briefly instead of raising 'database is locked').
 
-    Does NOT create tables. Schema is applied only by scripts/init_history_db.py
-    - a write against a missing table fails with an instructive error.
+    Does NOT create tables on a fresh database - schema is applied only by
+    scripts/init_history_db.py, and a write against a missing table fails
+    with an instructive error. An EXISTING database, however, is
+    self-healing: additive upgrades (v2.1/v2.2/v2.3) run automatically
+    when its shape is older than the code (PT-048 Fix 3) - lossless,
+    in place, rows keep their NULLs.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=_BUSY_TIMEOUT_MS / 1000.0)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+    _auto_upgrade_additive(conn)
     return conn
 
 
