@@ -135,6 +135,23 @@ def load_config(env_folder: str | Path, project_root: Path | None = None,
     """
     root = _resolve_project_root(project_root)
     folder = Path(env_folder)
+
+    # J-037 (2026-11-29): a RELATIVE env_folder is a caller bug - it
+    # silently probes the process CWD instead of the project tree,
+    # then fails with a misleading 'config file not found: laptop\
+    # pass_mgr.yaml'. Fail loudly at the call boundary instead.
+    # Production callers pass ResolvedEnvironment.folder, which the
+    # environment resolver always produces absolute, so this never
+    # fires in a healthy run.
+    if not folder.is_absolute():
+        raise PassMgrConfigError(
+            f"pass_mgr: env_folder must be ABSOLUTE, got "
+            f"{env_folder!r} (relative path resolves against the "
+            f"process CWD, not the project root). Pass the resolved "
+            f"environment folder, e.g. "
+            f"ResolvedEnvironment.folder from dpl.lib.environment."
+        )
+
     config_path = folder / PASS_MGR_FILENAME
 
     if is_production is None:
