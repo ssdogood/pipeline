@@ -328,32 +328,53 @@ def _validate_connection_name(pipes: list[Pipe], name: str) -> str | None:
     return None
 
 
-def _stg_connections_in_scope(
+def _stg_folders_in_scope(
     pipes: list, only_connection: str | None, only_tables: list[str] | None
 ) -> list[str]:
-    """PT-048 B3: connection names that will actually extract tonight.
+    """PT-048 B3 + J-040 fix: FOLDER names that will extract tonight.
+
+    Writers resolve day keys by the connection's FOLDER (ParquetWriter
+    source=folder), so provision must be keyed by folder - never by
+    pipe.name. The J-040 office failure (2026-11-29): keys were created
+    for the yaml stem 'ad_to_stg' while the writer asked for folder
+    'ad-bmoman' -> every extraction failed 'no staging key'.
 
     Scoping rules (PT-039 intersection semantics):
-      - --connection X -> [X] only
-      - --tables a,b -> the connection(s) owning those tables
-        (pipes is the wrapper's registered pipe list; each entry knows
-        its folder/connection name and its table set)
-      - neither -> every registered connection
-    Dormant connections get no day key (design 3: no growth).
+      - --connection X -> the folder of THAT connection (any pipe)
+      - --tables a,b   -> folders owning at least one selected table
+      - neither        -> every declared folder
+    Dormant/table-less connections get no day key (design 3: no growth).
+
+    Reads each pipe's extractor yaml (validated shape). A pipe whose
+    config fails validation raises ValueError - the caller's
+    except-ValueError converts it to exit 3.
     """
     if only_connection is not None:
-        return [only_connection]
-    names: list[str] = []
+        for pipe in pipes:
+            cfg = load_config(pipe.path, pipe.connector["schema"])
+            if cfg is None:
+                raise ValueError(
+                    f"stg-key scope: pipe config failed validation: {pipe.path}"
+                )
+            conn = (cfg.get("connections") or {}).get(only_connection)
+            if conn is not None:
+                return [conn["folder"]]
+        return []
+    folders: list[str] = []
     for pipe in pipes:
-        folder = getattr(pipe, "name", None)
-        if folder is None:
-            continue
-        if only_tables is not None:
-            tables = getattr(pipe, "tables", None) or []
-            if not any(t in tables for t in only_tables):
+        cfg = load_config(pipe.path, pipe.connector["schema"])
+        if cfg is None:
+            raise ValueError(
+                f"stg-key scope: pipe config failed validation: {pipe.path}"
+            )
+        conns = cfg.get("connections") or {}
+        for tbl in cfg.get("tables") or []:
+            if only_tables is not None and tbl.get("name") not in only_tables:
                 continue
-        names.append(folder)
-    return names
+            folder = (conns.get(tbl.get("connection")) or {}).get("folder")
+            if folder is not None and folder not in folders:
+                folders.append(folder)
+    return folders
 
 
 def _ensure_staging_readme(landing_root: Path) -> None:
@@ -617,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
 
         stg_keys.init()
         stg_keys.provision(
-            _stg_connections_in_scope(pipes, only_connection, only_tables), load_date
+            _stg_folders_in_scope(pipes, only_connection, only_tables), load_date
         )
         _ensure_staging_readme(Path(settings["paths"]["landing_root"]))
     except (ValueError, FileNotFoundError) as e:
