@@ -18,7 +18,7 @@ oracle_example:
   connections:
     ora_conn:
       type: oracle            # CLOSED vocabulary: oracle | ldap (later: mssql)
-      schema: REPLACE_ME_DB_SCHEMA
+      schema: REPLACE_ME_DB_SCHEMA # auto|manual
       host: REPLACE_ME_HOST
       port: REPLACE_ME_PORT_1521
       service: REPLACE_ME_SERVICE_NAME

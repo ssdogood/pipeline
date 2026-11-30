@@ -585,11 +585,13 @@ class TestTmpUnlinkNeverMasks:
 
         monkeypatch.setattr(Path, "unlink", always_locked)
         vault_ops._safe_unlink(victim)          # must NOT raise
-        # and the real failure path still surfaces the primary error
+        # and the real failure path must still surface the primary error
+        # (BLE001: the production teardown really does catch BaseException;
+        # the test exercises that same contract, noqa scoped to this line)
         with pytest.raises(SystemExit):
             try:
                 raise RuntimeError("primary problem")
-            except BaseException:
+            except BaseException:                       # noqa: BLE001
                 vault_ops._safe_unlink(victim)
                 vault_ops.fail("failed while sealing; old vault left untouched: primary problem")
         assert "primary problem" in capsys.readouterr().err
@@ -642,7 +644,7 @@ class TestStaleTmpSweep:
         assert fresh.exists()
 
     def test_config_dir_litter_is_swept_too(self, monkeypatch, tmp_path):
-        secrets = self._install(monkeypatch, tmp_path)
+        self._install(monkeypatch, tmp_path)
         cfg = vault_ops.CONFIG_DIR
         corpse = cfg / "pass_mgr.yaml.tmp"
         self._aged(corpse, vault_ops.TMP_STALE_SECONDS + 60)
