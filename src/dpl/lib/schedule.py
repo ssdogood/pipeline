@@ -123,6 +123,27 @@ def validate_schedule_block(block: object, ctx: str) -> dict[str, list[str | int
         )
 
     block_typed: dict[object, object] = cast("dict[object, object]", block)
+
+    # YAML 1.1 (PyYAML) parses the BARE keyword `on` as boolean True -
+    # `on: [sun]` arrives as {True: ['sun']} and would otherwise be
+    # refused as an unknown key that QUOTES the keyword the operator
+    # actually wrote (J-044, office 2026-11-30). Absorb the quirk here:
+    # a True key is 'on'; a False key ('off:' - also a YAML boolean)
+    # gets a named refusal instead of the generic unknown-key error.
+    normalized_keys: dict[object, object] = {}
+    for k, v in block_typed.items():
+        if k is True:
+            normalized_keys["on"] = v
+        elif k is False:
+            raise ValueError(
+                f"{ctx}: schedule key parsed as boolean False - you likely "
+                f"wrote 'off:' or 'no:', which YAML turns into False. "
+                f"Allowed keys: {list(_ALLOWED_KEYS)}"
+            )
+        else:
+            normalized_keys[k] = v
+    block_typed = normalized_keys
+
     unknown: list[str] = sorted(str(k) for k in block_typed if k not in _ALLOWED_KEYS)
     if unknown:
         hint = ""
