@@ -528,3 +528,66 @@ class TestSealEncoding:
         tree = {"svc": {"user": {"password": "p\u00e4ssw\u00f6rd-\u2014-\u00fc"}}}
         vault_ops.seal_fernet_and_verify(key_file, target, tree)
         assert vault_ops.decrypt_fernet_tree(key_file, target) == tree
+
+
+# ---------------------------------------------------------------------------
+# J-042 regression (2026-11-30): corrupted age identity + tmp-unlink masking
+# ---------------------------------------------------------------------------
+
+
+class TestCorruptAgeIdentity:
+    """A non-UTF-8 age.key (binary garbage / wrong file over it) must
+    produce a named, actionable refusal - not a raw UnicodeDecodeError
+    buried in a traceback (office crash 2026-11-30)."""
+
+    def test_binary_age_key_fails_with_named_remedy(self, monkeypatch, tmp_path, capsys):
+        install_project(monkeypatch, tmp_path)
+        bad = tmp_path / "pipeline" / "secrets" / "age.key"
+        bad.write_bytes(b"AB\x90garbage\xff")          # byte 0x90 kills utf-8
+        with pytest.raises(SystemExit):
+            vault_ops.recipient_from_identity(bad)
+        out = capsys.readouterr().err
+        assert "age.key" in out
+        assert "egenerate" in out                      # Re-/regenerate
+
+    def test_valid_identity_without_public_key_line_still_fails_cleanly(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        install_project(monkeypatch, tmp_path)
+        k = tmp_path / "pipeline" / "secrets" / "age.key"
+        k.write_text("AGE-SECRET-KEY-1abcdef\n", encoding="ascii")
+        with pytest.raises(SystemExit):
+            vault_ops.recipient_from_identity(k)
+        assert "public key" in capsys.readouterr().err
+
+    def test_valid_identity_yields_recipient(self, monkeypatch, tmp_path):
+        install_project(monkeypatch, tmp_path)
+        k = tmp_path / "pipeline" / "secrets" / "age.key"
+        k.write_text("# public key: age1zQ9test\nAGE-SECRET-KEY-1zz\n", encoding="ascii")
+        assert vault_ops.recipient_from_identity(k) == "age1zQ9test"
+
+
+class TestTmpUnlinkNeverMasks:
+    """A locked tmp file during teardown must never replace the primary
+    failure with PermissionError (office crash 2026-11-30)."""
+
+    def test_locked_tmp_is_survived_silently(self, monkeypatch, tmp_path, capsys):
+        victim = tmp_path / "victim.sops.tmp"
+        victim.write_text("x")
+        real_unlink = Path.unlink
+
+        def always_locked(self, *a, **k):
+            if self == victim:
+                raise PermissionError(32, "in use by another process")
+            return real_unlink(self, *a, **k)
+
+        monkeypatch.setattr(Path, "unlink", always_locked)
+        vault_ops._safe_unlink(victim)          # must NOT raise
+        # and the real failure path still surfaces the primary error
+        with pytest.raises(SystemExit):
+            try:
+                raise RuntimeError("primary problem")
+            except BaseException:
+                vault_ops._safe_unlink(victim)
+                vault_ops.fail("failed while sealing; old vault left untouched: primary problem")
+        assert "primary problem" in capsys.readouterr().err

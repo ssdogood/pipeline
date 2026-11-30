@@ -56,6 +56,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
@@ -118,6 +119,26 @@ def fail(message: str) -> NoReturn:
     logger.error(f"VAULT ERROR: {message}")
     print(f"\nVAULT ERROR: {message}\n", file=sys.stderr)
     sys.exit(1)
+
+
+def _safe_unlink(candidate: Path) -> None:
+    """Best-effort tmp cleanup that never masks the real error.
+
+    Windows keeps a just-closed temp file briefly locked by other
+    handles (scanner, AV, open editor); a failing unlink there raised
+    PermissionError INSIDE the exception handler, replacing the true
+    diagnosis with an unrelated traceback (2026-11-30 office log).
+    Missing-ok, retried briefly, and silent on failure - the tmp file
+    in secrets/ is harmless and the next seal overwrites it.
+    """
+    for attempt in range(3):
+        try:
+            candidate.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == 2:
+                return  # give up silently - never mask the primary error
+            time.sleep(0.2)
 
 
 def log_action(action: str, details: str) -> None:
@@ -219,7 +240,20 @@ def optional_sops_settings(cfg: dict):
 
 def recipient_from_identity(key_file: Path) -> str:
     """Extract the public key (age1...) from an age identity file."""
-    for line in key_file.read_text(encoding="utf-8").splitlines():
+    # An age identity is ASCII. Bytes 0x80-0xFF here mean the file is
+    # NOT an identity at all (binary garbage, wrong file copied over
+    # it, or corruption) - a UnicodeDecodeError buried in a traceback
+    # is useless to an operator; name the file and the remedy instead.
+    try:
+        text = key_file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        fail(
+            f"age identity file {key_file} is not valid UTF-8 text - it is "
+            f"corrupted or not an age key at all. Regenerate it with "
+            f"setup_secrets.sh (create a NEW identity, then re-share "
+            f"secrets encrypted to the new recipient)"
+        )
+    for line in text.splitlines():
         lowered = line.lower()
         if lowered.startswith("#") and "public key:" in lowered:
             for token in line.replace(":", " ").split():
@@ -516,10 +550,10 @@ def seal_fernet_and_verify(key_file: Path, target: Path, tree: dict) -> Path:
         log_action("WRITE", f"fernet vault updated: {target}")
         return target
     except SystemExit:
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         raise
     except BaseException:                       # noqa: BLE001 - teardown: unlink temp even on interrupt/abort (incl. KeyboardInterrupt) before re-raising via fail()
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         fail(f"failed while sealing fernet vault; old vault left "
              f"untouched: {sys.exc_info()[1]}")
 
@@ -645,10 +679,10 @@ def seal_sops_and_verify(binary: Path, key_file: Path, target: Path,
         log_action("WRITE", f"sops mirror updated: {target}")
         return target
     except SystemExit:
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         raise
     except BaseException:                                       # noqa: BLE001 - same teardown contract as fernet seal
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         fail(f"failed while sealing the sops mirror; old vault left "
              f"untouched: {sys.exc_info()[1]}")
 
