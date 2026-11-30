@@ -141,6 +141,53 @@ def _safe_unlink(candidate: Path) -> None:
             time.sleep(0.2)
 
 
+#: tmp litter older than this is stale by definition - a live seal
+#: creates and consumes its tmp within seconds, so anything older was
+#: orphaned by a crash/lock (J-043) and is fair game for the sweep.
+TMP_STALE_SECONDS = 300
+
+
+
+def _sweep_stale_tmp() -> int:
+    """Delete orphaned tmp files from this tool's past crashes/locks.
+
+    Called at the start of every mutating command: seals that die
+    mid-write (crash, PowerLoss, Windows AV lock defeating unlink)
+    leave corpses behind - after ten key changes, ten litter files
+    (J-043 office report). Files younger than TMP_STALE_SECONDS are
+    NEVER touched: a concurrently running vault process's active tmp
+    must not be stolen out from under it. Returns the swept count.
+    """
+    import fnmatch
+
+    now = time.time()
+    swept = 0
+    targets = (
+        [(SECRETS_DIR, pat) for pat in
+         (".fernet-*.tmp", ".vault-*.sops.tmp", ".vault-plain-*.yaml")]
+        + [(CONFIG_DIR, "*.yaml.tmp"), (CONFIG_DIR, "*.tmp")]
+    )
+    for folder, pattern in targets:
+        if not folder.is_dir():
+            continue
+        for entry in folder.iterdir():
+            if not fnmatch.fnmatch(entry.name, pattern):
+                continue
+            try:
+                if now - entry.stat().st_mtime < TMP_STALE_SECONDS:
+                    continue  # possibly alive: leave it alone
+            except OSError:
+                continue
+            try:
+                entry.unlink()
+                swept += 1
+            except OSError:
+                pass  # locked or gone - next run gets it
+    if swept:
+        log_action("SWEEP", f"removed {swept} orphaned tmp file(s)")
+    return swept
+
+
 def log_action(action: str, details: str) -> None:
     """Log a vault operation to the audit file, echo one line."""
     msg = f"{action}: {details}"
@@ -1019,6 +1066,12 @@ def main(argv) -> int:
     # unconditionally (both commands need it); failure is loud and
     # explains where to look.
     env_dir = find_active_env_dir(CONFIG_DIR)
+
+    # J-043: every real vault command opens with the litter sweep -
+    # orphaned seal temps (incl. PLAINTEXT .vault-plain-*.yaml) are
+    # removed whenever they are stale. Read-only-ish list runs it too:
+    # a plain-text corpse should not have to wait for the next write.
+    _sweep_stale_tmp()
 
     if command == "list":
         if len(positional) != 1:

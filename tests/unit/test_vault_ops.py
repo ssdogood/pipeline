@@ -16,7 +16,9 @@ Run:   pytest tests/unit/test_vault_ops.py -v
 
 import importlib.util
 import json
+import os
 import sys
+import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -591,3 +593,80 @@ class TestTmpUnlinkNeverMasks:
                 vault_ops._safe_unlink(victim)
                 vault_ops.fail("failed while sealing; old vault left untouched: primary problem")
         assert "primary problem" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# J-043 regression (2026-11-30): stale tmp sweep at command start
+# ---------------------------------------------------------------------------
+
+
+class TestStaleTmpSweep:
+    """Ten key changes must not leave ten corpses in secrets/. Every
+    vault command sweeps orphaned seal temps - age-gated so a live
+    process's tmp is never stolen. .vault-plain-* is PLAINTEXT
+    secrets: sweeping it is security hygiene, not cosmetics."""
+
+    @staticmethod
+    def _aged(path: Path, seconds: float) -> None:
+        path.write_text("x")
+        old = time.time() - seconds
+        os.utime(path, (old, old))
+
+    @staticmethod
+    def _install(monkeypatch, tmp_path) -> Path:
+        secrets = tmp_path / "secrets"
+        cfg = tmp_path / "config"
+        secrets.mkdir(parents=True, exist_ok=True)
+        cfg.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(vault_ops, "SECRETS_DIR", secrets)
+        monkeypatch.setattr(vault_ops, "CONFIG_DIR", cfg)
+        return secrets
+
+    def test_stale_corpses_are_swept(self, monkeypatch, tmp_path):
+        secrets = self._install(monkeypatch, tmp_path)
+        corpses = [
+            secrets / ".fernet-old.tmp",
+            secrets / ".vault-old.sops.tmp",
+            secrets / ".vault-plain-old.yaml",   # plaintext leak class!
+        ]
+        for c in corpses:
+            self._aged(c, vault_ops.TMP_STALE_SECONDS + 60)
+        assert vault_ops._sweep_stale_tmp() == 3
+        assert not any(c.exists() for c in corpses)
+
+    def test_recent_tmp_files_are_never_touched(self, monkeypatch, tmp_path):
+        secrets = self._install(monkeypatch, tmp_path)
+        fresh = secrets / ".vault-live.sops.tmp"
+        self._aged(fresh, 1)     # just written - a live seal could own it
+        assert vault_ops._sweep_stale_tmp() == 0
+        assert fresh.exists()
+
+    def test_config_dir_litter_is_swept_too(self, monkeypatch, tmp_path):
+        secrets = self._install(monkeypatch, tmp_path)
+        cfg = vault_ops.CONFIG_DIR
+        corpse = cfg / "pass_mgr.yaml.tmp"
+        self._aged(corpse, vault_ops.TMP_STALE_SECONDS + 60)
+        assert vault_ops._sweep_stale_tmp() >= 1
+        assert not corpse.exists()
+
+    def test_locked_corpse_is_survived_and_left(self, monkeypatch, tmp_path):
+        secrets = self._install(monkeypatch, tmp_path)
+        locked = secrets / ".vault-stuck.sops.tmp"
+        self._aged(locked, vault_ops.TMP_STALE_SECONDS + 60)
+        real_unlink = Path.unlink
+
+        def always_locked(self, *a, **k):
+            if self == locked:
+                raise PermissionError(32, "in use")
+            return real_unlink(self, *a, **k)
+
+        monkeypatch.setattr(Path, "unlink", always_locked)
+        assert vault_ops._sweep_stale_tmp() == 0   # swallowed, no raise
+        assert locked.exists()                      # next run retries
+
+    def test_unrelated_files_are_ignored(self, monkeypatch, tmp_path):
+        secrets = self._install(monkeypatch, tmp_path)
+        keep = secrets / "secrets.fernet.bin"
+        self._aged(keep, vault_ops.TMP_STALE_SECONDS + 60)  # even old!
+        assert vault_ops._sweep_stale_tmp() == 0
+        assert keep.exists()
