@@ -32,6 +32,15 @@ callers:
   # (protected/enabled semantics - see config.py PROTECTED_CALLERS).
   # PT-032 B7: schedule_missed - one mail per run with missed
   # scheduled day(s). MAIL BUDGET: 1/run (only when a miss exists).
+  # Template ships in config/email_templates/schedule_missed.txt|.html.
+  schedule_missed:
+    enabled: true
+    to: [REPLACE_ME_OPS_RECIPIENT]
+    template: schedule_missed.txt
+    use_html: true
+    data:
+      subject: "[dpl] missed scheduled day(s) - recovery may be needed"
+
   run_failed:
     enabled: true
     to: [REPLACE_ME_OPS_RECIPIENT]

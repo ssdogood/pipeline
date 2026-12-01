@@ -270,7 +270,7 @@ class TestInterfaceIsolation:
 
         # A fernet-only second environment, sharing the same envelope
         project.write_config(
-            "prod",
+            "production",
             {
                 "version": 1,
                 "default_method": "fernet",

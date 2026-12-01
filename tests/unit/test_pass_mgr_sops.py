@@ -125,7 +125,7 @@ class TestRoundTrip:
         # dispatcher. Same result as via get_secret.
         build_working_sops_setup(project, sample_entries)
 
-        cfg = load_config("laptop", project_root=project.root)
+        cfg = load_config(project.root / "config" / "development", project_root=project.root)
         provider = SopsProvider(cfg.method_sections["sops"], cfg)
         assert provider.load() == {
             "oracle.stg_pass": "0ra-stg-pw-7f3",

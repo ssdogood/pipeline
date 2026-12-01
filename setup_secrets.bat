@@ -100,6 +100,8 @@ rem --- Step 2: key paths (defaults, or custom with confirmation) ---------
 set "HOME_KEYROOT=%USERPROFILE%\.dpl\keys"
 set "DEFAULT_AGE=%HOME_KEYROOT%\%ENV%\sops-age\age.key"
 set "DEFAULT_FERNET=%HOME_KEYROOT%\%ENV%\fernet\key"
+set "STG_KEYS_DIR=%HOME_KEYROOT%\%ENV%\stg_keys"
+set "STG_MASTER=%STG_KEYS_DIR%\key"
 
 echo.
 echo === pass_mgr key setup - environment: %ENV% (folder: %ENV_DIR%) ===
@@ -186,9 +188,34 @@ if exist "%FERNET_PATH%" (
     if errorlevel 1 goto fernet_failed
 )
 
+rem --- Step 6b: generate stg_keys master key (PT-048) ---------------------------
+rem The staging-key bin has its OWN master key - independent blast radius
+rem from the password vault (design 2.1). Same ceremony, separate lock.
+rem Refuses overwrite like every other key in this script.
+
+if exist "%STG_MASTER%" (
+    echo.
+    echo stg_keys master already exists at %STG_MASTER% - skipping ^(protected^).
+) else (
+    if not exist "%STG_KEYS_DIR%" mkdir "%STG_KEYS_DIR%"
+    
+    call :find_python
+    if not defined PY goto no_python
+    rem  Pass the path via an environment variable - avoids quoting traps
+    rem  in the -c snippet. Uses the SAME cryptography package the tests use.
+    set "SPL=%STG_MASTER%"
+    echo Generating stg_keys master key...
+    "!PY!" !PYARGS! -c "import os; from cryptography.fernet import Fernet; open(os.environ['SPL'],'wb').write(Fernet.generate_key())"
+    if errorlevel 1 (
+        echo stg_keys master generation failed ^(activate the 'dpl' environment first: conda activate dpl^)
+        exit /b 1
+    )
+)
+
 rem --- Step 7: lock key file permissions + report ---------------------------
 call :lock_file "%AGE_PATH%"
 call :lock_file "%FERNET_PATH%"
+call :lock_file "%STG_KEYS_DIR%"
 
 echo.
 echo ==============================================
@@ -201,6 +228,11 @@ echo     age_key_file: ~/.dpl/keys/%ENV%/sops-age/age.key
 echo     key_file:     ~/.dpl/keys/%ENV%/fernet/key
 echo.
 echo   ^(custom locations: use the paths you chose, in tilde form^)
+echo.
+echo.
+echo   stg_keys bin master (PT-048) was also ensured at:
+echo     ~/.dpl/keys/%ENV%/stg_keys/key
+echo   (no config entry needed - the bin locates it automatically)
 echo.
 echo   Then run: run_offline_tests.bat
 echo ==============================================

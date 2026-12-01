@@ -144,6 +144,7 @@ def _build_stats(
     error: str | None = None,
     output_path: str | None = None,
     anchor_date: date | None = None,
+    verification_passed: bool | None = None,
 ) -> dict[str, Any]:
     """Assemble a manifest-ready stats entry for one table.
 
@@ -167,6 +168,11 @@ def _build_stats(
         "output_path": output_path,
         "error": error,
     }
+    # PT-048 (R-14): absence is MEANINGFUL - absent when nothing was
+    # published (skipped/paused/not_scheduled/zero-row), present
+    # (true|false) only when the writer actually published parts.
+    if verification_passed is not None:
+        stats["verification_passed"] = verification_passed
     if anchor_date is not None:
         table_type = asof.validate_table_type(
             table_cfg.get("type"),
@@ -322,6 +328,12 @@ def _task_for(
         # net behavior as the old no-retry early return.
         declared = _declared_schema_for(schema_master, folder, table_name)
 
+        # PT-048 B2: StgVerificationError is session-class (retryable):
+        # parts already purged by the writer, so a fresh attempt starts
+        # from a clean landing dir. A second verification failure falls
+        # through the worker's normal attempt-exhaustion path (email +
+        # failed status + continue-on-failure). No bespoke retry here -
+        # the ONE retry lives in the existing health gate.
         rule = _rules_for(rules, folder, table_name)
         dedup_parsed = rule.get("dedup")
         sort_spec = rule.get("sort_spec") or []
@@ -370,6 +382,7 @@ def _task_for(
             duration_sec=time.time() - start,
             output_path=wstats.get("output_dir"),
             anchor_date=anchor_date,
+            verification_passed=wstats.get("verification_passed"),
         )
 
     return attempt
@@ -670,9 +683,11 @@ def extract_folder(
     if conn_cfg.get("schedule") is not None:
         try:
             lasts = missed_days.fetch_last_success(
-                Path(settings["paths"]["landing_root"]) / "_history" / "dpl_history.db")
+                Path(settings["paths"]["landing_root"]) / "_history" / "dpl_history.db"
+            )
             miss_report = missed_days.missed_days_for_connection(
-                conn_cfg["schedule"], lasts.get(folder), load_date)
+                conn_cfg["schedule"], lasts.get(folder), load_date
+            )
         except Exception as exc:  # noqa: BLE001 - reporting never fatal
             rlog.warning("[%s] missed-day detection failed: %s", folder, exc)
     if not due:
@@ -770,7 +785,16 @@ def extract_folder(
             # the clock now, and duration_sec is volatile-stripped by
             # the equivalence comparator anyway.
             stats = _build_stats(
-                t, load_date, "failed", error=oc["error"], anchor_date=anchor_date
+                t,
+                load_date,
+                "failed",
+                error=oc["error"],
+                anchor_date=anchor_date,
+                verification_passed=(
+                    False
+                    if "post-publish verification failed" in (oc["error"] or "")
+                    else None
+                ),
             )
         stats["attempts"] = oc["attempts"]
         results.append(stats)
@@ -837,6 +861,13 @@ def _finish_envelope(
         # folder-level fields (as before)
         "folder": folder,
         "load_date": load_date.isoformat(),
+        # PT-048 (R-14): the day key that encrypted this folder's
+        # parquet files - root-level ONCE (folder is 1:1 with the
+        # connection; every table wrote under this same key). The
+        # reader takes the manifest stamp as ground truth (R-18) -
+        # never derives, never guesses. Additive: absent in
+        # pre-PT-048 manifests.
+        "encryption_key": f"stg.{folder}",
         # PT-015 (B5): the folder's as-of story - the declared lag and
         # the computed anchor (run date - N). Both additive: absent in
         # manifests predating B5.

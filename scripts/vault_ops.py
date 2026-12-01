@@ -56,6 +56,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
@@ -118,6 +119,73 @@ def fail(message: str) -> NoReturn:
     logger.error(f"VAULT ERROR: {message}")
     print(f"\nVAULT ERROR: {message}\n", file=sys.stderr)
     sys.exit(1)
+
+
+def _safe_unlink(candidate: Path) -> None:
+    """Best-effort tmp cleanup that never masks the real error.
+
+    Windows keeps a just-closed temp file briefly locked by other
+    handles (scanner, AV, open editor); a failing unlink there raised
+    PermissionError INSIDE the exception handler, replacing the true
+    diagnosis with an unrelated traceback (2026-11-30 office log).
+    Missing-ok, retried briefly, and silent on failure - the tmp file
+    in secrets/ is harmless and the next seal overwrites it.
+    """
+    for attempt in range(3):
+        try:
+            candidate.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == 2:
+                return  # give up silently - never mask the primary error
+            time.sleep(0.2)
+
+
+#: tmp litter older than this is stale by definition - a live seal
+#: creates and consumes its tmp within seconds, so anything older was
+#: orphaned by a crash/lock (J-043) and is fair game for the sweep.
+TMP_STALE_SECONDS = 300
+
+
+
+def _sweep_stale_tmp() -> int:
+    """Delete orphaned tmp files from this tool's past crashes/locks.
+
+    Called at the start of every mutating command: seals that die
+    mid-write (crash, PowerLoss, Windows AV lock defeating unlink)
+    leave corpses behind - after ten key changes, ten litter files
+    (J-043 office report). Files younger than TMP_STALE_SECONDS are
+    NEVER touched: a concurrently running vault process's active tmp
+    must not be stolen out from under it. Returns the swept count.
+    """
+    import fnmatch
+
+    now = time.time()
+    swept = 0
+    targets = (
+        [(SECRETS_DIR, pat) for pat in
+         (".fernet-*.tmp", ".vault-*.sops.tmp", ".vault-plain-*.yaml")]
+        + [(CONFIG_DIR, "*.yaml.tmp"), (CONFIG_DIR, "*.tmp")]
+    )
+    for folder, pattern in targets:
+        if not folder.is_dir():
+            continue
+        for entry in folder.iterdir():
+            if not fnmatch.fnmatch(entry.name, pattern):
+                continue
+            try:
+                if now - entry.stat().st_mtime < TMP_STALE_SECONDS:
+                    continue  # possibly alive: leave it alone
+            except OSError:
+                continue
+            try:
+                entry.unlink()
+                swept += 1
+            except OSError:
+                pass  # locked or gone - next run gets it
+    if swept:
+        log_action("SWEEP", f"removed {swept} orphaned tmp file(s)")
+    return swept
 
 
 def log_action(action: str, details: str) -> None:
@@ -219,7 +287,20 @@ def optional_sops_settings(cfg: dict):
 
 def recipient_from_identity(key_file: Path) -> str:
     """Extract the public key (age1...) from an age identity file."""
-    for line in key_file.read_text(encoding="utf-8").splitlines():
+    # An age identity is ASCII. Bytes 0x80-0xFF here mean the file is
+    # NOT an identity at all (binary garbage, wrong file copied over
+    # it, or corruption) - a UnicodeDecodeError buried in a traceback
+    # is useless to an operator; name the file and the remedy instead.
+    try:
+        text = key_file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        fail(
+            f"age identity file {key_file} is not valid UTF-8 text - it is "
+            f"corrupted or not an age key at all. Regenerate it with "
+            f"setup_secrets.sh (create a NEW identity, then re-share "
+            f"secrets encrypted to the new recipient)"
+        )
+    for line in text.splitlines():
         lowered = line.lower()
         if lowered.startswith("#") and "public key:" in lowered:
             for token in line.replace(":", " ").split():
@@ -516,10 +597,10 @@ def seal_fernet_and_verify(key_file: Path, target: Path, tree: dict) -> Path:
         log_action("WRITE", f"fernet vault updated: {target}")
         return target
     except SystemExit:
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         raise
     except BaseException:                       # noqa: BLE001 - teardown: unlink temp even on interrupt/abort (incl. KeyboardInterrupt) before re-raising via fail()
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         fail(f"failed while sealing fernet vault; old vault left "
              f"untouched: {sys.exc_info()[1]}")
 
@@ -645,10 +726,10 @@ def seal_sops_and_verify(binary: Path, key_file: Path, target: Path,
         log_action("WRITE", f"sops mirror updated: {target}")
         return target
     except SystemExit:
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         raise
     except BaseException:                                       # noqa: BLE001 - same teardown contract as fernet seal
-        candidate.unlink(missing_ok=True)
+        _safe_unlink(candidate)
         fail(f"failed while sealing the sops mirror; old vault left "
              f"untouched: {sys.exc_info()[1]}")
 
@@ -985,6 +1066,12 @@ def main(argv) -> int:
     # unconditionally (both commands need it); failure is loud and
     # explains where to look.
     env_dir = find_active_env_dir(CONFIG_DIR)
+
+    # J-043: every real vault command opens with the litter sweep -
+    # orphaned seal temps (incl. PLAINTEXT .vault-plain-*.yaml) are
+    # removed whenever they are stale. Read-only-ish list runs it too:
+    # a plain-text corpse should not have to wait for the next write.
+    _sweep_stale_tmp()
 
     if command == "list":
         if len(positional) != 1:

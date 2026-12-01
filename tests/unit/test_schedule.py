@@ -196,3 +196,39 @@ class TestConnectionLevel:
         conn = {"folder": "ora_prod", "schedule": {"on": ["x"]}}
         with pytest.raises(ValueError, match="ora_prod"):
             is_due_connection(conn, dt.date(2026, 11, 25))
+
+
+# ---------------------------------------------------------------------------
+# J-044 regression (2026-11-30): YAML 1.1 boolean-key quirk
+# ---------------------------------------------------------------------------
+
+
+class TestYamlBooleanKeyQuirk:
+    """PyYAML (YAML 1.1) parses the BARE keyword `on` as boolean True -
+    `on: [sun]` arrived as {True: [...]} and was refused as an unknown
+    key that QUOTED the keyword the operator actually wrote (J-044).
+    The validator absorbs the quirk: True->'on', False->named refusal.
+    """
+
+    def test_bare_on_key_survives_the_yaml_roundtrip(self) -> None:
+        import yaml
+
+        raw = yaml.safe_load("schedule:\n  on: [sun]\n")["schedule"]
+        assert list(raw) == [True]              # quirk reproduced
+        block = validate_schedule_block(raw, CTX)
+        assert block == {"on": ["sun"]}
+        assert is_due(block, dt.date(2026, 11, 29))        # a Sunday: due
+        assert not is_due(block, dt.date(2026, 11, 30))    # a Monday: not due
+
+    def test_false_key_off_gets_named_refusal(self) -> None:
+        with pytest.raises(ValueError, match="boolean False"):
+            validate_schedule_block({False: ["sun"]}, CTX)
+
+    def test_quoted_on_still_works(self) -> None:
+        # operators following the old workaround must not break
+        assert validate_schedule_block({"on": ["sun"]}, CTX) == {"on": ["sun"]}
+
+    def test_except_is_unaffected(self) -> None:
+        assert validate_schedule_block({"except": ["sun"]}, CTX) == {
+            "except": ["sun"]
+        }

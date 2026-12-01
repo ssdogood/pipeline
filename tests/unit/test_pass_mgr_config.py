@@ -428,3 +428,49 @@ class TestKeyFilePathResolution:
         with pytest.raises(PassMgrConfigError):
             resolve_relative_path("~/../../etc/shadow",
                                   "fernet.key_file", tmp_path)
+
+
+# ---------------------------------------------------------------------------
+# Env-folder absoluteness (J-037, 2026-11-29)
+# ---------------------------------------------------------------------------
+
+
+class TestEnvFolderMustBeAbsolute:
+    """A relative env_folder is a caller bug: it silently probes the
+    process CWD, then fails with a misleading 'config file not found:
+    laptop pass_mgr.yaml'. The loader refuses it loudly instead (the
+    office certification hit exactly this trap via a test that passed
+    a bare 'laptop' string)."""
+
+    def test_relative_string_env_folder_is_refused(self, tmp_path):
+        with pytest.raises(PassMgrConfigError, match="must be ABSOLUTE"):
+            load_config("laptop", project_root=tmp_path)
+
+    def test_relative_path_env_folder_is_refused(self, tmp_path):
+        with pytest.raises(PassMgrConfigError, match="must be ABSOLUTE"):
+            load_config(Path("config") / "laptop", project_root=tmp_path)
+
+    def test_error_message_carries_the_offending_value(self, tmp_path):
+        with pytest.raises(PassMgrConfigError, match="laptop"):
+            load_config("laptop", project_root=tmp_path)
+
+    def test_absolute_env_folder_still_loads_normally(self, tmp_path):
+        # No side effects on the healthy path: same input as the
+        # relative refusals above, but absolutized, loads fine.
+        write_config(
+            tmp_path,
+            "laptop",
+            {
+                "version": 1,
+                "default_method": "fernet",
+                "methods": {
+                    "fernet": {
+                        "key_file": "secrets/fernet.key",
+                        "encrypted_file": "secrets/secrets.fernet.bin",
+                    },
+                },
+                "secrets": {"k.a": {}},
+            },
+        )
+        cfg = load_config(tmp_path / "config" / "laptop", project_root=tmp_path)
+        assert cfg.default_method == "fernet"
