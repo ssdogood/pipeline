@@ -48,7 +48,6 @@ from dpl.common.pause import (
     validate_pause_declarations,
 )
 from dpl.env.environment import resolve_environment
-from dpl.lib import missed_days
 from dpl.lib.common import (
     FAILURE_STATUSES,
     landing_dir,
@@ -66,6 +65,7 @@ from dpl.lib.common import (
     write_manifest,
 )
 from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.stg.lib import missed_days
 from dpl.stg.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
     DTypeLike,

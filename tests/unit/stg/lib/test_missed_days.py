@@ -8,7 +8,7 @@ from typing import ClassVar
 
 import pytest
 
-from dpl.lib.missed_days import (
+from dpl.stg.lib.missed_days import (
     MAX_LOOKBACK_DAYS,
     last_success_by_folder,
     missed_days_for_connection,
@@ -107,7 +107,7 @@ MAX_LOOKBACK_DAYS_OFFSET = __import__("datetime").timedelta(days=MAX_LOOKBACK_DA
     ],
 )
 def test_is_due_shim(block: object, expected: bool) -> None:
-    from dpl.lib.missed_days import is_due_connection_schedule
+    from dpl.stg.lib.missed_days import is_due_connection_schedule
 
     # Saturday 2026-11-28: on:[sat] -> due; except:[sun] -> due; None -> due
     assert is_due_connection_schedule(block, date(2026, 11, 28)) is expected
@@ -115,7 +115,7 @@ def test_is_due_shim(block: object, expected: bool) -> None:
 
 class TestPayloadAggregation:
     def test_one_email_per_run_across_folders(self) -> None:
-        from dpl.lib.missed_days import missed_day_payload
+        from dpl.stg.lib.missed_days import missed_day_payload
 
         envelopes: dict[str, dict[str, object]] = {
             "stg": {"missed_days": ["2026-11-25"]},
@@ -134,14 +134,14 @@ class TestPayloadAggregation:
         assert "truncated from 2026-10-29" in lines
 
     def test_no_misses_no_payload(self) -> None:
-        from dpl.lib.missed_days import missed_day_payload
+        from dpl.stg.lib.missed_days import missed_day_payload
 
         empty: dict[str, dict[str, object]] = {"stg": {"missed_days": []}}
         assert missed_day_payload(empty) is None
         assert missed_day_payload({}) is None
 
     def test_fetch_last_success_missing_db_is_grace(self) -> None:
-        from dpl.lib.missed_days import fetch_last_success
+        from dpl.stg.lib.missed_days import fetch_last_success
 
         # nonexistent path -> {} (first-run grace, never raises)
         assert fetch_last_success(Path("/nonexistent/dpl_history.db")) == {}
@@ -149,8 +149,8 @@ class TestPayloadAggregation:
     def test_fetch_last_success_reads_history(self, tmp_path: Path) -> None:
         import sqlite3
 
-        from dpl.lib.history_db import init_db
-        from dpl.lib.missed_days import fetch_last_success
+        from dpl.stg.lib.history_db import init_db
+        from dpl.stg.lib.missed_days import fetch_last_success
 
         db = tmp_path / "h.db"
         init_db(db)

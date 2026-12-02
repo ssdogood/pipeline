@@ -30,7 +30,7 @@ from dpl.email.api import send_email
 from dpl.email.config import load_email_config
 from dpl.email.mask import mask_address
 from dpl.env.environment import resolve_environment
-from dpl.lib.history_db import init_db, open_db
+from dpl.stg.lib.history_db import init_db, open_db
 
 CONFIG_PATH = resolve_environment().folder / "email_service.yaml"
 CALLER = "selftest"

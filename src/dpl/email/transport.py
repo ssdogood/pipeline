@@ -73,8 +73,8 @@ from dpl.email.result import (
     OUTCOME_SENT,
     SendResult,
 )
-from dpl.lib.history_db import record_email_send
 from dpl.lib.logger import get_run_logger
+from dpl.stg.lib.history_db import record_email_send
 
 log = get_run_logger("dpl.email.transport")
 

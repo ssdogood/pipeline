@@ -1,7 +1,7 @@
 """Regression tests for the stage-3 refactor of wrapper/update_history.py.
 
 Purpose: prove the plumbing swap (connections/DDL/path rules moved to
-dpl.lib.history_db) changed NOTHING observable in manifest ingestion.
+dpl.stg.lib.history_db) changed NOTHING observable in manifest ingestion.
 
 Runs under pytest AND standalone:
     python tests/unit/test_update_history.py
@@ -11,7 +11,7 @@ test fabricates a miniature runs_root with synthetic manifest envelopes
 and a throwaway database.
 
 Doctrine note: this file, like the module it tests, never imports
-sqlite3 - all DB contact is via dpl.lib.history_db.
+sqlite3 - all DB contact is via dpl.stg.lib.history_db.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from dpl.lib.history_db import init_db, open_db
+from dpl.stg.lib.history_db import init_db, open_db
 from dpl.wrapper.update_history import discover_manifests, update_history
 
 # ----------------------------------------------------------------- helpers --

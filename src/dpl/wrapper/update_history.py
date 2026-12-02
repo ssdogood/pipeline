@@ -30,7 +30,7 @@ mirrored only when the DB carries the column AND the envelope has
 all five keys; older four-key envelopes fall back to computed
 counts, with 'paused' its own bucket at last.
 
-OWNERSHIP SPLIT (stage 3 refactor, 2026-11-10): dpl.lib.history_db is
+OWNERSHIP SPLIT (stage 3 refactor, 2026-11-10): dpl.stg.lib.history_db is
 the ONLY module touching sqlite3. This module KEEPS its ingest SQL and
 CLI; connections and pragmas come from open_db() there. Schema is
 installed by scripts/init_history_db.py (v2: includes one-time legacy
@@ -46,13 +46,13 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from dpl.lib.common import get_run_logger, load_settings
-from dpl.lib.history_db import (
+from dpl.stg.lib.history_db import (
     DbError,
     default_db_path,
     open_db,
     validate_db_path,
 )
-from dpl.lib.missed_days import missed_days_json
+from dpl.stg.lib.missed_days import missed_days_json
 
 __func_msg__ = {
     "name": "update-history",
@@ -188,7 +188,7 @@ def ingest_manifest(conn, mpath: Path) -> None:
 
     INSERT OR REPLACE keeps everything idempotent: the same manifest
     file always lands as the same rows. `conn` is untyped on purpose -
-    every connection arrives from dpl.lib.history_db.open_db().
+    every connection arrives from dpl.stg.lib.history_db.open_db().
     """
     env = json.loads(mpath.read_text(encoding="utf-8"))
 

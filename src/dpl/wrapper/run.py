@@ -1001,7 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
     # override extracts, it never silences - design 3.4). Never fatal
     # (FR-17): a broken email stack cannot damage a data run.
     try:
-        from dpl.lib.missed_days import missed_day_payload
+        from dpl.stg.lib.missed_days import missed_day_payload
 
         payload = missed_day_payload(manifests)
         if payload:

@@ -32,7 +32,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from email.message import EmailMessage
 
-from dpl.lib.history_db import EMAIL_SEND_ROW_KEYS
+from dpl.stg.lib.history_db import EMAIL_SEND_ROW_KEYS
 
 # outcomes -------------------------------------------------------------
 OUTCOME_COMPOSED = "composed"  # ready; transport stage will finalize

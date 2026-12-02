@@ -19,7 +19,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from dpl.lib.history_db import DbError, init_db, resolve_db_path
+from dpl.stg.lib.history_db import DbError, init_db, resolve_db_path
 
 
 def main(argv: list[str] | None = None) -> int:

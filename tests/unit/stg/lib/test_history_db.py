@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from dpl.common.timefmt import now_utc_z
-from dpl.lib.history_db import (
+from dpl.stg.lib.history_db import (
     EMAIL_SEND_ROW_KEYS,
     IntegrityError,
     default_db_path,
@@ -91,7 +91,7 @@ def init_once(db: Path) -> None:
 
 def load_cli_main() -> Callable[..., int]:
     """Load scripts/init_history_db.py by file location, return its main()."""
-    project_root = Path(__file__).resolve().parents[2]
+    project_root = Path(__file__).resolve().parents[4]
     script = project_root / "scripts" / "init_history_db.py"
     spec = importlib.util.spec_from_file_location("init_history_db_cli", script)
     assert spec is not None and spec.loader is not None
