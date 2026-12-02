@@ -38,7 +38,7 @@ from typing import ClassVar
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib.pass_mgr import (
+from dpl.secrets import (
     PassMgrConfigError,
     PassMgrDecryptError,
     PassMgrKeyFileMissingError,
@@ -46,8 +46,8 @@ from dpl.lib.pass_mgr import (
     get_secret,
     init,
 )
-from dpl.lib.pass_mgr._config import PassMgrConfig
-from dpl.lib.pass_mgr._providers import FERNET_ENVELOPE_VERSION, FernetProvider
+from dpl.secrets._config import PassMgrConfig
+from dpl.secrets._providers import FERNET_ENVELOPE_VERSION, FernetProvider
 
 # ---------------------------------------------------------------------------
 # Helpers - build the fernet-only config shape on a binary-free tree
@@ -86,7 +86,6 @@ def write_fernet_config(project, environment: str = "laptop", secrets=None) -> P
 
 
 class TestRoundTrip:
-
     def test_decrypt_returns_all_entries(self, project_nobin, flat_sample_entries):
         # The core promise: encrypt a known set of secrets, decrypt via
         # the provider, get EXACTLY the same values back. If this fails,
@@ -94,7 +93,10 @@ class TestRoundTrip:
         project_nobin.add_fernet_envelope(flat_sample_entries)
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
         assert get_secret("ldap.service_pass") == "ld4p-svc-pw-9k1"
 
@@ -104,21 +106,28 @@ class TestRoundTrip:
         project_nobin.add_fernet_envelope(flat_sample_entries)
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         a = get_secret("oracle.stg_pass")
         b = get_secret("ldap.service_pass")
         assert a != b
 
-    def test_provider_direct_load_returns_full_map(self, project_nobin, flat_sample_entries):
+    def test_provider_direct_load_returns_full_map(
+        self, project_nobin, flat_sample_entries
+    ):
         # Instantiating the provider directly (bypassing the dispatcher)
         # must yield the same full map - this is the cold-cache path
         # tests rely on, and proves the provider is self-sufficient.
-        from dpl.lib.pass_mgr._config import load_config
+        from dpl.secrets._config import load_config
 
         project_nobin.add_fernet_envelope(flat_sample_entries)
         write_fernet_config(project_nobin)
 
-        cfg = load_config(project_nobin.root / "config" / "laptop", project_root=project_nobin.root)
+        cfg = load_config(
+            project_nobin.root / "config" / "laptop", project_root=project_nobin.root
+        )
         provider = FernetProvider(cfg.method_sections["fernet"], cfg)
         assert provider.load() == flat_sample_entries
 
@@ -129,7 +138,6 @@ class TestRoundTrip:
 
 
 class TestFailureModes:
-
     def test_missing_key_file(self, project_nobin, flat_sample_entries):
         # Envelope exists, key file absent -> the provider must say so
         # with PassMgrKeyFileMissingError, naming the path, BEFORE any
@@ -138,7 +146,10 @@ class TestFailureModes:
         write_fernet_config(project_nobin)
         (project_nobin.secrets_dir / "fernet.key").unlink()
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrKeyFileMissingError, match="fernet.key"):
             get_secret("oracle.stg_pass")
 
@@ -150,13 +161,14 @@ class TestFailureModes:
         # together - and we want the envelope deliberately absent.
         from cryptography.fernet import Fernet
 
-        (project_nobin.secrets_dir / "fernet.key").write_bytes(
-            Fernet.generate_key()
-        )
+        (project_nobin.secrets_dir / "fernet.key").write_bytes(Fernet.generate_key())
         write_fernet_config(project_nobin)
         # no envelope created
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrConfigError, match="secrets.fernet.bin"):
             get_secret("oracle.stg_pass")
 
@@ -174,7 +186,10 @@ class TestFailureModes:
             Fernet.generate_key()  # a DIFFERENT key
         )
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="wrong key or corrupted"):
             get_secret("oracle.stg_pass")
 
@@ -194,11 +209,16 @@ class TestFailureModes:
         token[len(token) // 2] ^= 0xFF  # flip one byte in the middle
         blob_path.write_bytes(bytes(token))
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError):
             get_secret("oracle.stg_pass")
 
-    def test_malformed_key_file_raises_config_error(self, project_nobin, flat_sample_entries):
+    def test_malformed_key_file_raises_config_error(
+        self, project_nobin, flat_sample_entries
+    ):
         # A key file containing garbage (e.g., pasted from an email,
         # truncated) is a CONFIG problem, not a crypto problem - the
         # distinction matters for operators reading logs.
@@ -208,7 +228,10 @@ class TestFailureModes:
             "not-a-valid-fernet-key", encoding="utf-8"
         )
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises((PassMgrConfigError, PassMgrDecryptError)):
             get_secret("oracle.stg_pass")
 
@@ -219,17 +242,19 @@ class TestFailureModes:
         # gate and actually reaches the garbage.
         from cryptography.fernet import Fernet
 
-        (project_nobin.secrets_dir / "fernet.key").write_bytes(
-            Fernet.generate_key()
-        )
+        (project_nobin.secrets_dir / "fernet.key").write_bytes(Fernet.generate_key())
         write_fernet_config(project_nobin)
         (project_nobin.secrets_dir / "secrets.fernet.bin").write_bytes(
             bytes([0xDE, 0xAD, 0xBE, 0xEF] * 8)
         )
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError):
             get_secret("oracle.stg_pass")
+
 
 # ---------------------------------------------------------------------------
 # Envelope format discipline - the version field reserved for v2 rotation
@@ -237,7 +262,6 @@ class TestFailureModes:
 
 
 class TestEnvelopeFormat:
-
     @staticmethod
     def _seal_custom_envelope(project, envelope_dict) -> Path:
         """Manually seal an arbitrary envelope dict with a fresh key,
@@ -261,7 +285,10 @@ class TestEnvelopeFormat:
         )
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="version"):
             get_secret("oracle.stg_pass")
 
@@ -274,7 +301,10 @@ class TestEnvelopeFormat:
         )
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="entries"):
             get_secret("oracle.stg_pass")
 
@@ -292,7 +322,10 @@ class TestEnvelopeFormat:
         )
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="string"):
             get_secret("oracle.stg_pass")
 
@@ -302,7 +335,10 @@ class TestEnvelopeFormat:
         self._seal_custom_envelope(project_nobin, ["not", "an", "object"])
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="JSON object"):
             get_secret("oracle.stg_pass")
 
@@ -313,7 +349,6 @@ class TestEnvelopeFormat:
 
 
 class TestCacheBehaviour:
-
     def test_second_call_serves_from_cache(
         self, project_nobin, flat_sample_entries, monkeypatch
     ):
@@ -325,7 +360,10 @@ class TestCacheBehaviour:
         project_nobin.add_fernet_envelope(flat_sample_entries)
         write_fernet_config(project_nobin)
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         first = get_secret("oracle.stg_pass")
 
         (project_nobin.secrets_dir / "secrets.fernet.bin").unlink()
@@ -333,7 +371,9 @@ class TestCacheBehaviour:
 
         assert first == second == "0ra-stg-pw-7f3"
 
-    def test_secret_in_config_but_not_in_vault(self, project_nobin, flat_sample_entries):
+    def test_secret_in_config_but_not_in_vault(
+        self, project_nobin, flat_sample_entries
+    ):
         # Layer-2 'not found': the NAME is in the config (so method_for
         # resolves fine) but missing from the decrypted vault. Distinct
         # from the layer-1 error tested in test_config.py - this one
@@ -348,7 +388,10 @@ class TestCacheBehaviour:
             },
         )
 
-        init(project_nobin.root / "config" / "laptop" / "pass_mgr.yaml", project_root=project_nobin.root)
+        init(
+            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_root=project_nobin.root,
+        )
         with pytest.raises(PassMgrSecretNotFoundError, match="hpc.api_token"):
             get_secret("hpc.api_token")
 
@@ -359,11 +402,10 @@ class TestCacheBehaviour:
 
 
 class TestProviderConstruction:
-
     def test_missing_required_config_key(self, project_nobin, flat_sample_entries):
         # A fernet section without 'key_file' must fail AT CONSTRUCTION
         # with a named error - fail fast, at startup, not at fetch.
-        from dpl.lib.pass_mgr._config import load_config
+        from dpl.secrets._config import load_config
 
         project_nobin.add_fernet_envelope(flat_sample_entries)
         project_nobin.write_config(
@@ -381,7 +423,9 @@ class TestProviderConstruction:
             },
         )
 
-        cfg = load_config(project_nobin.root / "config" / "laptop", project_root=project_nobin.root)
+        cfg = load_config(
+            project_nobin.root / "config" / "laptop", project_root=project_nobin.root
+        )
         with pytest.raises(PassMgrConfigError, match="encrypted_file"):
             FernetProvider(cfg.method_sections["fernet"], cfg)
 
@@ -392,8 +436,10 @@ class TestEnvelopeHeaderTolerance:
     line. Written by the vault tooling, read by the library - both
     directions proven here."""
 
-    ENTRIES: ClassVar[dict] = {"ora_db.user_name.password": "pw-one",
-               "ad_atm.subd_support.password": "pw-two"}
+    ENTRIES: ClassVar[dict] = {
+        "ora_db.user_name.password": "pw-one",
+        "ad_atm.subd_support.password": "pw-two",
+    }
 
     @staticmethod
     def _cfg(tmp_path) -> PassMgrConfig:
@@ -407,15 +453,14 @@ class TestEnvelopeHeaderTolerance:
             base_dir=tmp_path,
         )
 
-    def _build(self, tmp_path, lines_before, lines_after,
-               token_mode="whole"):
+    def _build(self, tmp_path, lines_before, lines_after, token_mode="whole"):
         """Write a key + envelope file; return a provider over them."""
         key = Fernet.generate_key()
         (tmp_path / "fernet.key").write_bytes(key)
 
         payload = json.dumps(
-            {"version": FERNET_ENVELOPE_VERSION,
-             "entries": self.ENTRIES}).encode("utf-8")
+            {"version": FERNET_ENVELOPE_VERSION, "entries": self.ENTRIES}
+        ).encode("utf-8")
         token = Fernet(key).encrypt(payload).decode("ascii")
 
         if token_mode == "split":
@@ -426,21 +471,23 @@ class TestEnvelopeHeaderTolerance:
         else:
             token_lines = [token]
 
-        text = "\n".join(list(lines_before) + token_lines +
-                         list(lines_after)) + "\n"
+        text = "\n".join(list(lines_before) + token_lines + list(lines_after)) + "\n"
         (tmp_path / "envelope.bin").write_text(text, encoding="utf-8")
 
-        section = {"key_file": "fernet.key",
-                    "encrypted_file": "envelope.bin"}
+        section = {"key_file": "fernet.key", "encrypted_file": "envelope.bin"}
 
         class _Cfg:
-            base_dir = tmp_path          # minimal shim: only base_dir is used
+            base_dir = tmp_path  # minimal shim: only base_dir is used
 
         return FernetProvider(section, self._cfg(tmp_path))
 
     def test_headered_envelope_loads(self, tmp_path):
-        banner = ["# =====", "# DO NOT EDIT", "# Last synced: 2026-11-04 03:00:00",
-                  "# ====="]
+        banner = [
+            "# =====",
+            "# DO NOT EDIT",
+            "# Last synced: 2026-11-04 03:00:00",
+            "# =====",
+        ]
         provider = self._build(tmp_path, banner, [])
         assert provider.load() == self.ENTRIES
 
@@ -454,16 +501,17 @@ class TestEnvelopeHeaderTolerance:
         # rebuild with the token duplicated
         key = Fernet.generate_key()
         # simpler: reuse _build twice? No - construct directly:
-        payload = json.dumps({"version": FERNET_ENVELOPE_VERSION,
-                              "entries": self.ENTRIES}).encode()
+        payload = json.dumps(
+            {"version": FERNET_ENVELOPE_VERSION, "entries": self.ENTRIES}
+        ).encode()
         token = Fernet(key).encrypt(payload).decode()
         (tmp_path / "fernet.key").write_bytes(key)
-        (tmp_path / "envelope.bin").write_text(f"{token}\n{token}\n",
-                                               encoding="utf-8")
+        (tmp_path / "envelope.bin").write_text(f"{token}\n{token}\n", encoding="utf-8")
         section = {"key_file": "fernet.key", "encrypted_file": "envelope.bin"}
 
         class _Cfg:
             base_dir = tmp_path
+
         with pytest.raises(PassMgrDecryptError):
             FernetProvider(section, self._cfg(tmp_path)).load()
 

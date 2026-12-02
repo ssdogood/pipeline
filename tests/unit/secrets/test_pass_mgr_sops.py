@@ -40,7 +40,7 @@ from pathlib import Path
 
 import pytest
 
-from dpl.lib.pass_mgr import (
+from dpl.secrets import (
     PassMgrBinaryMissingError,
     PassMgrConfigError,
     PassMgrDecryptError,
@@ -51,8 +51,8 @@ from dpl.lib.pass_mgr import (
     get_secret,
     init,
 )
-from dpl.lib.pass_mgr._config import load_config
-from dpl.lib.pass_mgr._providers import SopsProvider
+from dpl.secrets._config import load_config
+from dpl.secrets._providers import SopsProvider
 
 # ---------------------------------------------------------------------------
 # Shared setup: one canonical, fully-working SOPS world per test
@@ -76,13 +76,15 @@ def build_working_sops_setup(project, entries, secrets=None):
 
 
 class TestRoundTrip:
-
     def test_decrypt_via_get_secret(self, project, sample_entries):
         # THE headline demo test: real sops binary, real age key,
         # end-to-end through the public interface callers will use.
         build_working_sops_setup(project, sample_entries)
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
         assert get_secret("ldap.service_pass") == "ld4p-svc-pw-9k1"
 
@@ -91,7 +93,10 @@ class TestRoundTrip:
         # 'oracle.stg_pass'. The flattening contract lives here.
         build_working_sops_setup(project, sample_entries)
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         vault_keys = {"oracle.stg_pass", "ldap.service_pass"}
         # both names resolvable, and distinct values (no cross-wiring)
         assert get_secret("oracle.stg_pass") != get_secret("ldap.service_pass")
@@ -104,7 +109,10 @@ class TestRoundTrip:
             secrets={"app.subsystem.deep_pass": {}},
         )
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("app.subsystem.deep_pass") == "d33p-v4lue"
 
     def test_non_string_leaf_refused(self, project):
@@ -116,7 +124,10 @@ class TestRoundTrip:
             secrets={"oracle.numeric": {}},
         )
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="string"):
             get_secret("oracle.numeric")
 
@@ -125,7 +136,9 @@ class TestRoundTrip:
         # dispatcher. Same result as via get_secret.
         build_working_sops_setup(project, sample_entries)
 
-        cfg = load_config(project.root / "config" / "development", project_root=project.root)
+        cfg = load_config(
+            project.root / "config" / "development", project_root=project.root
+        )
         provider = SopsProvider(cfg.method_sections["sops"], cfg)
         assert provider.load() == {
             "oracle.stg_pass": "0ra-stg-pw-7f3",
@@ -139,7 +152,6 @@ class TestRoundTrip:
 
 
 class TestFailureModes:
-
     def test_missing_binary(self, project, sample_entries):
         # Config points at a binary that isn't there - the classic
         # 'new machine, bin/ not populated' case. Named error includes
@@ -155,7 +167,10 @@ class TestFailureModes:
         cfg_text = cfg_text.replace(real_binary, "bin/sops-v0.0.0.absent")
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrBinaryMissingError, match="sops-v0.0.0.absent"):
             get_secret("oracle.stg_pass")
 
@@ -165,7 +180,10 @@ class TestFailureModes:
         build_working_sops_setup(project, sample_entries)
         (project.secrets_dir / "age.key").unlink()
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrKeyFileMissingError, match="age.key"):
             get_secret("oracle.stg_pass")
 
@@ -176,7 +194,10 @@ class TestFailureModes:
         project.write_config_default()
         # no vault created; key exists so probes pass until the vault
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrConfigError, match="secrets.sops.yaml"):
             get_secret("oracle.stg_pass")
 
@@ -190,7 +211,10 @@ class TestFailureModes:
         (project.secrets_dir / "age.key").unlink()  # age-keygen refuses overwrite
         project.add_age_identity()
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrDecryptError, match="failed to decrypt"):
             get_secret("oracle.stg_pass")
 
@@ -207,18 +231,20 @@ class TestFailureModes:
         flipped = text[:mid] + ("\n" if text[mid] != "\n" else " ") + text[mid + 1 :]
         vault.write_text(flipped, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrDecryptError):
             get_secret("oracle.stg_pass")
-        
-    @pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the fake hanging binary is a Unix shebang script; Windows "
-            "cannot launch it (WinError 216). The timeout mechanism "
-            "itself (subprocess timeout -> DecryptError) is "
-            "platform-uniform stdlib behavior.",
-    )
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="the fake hanging binary is a Unix shebang script; Windows "
+        "cannot launch it (WinError 216). The timeout mechanism "
+        "itself (subprocess timeout -> DecryptError) is "
+        "platform-uniform stdlib behavior.",
+    )
     def test_subprocess_timeout_instead_of_hang(self, project, sample_entries):
         # A sops invocation that never returns must be killed by the
         # hard timeout and surfaced as DecryptError - cron jobs must
@@ -239,11 +265,12 @@ class TestFailureModes:
         project.write_config_default()
 
         monkeypatch_holder = pytest.MonkeyPatch()
-        monkeypatch_holder.setattr(
-            _providers, "SOPS_TIMEOUT_SECONDS", 0.5
-        )
+        monkeypatch_holder.setattr(_providers, "SOPS_TIMEOUT_SECONDS", 0.5)
         try:
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
             with pytest.raises(PassMgrDecryptError, match="timed out"):
                 get_secret("oracle.stg_pass")
         finally:
@@ -259,7 +286,10 @@ class TestFailureModes:
         )
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrSecretNotFoundError, match="hpc.api_token"):
             get_secret("hpc.api_token")
 
@@ -270,7 +300,6 @@ class TestFailureModes:
 
 
 class TestVersionPinning:
-
     def test_drifted_binary_refused_via_manifest_pin(self, project, sample_entries):
         # The scenario the security team cares about: someone drops a
         # DIFFERENT (older/newer/substituted) binary into bin/. The
@@ -291,7 +320,10 @@ class TestVersionPinning:
         )
         manifest.write_text(text, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrVersionMismatchError, match="9.9.9"):
             get_secret("oracle.stg_pass")
 
@@ -311,7 +343,10 @@ class TestVersionPinning:
         )
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrVersionMismatchError):
             get_secret("oracle.stg_pass")
 
@@ -324,12 +359,14 @@ class TestVersionPinning:
         cfg_path = project.root / "config" / "development" / "pass_mgr.yaml"
         cfg_text = cfg_path.read_text(encoding="utf-8")
         lines = [
-            ln for ln in cfg_text.splitlines()
-            if not ln.strip().startswith("manifest:")
+            ln for ln in cfg_text.splitlines() if not ln.strip().startswith("manifest:")
         ]
         cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
 
     def test_corrupt_manifest_is_hard_error(self, project, sample_entries):
@@ -344,6 +381,9 @@ class TestVersionPinning:
         )
         manifest.write_text(text + "\n", encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrConfigError, match="manifest"):
             get_secret("oracle.stg_pass")

@@ -19,8 +19,8 @@ import polars as pl
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib import stg_keys
 from dpl.lib import write_parquet as wp
+from dpl.secrets import stg_keys
 
 LD = date(2026, 11, 26)
 SOURCE = "ora_test"

@@ -1,7 +1,7 @@
 """Demo / verification: retrieve secrets through the public interface.
 Callers know nothing about methods, paths, keys, or file formats."""
 
-from dpl.lib import pass_mgr
+from dpl import secrets as pass_mgr
 
 
 def mask(value: str) -> str:

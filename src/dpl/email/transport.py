@@ -178,7 +178,7 @@ def _credentials(server: ServerConfig) -> tuple[str, str]:
             "auth_scheme 'basic' but password_ref missing from config",
             transient=False,
         )
-    from dpl.lib import pass_mgr  # local import: keeps cold-start light
+    from dpl import secrets as pass_mgr  # local import: keeps cold-start light
 
     try:
         pw = pass_mgr.get_secret(server.password_ref)

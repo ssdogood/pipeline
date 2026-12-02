@@ -1,5 +1,5 @@
 # tests/unit/test_stg_keys.py
-"""Unit tests for the PT-048 staging key bin (dpl.lib.stg_keys).
+"""Unit tests for the PT-048 staging key bin (dpl.secrets.stg_keys).
 
 100% module coverage per the house rule (N-02) together with the edge
 file. The bin is exercised against a scratch tree with a freshly minted
@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib import stg_keys
-from dpl.lib.stg_keys import (
+from dpl.secrets import stg_keys
+from dpl.secrets.stg_keys import (
     SEP,
     StgKeyNotFoundError,
     StgKeysCorruptError,

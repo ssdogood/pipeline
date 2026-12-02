@@ -195,7 +195,7 @@ def load_config(
 def _resolve_project_root(project_root: Path | None) -> Path:
     if project_root is not None:
         return Path(project_root).resolve()
-    # This file lives at <root>/src/dpl/lib/pass_mgr/_config.py.
+    # This file lives at <root>/src/dpl/secrets/_config.py.
     return Path(__file__).resolve().parents[4]
 
 

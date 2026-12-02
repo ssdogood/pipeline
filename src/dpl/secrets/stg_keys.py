@@ -1,4 +1,4 @@
-# lib/stg_keys.py
+# dpl/secrets/stg_keys.py
 """Staging parquet encryption keys - the machine-managed key bin (PT-048).
 
 Single authority for per-day, per-connection parquet encryption keys.

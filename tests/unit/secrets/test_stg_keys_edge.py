@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib import stg_keys
-from dpl.lib.stg_keys import StgKeysCorruptError
+from dpl.secrets import stg_keys
+from dpl.secrets.stg_keys import StgKeysCorruptError
 
 LD = date(2026, 11, 26)
 CONN = "ora_cust"

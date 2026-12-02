@@ -50,9 +50,9 @@ from typing import Self
 import duckdb
 import polars as pl
 
-from dpl.lib import stg_keys
 from dpl.lib.common import landing_dir, parse_dedup_spec
 from dpl.lib.logger import get_run_logger
+from dpl.secrets import stg_keys
 
 __func_msg__ = {
     "name": "parquet writer",

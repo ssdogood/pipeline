@@ -12,14 +12,14 @@ Phase 0 "offline, hermetic" guarantee):
   * The pass_mgr module-level cache is reset around EVERY test (autouse
     fixture) so tests are independent and order-insensitive.
   * Imports use the installed package (dpl is installed in editable
-    mode), so tests import via dpl.lib.pass_mgr - no sys.path tricks,
+    mode), so tests import via dpl.secrets - no sys.path tricks,
     no shadowing markers needed.
 
 TWO PROJECT FIXTURES (choose deliberately):
   * `project`     - temp tree WITH the pinned binaries copied in. Use for
                     SOPS/provider tests that exercise the real binary.
-                    Tri-state: all pinned binaries -> full run; 
-                    none -> SKIP (Fernet-only machine, honestly reduced 
+                    Tri-state: all pinned binaries -> full run;
+                    none -> SKIP (Fernet-only machine, honestly reduced
                     coverage); partial -> loud fail (broken download).
   * `project_nobin` - temp tree WITHOUT binaries. Use for tests that
                     need no external tools (config, Fernet) so those
@@ -43,11 +43,11 @@ import pytest
 import yaml
 
 # --- make the real pass_mgr importable -------------------------------------
-# The module lives at src/dpl/lib/pass_mgr/. For the module name to be
+# The module lives at src/dpl/secrets/. For the module name to be
 # 'pass_mgr', the directory DIRECTLY CONTAINING it must be on sys.path.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-from dpl.lib.pass_mgr import reset as _reset_pass_mgr
+from dpl.secrets import reset as _reset_pass_mgr
 
 # Binaries live in the real bin/, with their exact upstream release names.
 BIN_DIR = PROJECT_ROOT / "bin"
@@ -71,8 +71,7 @@ def find_binary(tool: str, bin_dir: Path = BIN_DIR) -> Path:
     pattern = _platform_binary_pattern(tool)
     if bin_dir.is_dir():
         platform_matches = sorted(
-            p for p in bin_dir.iterdir()
-            if fnmatch.fnmatch(p.name, pattern)
+            p for p in bin_dir.iterdir() if fnmatch.fnmatch(p.name, pattern)
         )
     else:
         platform_matches = []
@@ -92,6 +91,7 @@ def find_binary(tool: str, bin_dir: Path = BIN_DIR) -> Path:
         )
     return platform_matches[0]
 
+
 def present_tools(bin_dir: Path = BIN_DIR) -> set[str]:
     """Which of the pinned tools are actually present for THIS platform.
 
@@ -108,9 +108,11 @@ def present_tools(bin_dir: Path = BIN_DIR) -> set[str]:
             continue
     return found
 
+
 # ---------------------------------------------------------------------------
 # Autouse hygiene: cold pass_mgr for every test
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture(autouse=True)
 def _cold_pass_mgr():
@@ -127,6 +129,7 @@ def _cold_pass_mgr():
 # ---------------------------------------------------------------------------
 # Temp project tree builder
 # ---------------------------------------------------------------------------
+
 
 class TempProject:
     """A disposable pipeline tree with the pass_mgr layout, for one test.
@@ -268,7 +271,7 @@ class TempProject:
             timeout=30,
             check=True,
         )
-        
+
         # age-keygen writes the identity to the file and prints the public
         # key ("# public key: age1...") - on stderr per the man page,
         # though we scan both streams defensively across versions.
@@ -314,9 +317,7 @@ class TempProject:
         plain.write_text(yaml.safe_dump(entries, sort_keys=False), encoding="utf-8")
         vault = self.secrets_dir / name
 
-        child_env = {
-            k: v for k, v in os.environ.items() if k != "SOPS_AGE_KEY_FILE"
-        }
+        child_env = {k: v for k, v in os.environ.items() if k != "SOPS_AGE_KEY_FILE"}
         proc = subprocess.run(
             [
                 str(self._bin_copied["sops"]),
@@ -410,6 +411,7 @@ def project_nobin(tmp_path: Path) -> TempProject:
 # Sample data
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def sample_entries() -> dict:
     """The canonical fixture vault contents, namespaced like production."""
@@ -427,11 +429,14 @@ def flat_sample_entries(sample_entries: dict) -> dict:
         "ldap.service_pass": "ld4p-svc-pw-9k1",
     }
 
+
 def _platform_binary_pattern(stem: str) -> str:
     """Mirror run_offline_tests.sh. A bare '<stem>-*' glob is unsafe: a
     tree carrying several platforms' binaries picks the wrong one
     (WinError 193 on Windows)."""
-    if sys.platform.startswith(("win32", "msys", "cygwin")) or os.environ.get("MSYSTEM"):
+    if sys.platform.startswith(("win32", "msys", "cygwin")) or os.environ.get(
+        "MSYSTEM"
+    ):
         return f"{stem}-*amd64.exe"
     if sys.platform == "darwin":
         return f"{stem}-*darwin*"

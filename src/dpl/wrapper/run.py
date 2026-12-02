@@ -581,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
     # init here so every extractor inherits it (idempotent per process).
     try:
         validate_secrets_layout()
-        from dpl.lib import pass_mgr
+        from dpl import secrets as pass_mgr
 
         pass_mgr.init(env.folder / "pass_mgr.yaml")
     except (ValueError, FileNotFoundError) as e:
@@ -634,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
     # not run on this machine): exit 3, never a silent plaintext night.
     # ------------------------------------------------------------------
     try:
-        from dpl.lib import stg_keys
+        from dpl.secrets import stg_keys
 
         stg_keys.init()
         stg_keys.provision(

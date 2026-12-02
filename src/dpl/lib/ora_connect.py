@@ -18,8 +18,8 @@ import oracledb
 import polars as pl
 from schema import And, Forbidden, Optional, Schema
 
+from dpl import secrets as pass_mgr
 from dpl.common.pause import pause_block_ok
-from dpl.lib import pass_mgr
 from dpl.lib.logger import get_run_logger
 
 __func_msg__ = {

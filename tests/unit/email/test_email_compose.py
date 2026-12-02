@@ -598,7 +598,7 @@ def test_schedule_missed_repo_templates_render(tmp: Path) -> None:
     Dry-run server: nothing leaves the machine."""
     from dpl.email.result import OUTCOME_DRY_RUN
 
-    repo_tpl = Path(__file__).resolve().parents[2] / "config" / "email_templates"
+    repo_tpl = Path(__file__).resolve().parents[3] / "config" / "email_templates"
     payload = {
         "subject": "[dpl] missed schedule report",
         "run_id": "R-B8-SMOKE",

@@ -30,8 +30,8 @@ import polars as pl
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib import stg_keys
 from dpl.lib.write_parquet import write_table
+from dpl.secrets import stg_keys
 
 
 # ------------------------------------------------------------------ PT-048

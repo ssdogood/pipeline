@@ -37,6 +37,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from dpl import secrets as pass_mgr
 from dpl.common import asof, schedule
 from dpl.common.pause import (
     PAUSED,
@@ -47,7 +48,7 @@ from dpl.common.pause import (
     validate_pause_declarations,
 )
 from dpl.env.environment import resolve_environment
-from dpl.lib import missed_days, pass_mgr
+from dpl.lib import missed_days
 from dpl.lib.common import (
     FAILURE_STATUSES,
     landing_dir,

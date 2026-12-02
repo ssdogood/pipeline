@@ -44,9 +44,10 @@ from typing import Any
 
 import oracledb
 
+from dpl import secrets as pass_mgr
 from dpl.common.pause import PAUSED, state_for
 from dpl.env.environment import resolve_environment
-from dpl.lib import pass_mgr, schema_dispatch
+from dpl.lib import schema_dispatch
 from dpl.lib.common import (
     SCHEMA_MASTER_COLUMNS,
     _read_registry_csv,

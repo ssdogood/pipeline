@@ -26,8 +26,8 @@ from __future__ import annotations
 
 import pytest
 
-import dpl.lib.pass_mgr._providers as providers_module
-from dpl.lib.pass_mgr import (
+import dpl.secrets._providers as providers_module
+from dpl.secrets import (
     PassMgrConfigError,
     PassMgrSecretNotFoundError,
     get_secret,
@@ -83,14 +83,16 @@ def build_mixed_world(project):
 
 
 class TestCrossProviderRouting:
-
     def test_every_secret_comes_from_its_own_vault(self, project):
         # Four names, two vaults. Correct values prove correct routing;
         # wrong routing delivers either SecretNotFound or the wrong
         # value - either way this assertion catches it.
         build_mixed_world(project)
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
         assert get_secret("ldap.service_pass") == "ld4p-svc-pw-9k1"
         assert get_secret("hpc.api_token") == "hpc-tok-42aa"
@@ -108,7 +110,10 @@ class TestCrossProviderRouting:
         text += "  missing.everywhere: {}\n"
         cfg_path.write_text(text, encoding="utf-8")
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         with pytest.raises(PassMgrSecretNotFoundError, match="missing.everywhere"):
             get_secret("missing.everywhere")
 
@@ -117,7 +122,10 @@ class TestCrossProviderRouting:
         # cross-provider bleed would surface as a wrong value.
         build_mixed_world(project)
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         expected = {
             "oracle.stg_pass": "0ra-stg-pw-7f3",
             "hpc.api_token": "hpc-tok-42aa",
@@ -135,7 +143,6 @@ class TestCrossProviderRouting:
 
 
 class TestCacheInvocations:
-
     def test_sops_subprocess_runs_exactly_once(self, project, monkeypatch):
         # The strongest form of the cache test: wrap the REAL
         # subprocess.run inside _providers, count every invocation that
@@ -157,11 +164,14 @@ class TestCacheInvocations:
 
         monkeypatch.setattr(providers_module.subprocess, "run", counting_run)
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         for i in range(5):
-            get_secret("oracle.stg_pass")     # sops vault, repeatedly
-            get_secret("hpc.api_token")       # fernet vault interleaved
-            get_secret("ldap.service_pass")   # sops again
+            get_secret("oracle.stg_pass")  # sops vault, repeatedly
+            get_secret("hpc.api_token")  # fernet vault interleaved
+            get_secret("ldap.service_pass")  # sops again
 
         # version probe + exactly ONE decrypt, despite 15 calls touching
         # the sops vault
@@ -182,15 +192,23 @@ class TestCacheInvocations:
 
         providers_module.subprocess.run = counting_run
         try:
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
-            get_secret("oracle.stg_pass")     # probe + decrypt = 2
-            reset()                           # simulate a fresh process
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
-            get_secret("oracle.stg_pass")     # probe + decrypt AGAIN = 4
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
+            get_secret("oracle.stg_pass")  # probe + decrypt = 2
+            reset()  # simulate a fresh process
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
+            get_secret("oracle.stg_pass")  # probe + decrypt AGAIN = 4
         finally:
             providers_module.subprocess.run = real_run
 
-        assert len(calls) == 4, f"expected 4 sops invocations after reset, saw {len(calls)}"
+        assert len(calls) == 4, (
+            f"expected 4 sops invocations after reset, saw {len(calls)}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +217,6 @@ class TestCacheInvocations:
 
 
 class TestInterfaceIsolation:
-
     def test_unknown_method_id_in_registry_fails_typed(self, project, monkeypatch):
         # A config that references a method no provider implements -
         # e.g. someone hand-adds 'vault: {}' to methods and points a
@@ -222,7 +239,10 @@ class TestInterfaceIsolation:
         saved = providers_module.PROVIDER_TYPES.copy()
         providers_module.PROVIDER_TYPES.pop("vault", None)
         try:
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
             with pytest.raises(PassMgrConfigError, match="vault"):
                 get_secret("future.secret")
         finally:
@@ -251,9 +271,15 @@ class TestInterfaceIsolation:
 
         providers_module.subprocess.run = counting_run
         try:
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
             get_secret("oracle.stg_pass")
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)   # same env: no-op
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )  # same env: no-op
             get_secret("ldap.service_pass")
         finally:
             providers_module.subprocess.run = real_run
@@ -287,10 +313,16 @@ class TestInterfaceIsolation:
             },
         )
 
-        init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "development" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
 
-        init(project.root / "config" / "production" / "pass_mgr.yaml", project_root=project.root)
+        init(
+            project.root / "config" / "production" / "pass_mgr.yaml",
+            project_root=project.root,
+        )
         assert get_secret("hpc.api_token") == "hpc-tok-42aa"
         # and the laptop-only name is now legitimately unknown
         with pytest.raises(PassMgrConfigError, match="oracle.stg_pass"):
@@ -303,7 +335,6 @@ class TestInterfaceIsolation:
 
 
 class TestSpySanity:
-
     def test_counting_wrapper_detects_real_invocations(self, project):
         # A meta-test protecting the cache tests above: if the counting
         # spy ever stopped intercepting (e.g. an import refactor moved
@@ -321,7 +352,10 @@ class TestSpySanity:
 
         providers_module.subprocess.run = counting_run
         try:
-            init(project.root / "config" / "development" / "pass_mgr.yaml", project_root=project.root)
+            init(
+                project.root / "config" / "development" / "pass_mgr.yaml",
+                project_root=project.root,
+            )
             get_secret("oracle.stg_pass")
         finally:
             providers_module.subprocess.run = real_run

@@ -41,11 +41,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dpl.lib.pass_mgr import (
+from dpl.secrets import (
     PassMgrConfigError,
     PassMgrProductionPolicyError,
 )
-from dpl.lib.pass_mgr._config import load_config, resolve_relative_path
+from dpl.secrets._config import load_config, resolve_relative_path
 
 # ---------------------------------------------------------------------------
 # Local helpers - deliberately NOT the TempProject fixture (see docstring)

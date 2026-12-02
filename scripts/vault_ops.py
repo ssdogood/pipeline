@@ -90,7 +90,7 @@ LOG_FILE = SECRETS_DIR / "logs" / "dpl_pass_mgr.log"
 SOPS_TIMEOUT_SECONDS = 10
 MAX_BACKUPS = 3
 
-# Must match FERNET_ENVELOPE_VERSION in src/dpl/lib/pass_mgr/_providers.py.
+# Must match FERNET_ENVELOPE_VERSION in src/dpl/secrets/_providers.py.
 # If the library bumps this for v2 rotation, this tool follows.
 FERNET_ENVELOPE_VERSION = 1
 

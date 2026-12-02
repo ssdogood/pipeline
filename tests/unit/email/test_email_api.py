@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from dpl import secrets as pass_mgr
 from dpl.email import transport
 from dpl.email.api import send_email
 from dpl.email.config import (
@@ -41,7 +42,6 @@ from dpl.email.result import (
     OUTCOME_SENT,
     OUTCOME_SKIPPED,
 )
-from dpl.lib import pass_mgr
 from dpl.lib.history_db import init_db, open_db
 
 

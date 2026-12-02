@@ -52,6 +52,7 @@ FERNET_ENVELOPE_VERSION = 1
 # Shared helpers
 # ---------------------------------------------------------------------------
 
+
 def flatten_namespaced(mapping: Any) -> dict[str, str]:
     """Flatten a namespaced vault mapping into dotted names.
 
@@ -89,6 +90,7 @@ def flatten_namespaced(mapping: Any) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # Provider base
 # ---------------------------------------------------------------------------
+
 
 class Provider:
     """Base class for vault providers. Subclasses set SECTION_NAME."""
@@ -129,6 +131,7 @@ def self_env_suffix() -> str:
 # ---------------------------------------------------------------------------
 # SOPS provider (primary)
 # ---------------------------------------------------------------------------
+
 
 class SopsProvider(Provider):
     """Whole-vault decryption via the pinned sops binary + age identity.
@@ -262,8 +265,7 @@ class SopsProvider(Provider):
             ) from exc
         except PermissionError as exc:
             raise PassMgrBinaryMissingError(
-                f"pass_mgr: sops binary not executable: {self.binary} "
-                f"(chmod +x)."
+                f"pass_mgr: sops binary not executable: {self.binary} (chmod +x)."
             ) from exc
 
     # -- Provider.load -------------------------------------------------------
@@ -307,8 +309,7 @@ class SopsProvider(Provider):
             parsed = yaml.safe_load(result.stdout)
         except yaml.YAMLError as exc:
             raise PassMgrDecryptError(
-                f"pass_mgr: sops decrypted OK but output is not valid YAML "
-                f"({exc})."
+                f"pass_mgr: sops decrypted OK but output is not valid YAML ({exc})."
             ) from exc
 
         return flatten_namespaced(parsed)
@@ -317,6 +318,7 @@ class SopsProvider(Provider):
 # ---------------------------------------------------------------------------
 # Fernet provider (backup)
 # ---------------------------------------------------------------------------
+
 
 class FernetProvider(Provider):
     """Whole-envelope decryption of the JSON backup vault.
@@ -350,8 +352,7 @@ class FernetProvider(Provider):
             )
         if not self.encrypted_file.exists():
             raise PassMgrConfigError(
-                f"pass_mgr: fernet envelope not found at "
-                f"{self.encrypted_file}."
+                f"pass_mgr: fernet envelope not found at {self.encrypted_file}."
             )
 
         key_text = self.key_file.read_text(encoding="utf-8").strip()
@@ -399,8 +400,7 @@ class FernetProvider(Provider):
             envelope = json.loads(plaintext)
         except json.JSONDecodeError as exc:
             raise PassMgrDecryptError(
-                f"pass_mgr: fernet envelope payload is not valid JSON "
-                f"({exc})."
+                f"pass_mgr: fernet envelope payload is not valid JSON ({exc})."
             ) from exc
 
         if not isinstance(envelope, dict):
