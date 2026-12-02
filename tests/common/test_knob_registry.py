@@ -10,14 +10,15 @@ sections - each refusing with the file, section and key named.
 import pytest
 import yaml
 
+from dpl.common.knob_registry import SETTINGS_KNOBS, validate_knob_registry
 from dpl.lib.common import (
     SETTINGS_SCHEMA,
     load_settings,
     validate_unknown_knobs,
 )
-from dpl.lib.knob_registry import SETTINGS_KNOBS, validate_knob_registry
 
 # ---------------------------------------------------------------- fixtures
+
 
 def _base_settings() -> dict:
     """The minimal known-good settings payload (matches the old
@@ -39,23 +40,33 @@ def _write_settings(tmp_path, payload: dict) -> str:
 
 # ---------------------------------------------------------------- registry self-check
 
+
 def test_registry_self_check_passes():
     validate_knob_registry()
 
 
 def test_registry_covers_every_live_section():
-    assert set(SETTINGS_KNOBS) == {"polars", "paths", "duckdb", "writer",
-                                   "extraction", "pause"}
+    assert set(SETTINGS_KNOBS) == {
+        "polars",
+        "paths",
+        "duckdb",
+        "writer",
+        "extraction",
+        "pause",
+    }
 
 
 def test_registry_defaults_match_old_schema():
     """Defaults must not drift from the retired hand-written schema."""
-    polars = SETTINGS_SCHEMA.validate(_base_settings() | {
-        "polars": {},
-        "writer": {},
-        "extraction": {},
-        "pause": {},
-    })
+    polars = SETTINGS_SCHEMA.validate(
+        _base_settings()
+        | {
+            "polars": {},
+            "writer": {},
+            "extraction": {},
+            "pause": {},
+        }
+    )
     assert polars["polars"]["batch_rows"] == 50000
     assert polars["polars"]["strict_cast"] is True
     assert polars["writer"]["compression"] == "zstd"
@@ -70,12 +81,14 @@ def test_registry_defaults_match_old_schema():
 
 # ---------------------------------------------------------------- known-knob sanity (old protection preserved)
 
+
 def test_known_payload_still_loads_via_load_settings(tmp_path):
     settings = load_settings(_write_settings(tmp_path, _base_settings()))
     assert settings is not None
     # normalize_settings derived default applied as before
     # PT-046: separator-free (Windows yields backslashes)
     from pathlib import Path as _P
+
     assert _P(settings["paths"]["runs_root"]).name == "_runs"
 
 
@@ -90,6 +103,7 @@ def test_invalid_range_still_refused(tmp_path):
 
 # ---------------------------------------------------------------- unknown section
 
+
 def test_unknown_section_refuses_loudly(tmp_path):
     payload = _base_settings() | {"polars_extra": {"batch_rows": 1}}
     with pytest.raises(ValueError) as ei:
@@ -97,7 +111,7 @@ def test_unknown_section_refuses_loudly(tmp_path):
     msg = str(ei.value)
     assert "unknown settings section 'polars_extra'" in msg
     assert "knob_registry" in msg
-    assert "polars" in msg and "duckdb" in msg          # legal sections named
+    assert "polars" in msg and "duckdb" in msg  # legal sections named
 
 
 def test_unknown_knob_in_known_section_refuses_naming_it(tmp_path):
@@ -107,16 +121,19 @@ def test_unknown_knob_in_known_section_refuses_naming_it(tmp_path):
     msg = str(ei.value)
     assert "unknown knob 'memori_limit'" in msg
     assert "section 'duckdb'" in msg
-    assert "memory_limit" in msg                        # legal knobs named
+    assert "memory_limit" in msg  # legal knobs named
 
 
 def test_misspelled_paths_knob_no_longer_silent(tmp_path):
     """THE headline regression: the old schema's catch-all silently
     ignored 'landing_roots'; the registry refuses it by name."""
-    payload = {"paths": {
-        "landing_roots": "data/staging",       # typo'd
-        "scratch_root": "data/scratch",
-    }, "duckdb": {"memory_limit": "16GB"}}
+    payload = {
+        "paths": {
+            "landing_roots": "data/staging",  # typo'd
+            "scratch_root": "data/scratch",
+        },
+        "duckdb": {"memory_limit": "16GB"},
+    }
     with pytest.raises(ValueError) as ei:
         load_settings(_write_settings(tmp_path, payload))
     msg = str(ei.value)
@@ -125,6 +142,7 @@ def test_misspelled_paths_knob_no_longer_silent(tmp_path):
 
 
 # ---------------------------------------------------------------- retired section
+
 
 def test_retired_pass_mgr_section_explains_destination(tmp_path):
     payload = _base_settings() | {"pass_mgr": {"environment": "laptop"}}
@@ -137,12 +155,13 @@ def test_retired_pass_mgr_section_explains_destination(tmp_path):
 
 # ---------------------------------------------------------------- version-skew framing
 
+
 def test_version_skew_refusal_mentions_registration(tmp_path):
     """A config referencing a knob THIS code version doesn't know =
     code/config version skew - the refusal teaches where knobs are
     born, so a config travelling dev->test->prod names its fix."""
     payload = _base_settings() | {
-        "writer": {"keep_scratch_on_succes": True}     # pre-PT-040 style typo
+        "writer": {"keep_scratch_on_succes": True}  # pre-PT-040 style typo
     }
     with pytest.raises(ValueError) as ei:
         load_settings(_write_settings(tmp_path, payload))
@@ -166,26 +185,29 @@ import copy as _copy
 def _mutated_registry(mutate) -> None:
     """Run validate_knob_registry() against a mutated deep copy of the
     registry, then restore the pristine one - guaranteed."""
-    from dpl.lib import knob_registry as kr
+    from dpl.common import knob_registry as kr
+
     original = _copy.deepcopy(kr.SETTINGS_KNOBS)
     try:
         mutate(kr.SETTINGS_KNOBS)
-        kr.validate_knob_registry()   # must NOT raise for a valid registry
+        kr.validate_knob_registry()  # must NOT raise for a valid registry
     finally:
         kr.SETTINGS_KNOBS.clear()
         kr.SETTINGS_KNOBS.update(original)
 
 
 def test_self_check_accepts_pristine_registry():
-    from dpl.lib.knob_registry import validate_knob_registry
-    validate_knob_registry()          # None = well-formed; no assertion needed
+    from dpl.common.knob_registry import validate_knob_registry
+
+    validate_knob_registry()  # None = well-formed; no assertion needed
 
 
 def test_self_check_rejects_bad_section_name():
-    from dpl.lib import knob_registry as kr
+    from dpl.common import knob_registry as kr
 
     def poison(registry):
         registry[""] = {}
+
     with pytest.raises(ValueError, match="bad section name"):
         _mutated_registry(poison)
     # restore proof: self-check passes again afterwards
@@ -195,6 +217,7 @@ def test_self_check_rejects_bad_section_name():
 def test_self_check_rejects_unknown_spec_key():
     def poison(registry):
         registry["duckdb"]["memory_limit"]["range"] = "1-4"
+
     with pytest.raises(ValueError, match="unknown spec key"):
         _mutated_registry(poison)
 
@@ -202,6 +225,7 @@ def test_self_check_rejects_unknown_spec_key():
 def test_self_check_rejects_required_knob_with_default():
     def poison(registry):
         registry["duckdb"]["memory_limit"]["default"] = "16GB"
+
     with pytest.raises(ValueError, match="cannot carry a default"):
         _mutated_registry(poison)
 
@@ -209,6 +233,7 @@ def test_self_check_rejects_required_knob_with_default():
 def test_self_check_rejects_section_both_live_and_retired():
     def poison(registry):
         registry["pass_mgr"] = {"environment": {"type": str}}
+
     with pytest.raises(ValueError, match="both live and retired"):
         _mutated_registry(poison)
 
@@ -216,8 +241,9 @@ def test_self_check_rejects_section_both_live_and_retired():
 def test_mutation_leaves_registry_pristine_afterwards():
     """Regression lock for the shallow-copy poisoning bug: after any
     mutation test, the registry must pass the self-check unchanged."""
-    from dpl.lib import knob_registry as kr
-    from dpl.lib.knob_registry import validate_knob_registry
+    from dpl.common import knob_registry as kr
+    from dpl.common.knob_registry import validate_knob_registry
+
     snapshot_before = _copy.deepcopy(kr.SETTINGS_KNOBS)
     validate_knob_registry()
     assert kr.SETTINGS_KNOBS == snapshot_before

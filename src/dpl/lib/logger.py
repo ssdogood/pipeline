@@ -38,7 +38,7 @@ from pathlib import Path
 
 import yaml
 
-from dpl.lib.paths import get_project_root
+from dpl.common.paths import get_project_root
 
 # lib/ is one directory below the project root
 PROJECT_ROOT = get_project_root()

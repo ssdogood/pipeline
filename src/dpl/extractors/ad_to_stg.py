@@ -48,7 +48,16 @@ from typing import Any
 
 import polars as pl
 
-from dpl.lib import asof, missed_days, pass_mgr, schedule
+from dpl.common import asof, schedule
+from dpl.common.pause import (
+    PAUSED,
+    describe,
+    lifted_by_override,
+    manifest_fields,
+    state_for,
+    validate_pause_declarations,
+)
+from dpl.lib import missed_days, pass_mgr
 from dpl.lib.common import (
     FAILURE_STATUSES,
     landing_dir,
@@ -68,14 +77,6 @@ from dpl.lib.common import (
 from dpl.lib.environment import resolve_environment
 from dpl.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 from dpl.lib.logger import get_run_logger, setup_logging
-from dpl.lib.pause import (
-    PAUSED,
-    describe,
-    lifted_by_override,
-    manifest_fields,
-    state_for,
-    validate_pause_declarations,
-)
 from dpl.lib.session_pool import run_folder_tables
 from dpl.lib.write_parquet import ParquetWriter
 
@@ -323,7 +324,7 @@ def _task_for(
 
     PT-014: paused_override is the --paused-table flag, threaded from
     the wrapper; False on every cron nightly. All pause intelligence
-    lives in dpl.lib.pause (lifted_by_override) - this extractor only
+    lives in dpl.common.pause (lifted_by_override) - this extractor only
     consumes its verdicts.
     """
     table_name = table_cfg["name"]
@@ -336,7 +337,7 @@ def _task_for(
     tlog = get_run_logger("dpl.ad_to_stg", run_id=run_id, table=table_name)
 
     # PT-014: resolve pause state for this table. All intelligence
-    # lives in dpl.lib.pause: folder-level block dominates table-level;
+    # lives in dpl.common.pause: folder-level block dominates table-level;
     # --paused-table lifts a table-level pause for THIS run only and
     # can never lift a folder-level one.
     paused_state, pause_norm, _was_lifted = lifted_by_override(

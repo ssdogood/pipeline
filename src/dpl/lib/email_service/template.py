@@ -33,13 +33,14 @@ House rules implemented here:
   whose names are invalid (${1abc}, ${}) are treated as literal text,
   matching the placeholder grammar in config.py.
 """
+
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
 
+from dpl.common.timefmt import require_utc_z
 from dpl.lib.email_service.config import RESERVED_TEMPLATE_KEYS
-from dpl.lib.timefmt import require_utc_z
 
 #: placeholder grammar - MUST stay identical to the one in config.py
 #: (config extracts placeholders at load; this substitutes at render).
@@ -51,8 +52,9 @@ _SCALAR_TYPES = (str, int, float, bool)
 class TemplateError(Exception):
     """Rendering faults, collected together - never first-fault-only."""
 
-    def __init__(self, collisions: list[str], non_scalars: list[str],
-                 missing: list[str]) -> None:
+    def __init__(
+        self, collisions: list[str], non_scalars: list[str], missing: list[str]
+    ) -> None:
         self.collisions = collisions
         self.non_scalars = non_scalars
         self.missing = missing
@@ -61,15 +63,18 @@ class TemplateError(Exception):
             parts.append(
                 f"reserved key(s) {collisions} in caller data - reserved "
                 f"keys are stamped by the service at compose time; use a "
-                f"different name (e.g. data_as_of) for domain values")
+                f"different name (e.g. data_as_of) for domain values"
+            )
         if non_scalars:
             parts.append(
                 f"non-scalar value(s) for key(s) {non_scalars} - data "
-                f"must be str/int/float/bool")
+                f"must be str/int/float/bool"
+            )
         if missing:
             parts.append(
                 f"missing key(s) {missing} - supply them via the send "
-                f"call or the caller config 'data' section")
+                f"call or the caller config 'data' section"
+            )
         super().__init__("template rendering failed: " + "; ".join(parts))
 
 
@@ -80,13 +85,13 @@ def stamp_reserved(caller: str, send_id: str, generated_at: str) -> dict[str, st
     UTC-Z gate here means a non-canonical generated_at cannot reach an
     email body, whatever the caller tried to do upstream.
     """
-    require_utc_z(generated_at)          # loud FR-20 gate
-    return {"generated_at": generated_at, "send_id": send_id,
-            "caller": caller}
+    require_utc_z(generated_at)  # loud FR-20 gate
+    return {"generated_at": generated_at, "send_id": send_id, "caller": caller}
 
 
-def render_template(text: str, caller_data: Mapping[str, object],
-                    reserved: Mapping[str, str]) -> str:
+def render_template(
+    text: str, caller_data: Mapping[str, object], reserved: Mapping[str, str]
+) -> str:
     """Substitute ${key} placeholders in `text`. Returns rendered body.
 
     caller_data : the send-call values merged with caller-config data
@@ -99,21 +104,20 @@ def render_template(text: str, caller_data: Mapping[str, object],
     public API boundary converts everything to a SendResult).
     """
     if not isinstance(text, str):
-        raise TypeError(
-            f"template text must be a string, got {type(text).__name__}")
+        raise TypeError(f"template text must be a string, got {type(text).__name__}")
     if not isinstance(caller_data, Mapping):
-        raise TypeError(f"caller_data must be a Mapping, got "
-                        f"{type(caller_data).__name__}")
+        raise TypeError(
+            f"caller_data must be a Mapping, got {type(caller_data).__name__}"
+        )
     if not isinstance(reserved, Mapping):
-        raise TypeError(f"reserved must be a Mapping, got "
-                        f"{type(reserved).__name__}")
+        raise TypeError(f"reserved must be a Mapping, got {type(reserved).__name__}")
 
     collisions = sorted(
-        {k for k in caller_data
-         if k in reserved or k in RESERVED_TEMPLATE_KEYS})
+        {k for k in caller_data if k in reserved or k in RESERVED_TEMPLATE_KEYS}
+    )
     non_scalars = sorted(
-        k for k, v in caller_data.items()
-        if not isinstance(v, _SCALAR_TYPES))
+        k for k, v in caller_data.items() if not isinstance(v, _SCALAR_TYPES)
+    )
 
     merged: dict[str, object] = {**caller_data, **reserved}
     missing: list[str] = []
@@ -129,9 +133,7 @@ def render_template(text: str, caller_data: Mapping[str, object],
 
     # Single pass: values are never re-scanned, so '${...}' inside a
     # value cannot expand (injection resistance by construction).
-    return PLACEHOLDER_RE.sub(
-        lambda m: str(merged[m.group(1)]), text)
+    return PLACEHOLDER_RE.sub(lambda m: str(merged[m.group(1)]), text)
 
 
-__all__ = ["PLACEHOLDER_RE", "TemplateError", "render_template",
-           "stamp_reserved"]
+__all__ = ["PLACEHOLDER_RE", "TemplateError", "render_template", "stamp_reserved"]

@@ -48,9 +48,9 @@ from importlib import metadata
 from pathlib import Path
 
 from dpl import func_registry
-from dpl.lib import paths
+from dpl.common import paths
 
-PROJECT_ROOT = paths.get_project_root()   # single path authority (DPL_HOME-first)
+PROJECT_ROOT = paths.get_project_root()  # single path authority (DPL_HOME-first)
 
 CATEGORY_TITLES = (
     "extraction",
@@ -111,8 +111,7 @@ def _extract_func_msg(path: Path) -> dict[str, str] | None:
         if (
             isinstance(node, ast.Assign)
             and any(
-                isinstance(t, ast.Name) and t.id == "__func_msg__"
-                for t in node.targets
+                isinstance(t, ast.Name) and t.id == "__func_msg__" for t in node.targets
             )
             and isinstance(node.value, ast.Dict)
         ):
@@ -148,7 +147,7 @@ def _render_entry(label: str, purpose: str, indent: str) -> str:
     for continuation in lines[1:]:
         out += f"\n{indent}{'':26}{continuation}"
     if len(lines) > 1:
-        out += "\n"           # blank line after expanded entries only
+        out += "\n"  # blank line after expanded entries only
     return out
 
 
@@ -207,12 +206,13 @@ def main(argv: list[str] | None = None) -> int:
         epilog="commands: run, update-history (remaining args forwarded verbatim)",
     )
     parser.add_argument(
-        "-v", "--version", action="store_true",
-        help="print the dpl version (read live from pyproject.toml)"
+        "-v",
+        "--version",
+        action="store_true",
+        help="print the dpl version (read live from pyproject.toml)",
     )
     parser.add_argument(
-        "--functionality", action="store_true",
-        help="print the dpl capability catalog"
+        "--functionality", action="store_true", help="print the dpl capability catalog"
     )
 
     args, rest = parser.parse_known_args(argv)
@@ -260,8 +260,10 @@ def run_shim() -> int:
 def update_history_shim() -> int:
     """Entry point for the legacy 'dpl-update-history' script name."""
     return _shim(
-        "dpl-update-history", "dpl update-history",
-        "dpl.wrapper.update_history", "main",
+        "dpl-update-history",
+        "dpl update-history",
+        "dpl.wrapper.update_history",
+        "main",
     )
 
 

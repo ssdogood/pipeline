@@ -69,7 +69,8 @@ def validate_as_of(value: object, ctx: str) -> int:
     if isinstance(value, str) and value in AS_OF_LAGS:
         return AS_OF_LAGS[value]
     raise ValueError(
-        f"{ctx}: 'as_of' must be one of {sorted(AS_OF_LAGS)}, got {value!r}")
+        f"{ctx}: 'as_of' must be one of {sorted(AS_OF_LAGS)}, got {value!r}"
+    )
 
 
 def anchor(run_date: dt.date, lag_days: int) -> dt.date:
@@ -87,8 +88,8 @@ def validate_table_type(value: object, ctx: str) -> str:
     if isinstance(value, str) and value in TABLE_TYPES:
         return value
     raise ValueError(
-        f"{ctx}: table 'type' must be one of {list(TABLE_TYPES)}, "
-        f"got {value!r}")
+        f"{ctx}: table 'type' must be one of {list(TABLE_TYPES)}, got {value!r}"
+    )
 
 
 def validate_window_days(value: object, ctx: str) -> int:
@@ -98,16 +99,15 @@ def validate_window_days(value: object, ctx: str) -> int:
     check - same doctrine as extraction_config._int_ge).
     """
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(
-            f"{ctx}: 'window_days' must be an integer >= 1, got {value!r}")
+        raise ValueError(f"{ctx}: 'window_days' must be an integer >= 1, got {value!r}")
     if value < 1:
-        raise ValueError(
-            f"{ctx}: 'window_days' must be >= 1, got {value!r}")
+        raise ValueError(f"{ctx}: 'window_days' must be >= 1, got {value!r}")
     return value
 
 
-def coverage_statement(table_type: str, anchor_date: dt.date,
-                       window_days: int) -> dict[str, object]:
+def coverage_statement(
+    table_type: str, anchor_date: dt.date, window_days: int
+) -> dict[str, object]:
     """Build the manifest coverage statement for ONE table.
 
     master      -> {kind: snapshot-as-of, from: None, to: anchor}
@@ -124,4 +124,5 @@ def coverage_statement(table_type: str, anchor_date: dt.date,
         return {"kind": COVERAGE_WINDOW, "from": first, "to": anchor_date}
     raise ValueError(
         f"coverage_statement: unknown table type {table_type!r} - "
-        f"validate with validate_table_type first")
+        f"validate with validate_table_type first"
+    )

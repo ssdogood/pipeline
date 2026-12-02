@@ -7,12 +7,13 @@ network, NO vault, NO database, NO SMTP server - runnable anywhere.
 Stage 1: dpl/lib/timefmt.py (FR-20 canonical-time doctrine).
 Later stages append their test groups to this same file.
 """
+
 from __future__ import annotations
 
 import sys
 from datetime import UTC, datetime, timedelta
 
-from dpl.lib.timefmt import now_utc_z, require_utc_z
+from dpl.common.timefmt import now_utc_z, require_utc_z
 
 # ----------------------------------------------------------------- helpers --
 
@@ -24,11 +25,12 @@ def _must_reject(value: object, why: str) -> None:
     except ValueError as exc:
         msg = str(exc)
         assert "canonical" in msg and repr(value) in msg, (
-            f"error should be instructive and echo the bad value; "
-            f"got: {msg!r}")
+            f"error should be instructive and echo the bad value; got: {msg!r}"
+        )
         return
     raise AssertionError(
-        f"require_utc_z accepted a non-canonical value ({why}): {value!r}")
+        f"require_utc_z accepted a non-canonical value ({why}): {value!r}"
+    )
 
 
 # ------------------------------------------------- stage 1: timefmt (FR-20) --
@@ -108,10 +110,12 @@ def test_rejects_non_string_types() -> None:
 def test_format_gate_not_plausibility_gate() -> None:
     # shape-valid but semantically absurd must still be CAUGHT by callers,
     # not by require_utc_z - it validates FORMAT, not plausibility.
-    stale = (datetime.now(UTC)
-             - timedelta(days=365 * 100)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stale = (datetime.now(UTC) - timedelta(days=365 * 100)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
     assert require_utc_z(stale) == stale, (
-        "require_utc_z validates format, not plausibility - by design")
+        "require_utc_z validates format, not plausibility - by design"
+    )
 
 
 # ------------------------------------------------------ standalone runner ----
@@ -121,8 +125,7 @@ def main() -> int:
     tests = [
         ("now_returns_canonical", test_now_returns_canonical),
         ("now_is_genuinely_utc_now", test_now_is_genuinely_utc_now),
-        ("now_is_monotonic_and_sorts_as_text",
-         test_now_is_monotonic_and_sorts_as_text),
+        ("now_is_monotonic_and_sorts_as_text", test_now_is_monotonic_and_sorts_as_text),
         ("accepts_valid_canonical_string", test_accepts_valid_canonical_string),
         ("rejects_naive_no_z", test_rejects_naive_no_z),
         ("rejects_offset_form", test_rejects_offset_form),
@@ -135,8 +138,7 @@ def main() -> int:
         ("rejects_two_digit_year", test_rejects_two_digit_year),
         ("rejects_empty_and_whitespace", test_rejects_empty_and_whitespace),
         ("rejects_non_string_types", test_rejects_non_string_types),
-        ("format_gate_not_plausibility_gate",
-         test_format_gate_not_plausibility_gate),
+        ("format_gate_not_plausibility_gate", test_format_gate_not_plausibility_gate),
     ]
     failures = []
     for name, fn in tests:

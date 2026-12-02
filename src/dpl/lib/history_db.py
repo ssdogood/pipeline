@@ -61,7 +61,7 @@ open_db() sets WAL journal mode and a busy_timeout on EVERY connection,
 so interleaved writers queue briefly instead of failing.
 
 Canonical time (FR-20): created_at must be ISO-8601 UTC with 'Z',
-enforced at this module's write gate via dpl.lib.timefmt.require_utc_z.
+enforced at this module's write gate via dpl.common.timefmt.require_utc_z.
 """
 
 from __future__ import annotations
@@ -71,9 +71,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from dpl.common.timefmt import require_utc_z
 from dpl.lib.common import load_settings
 from dpl.lib.logger import get_run_logger
-from dpl.lib.timefmt import require_utc_z
 
 __func_msg__ = {
     "name": "history db",

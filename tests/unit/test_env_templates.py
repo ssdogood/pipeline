@@ -16,14 +16,15 @@ from pathlib import Path
 
 import yaml
 
+from dpl.common.knob_registry import SETTINGS_KNOBS
+from dpl.common.paths import get_project_root
 from dpl.lib.common import load_settings
-from dpl.lib.knob_registry import SETTINGS_KNOBS
-from dpl.lib.paths import get_project_root
 
 CONFIG = get_project_root() / "config"
 
 
 # ---------------------------------------------------------------- helpers
+
 
 def _load(path: Path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
@@ -44,11 +45,13 @@ def _commented_knobs(text: str) -> set[str]:
 
 def _active_knobs(settings: dict) -> dict[str, set[str]]:
     """section -> set of knob names actively present (uncommented)."""
-    return {sec: set(vals or {}) for sec, vals in settings.items()
-            if isinstance(vals, dict)}
+    return {
+        sec: set(vals or {}) for sec, vals in settings.items() if isinstance(vals, dict)
+    }
 
 
 # ---------------------------------------------------------------- _templates/settings.yaml parity
+
 
 def test_templates_settings_documents_every_registry_knob():
     text = (CONFIG / "_templates" / "settings.yaml").read_text(encoding="utf-8")
@@ -121,12 +124,12 @@ def test_templates_settings_placeholder_marker_is_absent():
         "blank, not carry real-looking values"
     )
     # required-knob placeholders specifically (paths/duckdb) must exist:
-    for want in ("paths.landing_root", "paths.scratch_root",
-                 "duckdb.memory_limit"):
+    for want in ("paths.landing_root", "paths.scratch_root", "duckdb.memory_limit"):
         assert want in placeholders, f"{want} must carry a placeholder"
 
 
 # ---------------------------------------------------------------- _templates structural extras
+
 
 def test_templates_run_registry_skeleton_shape():
     run = _load(CONFIG / "_templates" / "run.yaml")
@@ -143,6 +146,7 @@ def test_templates_pipe_skeleton_is_yaml_with_connections():
 
 # ---------------------------------------------------------------- _example parity
 
+
 def test_example_settings_loads_strict():
     """THE behaviour-truth test: _example/settings.yaml must pass the
     strict registry validation exactly as a real environment would."""
@@ -153,6 +157,7 @@ def test_example_settings_loads_strict():
     )
     # PT-046: separator-free (Windows yields backslashes)
     from pathlib import Path as _P
+
     assert _P(settings["paths"]["runs_root"]).name == "_runs"
 
 
@@ -163,8 +168,7 @@ def test_example_settings_spans_all_sections():
     absence is itself design proof (asserted in
     test_templates_parity.py). Never turn this into 'all sections'."""
     settings = _load(CONFIG / "_example" / "settings.yaml")
-    assert {"polars", "paths", "duckdb", "writer",
-            "extraction"} <= set(settings)
+    assert {"polars", "paths", "duckdb", "writer", "extraction"} <= set(settings)
 
 
 def test_example_pass_mgr_structurally_valid_without_real_values():
@@ -193,12 +197,14 @@ def test_example_wrapper_matches_committed_shape():
 
 # ---------------------------------------------------------------- registry self-review
 
+
 def test_registry_copy_then_replace_semantics():
     """Simulated operator flow: copy _templates/settings.yaml, replace
     REPLACE_ME_* values, then strict-load. Must succeed - this is the
     copy-and-fill procedure an operator performs for a new environment."""
     raw = yaml.safe_load(
-        (CONFIG / "_templates" / "settings.yaml").read_text(encoding="utf-8"))
+        (CONFIG / "_templates" / "settings.yaml").read_text(encoding="utf-8")
+    )
 
     filled = copy.deepcopy(raw)
     replacements = {
@@ -218,6 +224,7 @@ def test_registry_copy_then_replace_semantics():
 
     filled = _fill(filled)
     import tempfile
+
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
         fh.write(yaml.safe_dump(filled))
         path = fh.name

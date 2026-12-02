@@ -29,7 +29,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import cast
 
-from dpl.lib.schedule import is_due_connection
+from dpl.common.schedule import is_due_connection
 
 __func_msg__ = {
     "name": "missed days",

@@ -10,11 +10,15 @@ from pathlib import Path
 
 from dpl import cli, func_registry
 
-SRC_DPL = Path(cli.__file__).resolve().parent          # .../src/dpl
-TESTS_DIR = Path(__file__).resolve().parent.parent     # .../tests/
+SRC_DPL = Path(cli.__file__).resolve().parent  # .../src/dpl
+TESTS_DIR = Path(__file__).resolve().parent.parent  # .../tests/
 
 CATEGORY_VOCAB = {
-    "extraction", "schema", "storage", "secrets", "notifications",
+    "extraction",
+    "schema",
+    "storage",
+    "secrets",
+    "notifications",
     "operations",
 }
 KEY_ORDER = ["name", "invocation", "category", "purpose"]
@@ -62,7 +66,7 @@ class TestVersion:
         monkeypatch.setenv("DPL_HOME", str(tmp_path))
         # PROJECT_ROOT binds at import in the live process; re-derive it the
         # way the module does so the env var drives the read end-to-end
-        import dpl.lib.paths as _paths
+        import dpl.common.paths as _paths
 
         monkeypatch.setattr(cli, "PROJECT_ROOT", _paths.get_project_root())
         assert cli.get_version() == "7.7.7"
@@ -126,7 +130,7 @@ class TestFunctionality:
             assert msg is not None, f"{rel} missing __func_msg__"
             label = msg.get("invocation") or msg.get("name")
             if label == "(internal module, not a command)":
-                label = msg.get("name", rel)   # renderer's internal-module rule
+                label = msg.get("name", rel)  # renderer's internal-module rule
             assert label in out, f"{label} ({rel}) absent from catalog"
 
     def test_categories_are_valid_vocab(self, capsys):
@@ -157,7 +161,8 @@ class TestRegistryConsistency:
             assert path.is_file(), f"registry points at missing file: {rel}"
             tree = ast.parse(path.read_text(encoding="utf-8"))
             blocks = [
-                n for n in tree.body
+                n
+                for n in tree.body
                 if isinstance(n, ast.Assign)
                 and any(
                     isinstance(t, ast.Name) and t.id == "__func_msg__"
@@ -194,12 +199,9 @@ class TestRegistryConsistency:
                 continue
             tree = ast.parse(p.read_text(encoding="utf-8"))
             for node in tree.body:
-                if (
-                    isinstance(node, ast.Assign)
-                    and any(
-                        isinstance(t, ast.Name) and t.id == "__func_msg__"
-                        for t in node.targets
-                    )
+                if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "__func_msg__"
+                    for t in node.targets
                 ):
                     # PT-046: registry entries are POSIX-style; the
                     # sweep must normalize (Windows yields backslashes)
@@ -211,8 +213,7 @@ class TestRegistryConsistency:
     def test_registry_is_pure_data(self):
         tree = ast.parse(_registry_file_text())
         assert not [
-            n for n in ast.walk(tree)
-            if isinstance(n, (ast.Import, ast.ImportFrom))
+            n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
         ], "func_registry.py must import nothing"
 
     def test_no_duplicate_entries(self):

@@ -44,6 +44,7 @@ from typing import Any
 
 import oracledb
 
+from dpl.common.pause import PAUSED, state_for
 from dpl.lib import pass_mgr, schema_dispatch
 from dpl.lib.common import (
     SCHEMA_MASTER_COLUMNS,
@@ -56,14 +57,15 @@ from dpl.lib.connectors import CONNECTORS
 from dpl.lib.environment import resolve_environment
 from dpl.lib.logger import get_run_logger, setup_logging
 from dpl.lib.ora_connect import connect as oracle_connect
-from dpl.lib.pause import PAUSED, state_for
 from dpl.lib.session_pool import run_folder_tables
 
 __func_msg__ = {
     "name": "generate-schemas",
     "invocation": "dpl generate-schemas",
     "category": "schema",
-    "purpose": ("Introspect source schemas → master CSV (any registered connector type)"),
+    "purpose": (
+        "Introspect source schemas → master CSV (any registered connector type)"
+    ),
 }
 
 log = get_run_logger("dpl.schema")
@@ -77,9 +79,11 @@ SETTINGS_FILE = "<env-folder>/settings.yaml"
 OUTPUT_FILE = "<env-folder>/extractors/schema_master_oracle_to_stg.csv"
 BACKUP_KEEP = 30
 
+
 # ----------------------------------------------------------- type mapping
-def oracle_dtype_to_comma_free(cursor_description_row: Any,
-                               raw_column_name: str) -> str:
+def oracle_dtype_to_comma_free(
+    cursor_description_row: Any, raw_column_name: str
+) -> str:
     """Convert a cursor.description row to the comma-free dtype notation.
 
     description[1] is the type_code_int (old cx_Oracle style) or DbType
@@ -116,7 +120,14 @@ def oracle_dtype_to_comma_free(cursor_description_row: Any,
             return "Float64"
         elif "DATE" in type_name.upper() or "TIME" in type_name.upper():
             return "Datetime"
-        elif "VARCHAR" in type_name.upper() or "CHAR" in type_name.upper() or "CLOB" in type_name.upper() or "NCLOB" in type_name.upper() or "LONG" in type_name.upper() or "XMLTYPE" in type_name.upper():
+        elif (
+            "VARCHAR" in type_name.upper()
+            or "CHAR" in type_name.upper()
+            or "CLOB" in type_name.upper()
+            or "NCLOB" in type_name.upper()
+            or "LONG" in type_name.upper()
+            or "XMLTYPE" in type_name.upper()
+        ):
             return "Utf8"
         elif "BLOB" in type_name.upper():
             return "Binary"
@@ -124,7 +135,8 @@ def oracle_dtype_to_comma_free(cursor_description_row: Any,
             log.warning(
                 "Unknown Oracle type '%s' for column '%s' - defaulting to Utf8. "
                 "Please add a policy flag if special handling is needed.",
-                type_name, name
+                type_name,
+                name,
             )
             return "Utf8"
 
@@ -153,9 +165,11 @@ def oracle_dtype_to_comma_free(cursor_description_row: Any,
     else:
         log.warning(
             "Unrecognized type_code %d for column '%s' - defaulting to Utf8.",
-            type_code, name
+            type_code,
+            name,
         )
         return "Utf8"
+
 
 INTROSPECTORS: dict[str, dict[str, Callable]] = {
     "oracle": {
@@ -163,6 +177,7 @@ INTROSPECTORS: dict[str, dict[str, Callable]] = {
         "dtype_mapper": oracle_dtype_to_comma_free,
     },
 }
+
 
 # ---------------------------------------------------------------- generator
 def _introspect_task(cfg: dict, table_cfg: dict, dtype_mapper: Callable):
@@ -195,21 +210,27 @@ def _introspect_task(cfg: dict, table_cfg: dict, dtype_mapper: Callable):
             columns = []
             for idx, desc_row in enumerate(cur.description or (), 1):
                 col_name = desc_row[0].lower()
-                columns.append({
-                    "folder": folder,
-                    "connection_name": conn_name,
-                    "schema": table_cfg["schema"],
-                    "table_name": table_name,
-                    "column_seq": str(idx),
-                    "column_name": col_name,
-                    "dtype": dtype_mapper(desc_row, col_name),
-                    "description": "",
-                    "policy_flags": "",
-                })
+                columns.append(
+                    {
+                        "folder": folder,
+                        "connection_name": conn_name,
+                        "schema": table_cfg["schema"],
+                        "table_name": table_name,
+                        "column_seq": str(idx),
+                        "column_name": col_name,
+                        "dtype": dtype_mapper(desc_row, col_name),
+                        "description": "",
+                        "policy_flags": "",
+                    }
+                )
         finally:
             cur.close()
-        log.info("introspected %d columns from %s (%.2fs)",
-                 len(columns), table_key, time.time() - start)
+        log.info(
+            "introspected %d columns from %s (%.2fs)",
+            len(columns),
+            table_key,
+            time.time() - start,
+        )
         return columns
 
     return attempt
@@ -232,8 +253,7 @@ def read_existing_master(path: Path) -> dict[str, dict[str, str]]:
 
     result = {}
     for _lineno, cells in rows:
-        (folder, conn, schema, table, seq, column, dtype,
-         description, flags) = cells
+        (folder, conn, schema, table, seq, column, dtype, description, flags) = cells
         key = f"{folder}.{table}.{column}".lower()
         result[key] = {
             "dtype": dtype,
@@ -264,22 +284,32 @@ def diff_master(old: dict[str, dict], new: dict[str, dict]) -> dict[str, list[st
         else:
             old_seq, new_seq = old[key]["column_seq"], new[key]["column_seq"]
             if old_seq and new_seq and old_seq != new_seq:
-                shifted.append(f"{key} (seq {old[key]['column_seq']}->{new[key]['column_seq']})")
+                shifted.append(
+                    f"{key} (seq {old[key]['column_seq']}->{new[key]['column_seq']})"
+                )
             old_seq, new_seq = old[key]["connection"], new[key]["connection"]
             if old_seq and new_seq and old_seq != new_seq:
-                shifted.append(f"{key} (connection {old[key]['connection']}->{new[key]['connection']})")
+                shifted.append(
+                    f"{key} (connection {old[key]['connection']}->{new[key]['connection']})"
+                )
             old_seq, new_seq = old[key]["schema"], new[key]["schema"]
             if old_seq and new_seq and old_seq != new_seq:
-                shifted.append(f"{key} (schema {old[key]['schema']}->{new[key]['schema']})")
+                shifted.append(
+                    f"{key} (schema {old[key]['schema']}->{new[key]['schema']})"
+                )
 
     return {"added": added, "removed": removed, "changed": changed, "shifted": shifted}
 
 
-def generate_schemas(config_path: str, output_path: str,
-                     force: bool, dry_run: bool,
-                     settings_path: str | None = None,
-                     source_type: str | None = None, 
-                     paused_override: bool = False) -> int:
+def generate_schemas(
+    config_path: str,
+    output_path: str,
+    force: bool,
+    dry_run: bool,
+    settings_path: str | None = None,
+    source_type: str | None = None,
+    paused_override: bool = False,
+) -> int:
     """Main generation routine for ONE pipe (single connector type).
 
     Args:
@@ -301,14 +331,14 @@ def generate_schemas(config_path: str, output_path: str,
     Returns: 0 success, 1 partial failure or declaration error.
     """
     # PT-040 4b: no explicit settings path -> the ACTIVE env folder's
-    settings_path = settings_path or str(
-        resolve_environment().folder / "settings.yaml")
+    settings_path = settings_path or str(resolve_environment().folder / "settings.yaml")
 
     # ---- resolve the pipe's single connection type
     if source_type is None:
         # CLI path: no caller to declare the type - peek the yaml.
         # Aggregated tag check first: ALL offenders named in one message.
         import yaml  # local import: peek-only dependency
+
         try:
             with open(config_path, "r", encoding="utf-8") as fh:
                 raw = yaml.safe_load(fh) or {}
@@ -322,7 +352,9 @@ def generate_schemas(config_path: str, output_path: str,
             log.critical(
                 "%s: expected exactly one connection type, found %s - one "
                 "extractor yaml serves one connector type; split the file.",
-                config_path, sorted(types))
+                config_path,
+                sorted(types),
+            )
             return 1
         source_type = types.pop()
 
@@ -333,7 +365,9 @@ def generate_schemas(config_path: str, output_path: str,
         log.critical(
             "no introspector registered for connection type '%s' - "
             "register it in INTROSPECTORS (dpl/lib/generate_schemas.py) "
-            "or declare schema: manual on its connections.", stype)
+            "or declare schema: manual on its connections.",
+            stype,
+        )
         return 1
 
     log.info("loading config from %s", config_path)
@@ -344,6 +378,7 @@ def generate_schemas(config_path: str, output_path: str,
 
     # Validate config structure (folder_uniqueness already checked by schema)
     from dpl.lib.common import validate_config_folders
+
     validate_config_folders(cfg)
 
     # Vault-backed logins: settings name the pass_mgr environment; init
@@ -372,7 +407,8 @@ def generate_schemas(config_path: str, output_path: str,
             log.info(
                 "connection '%s': schema=manual - skipping schema "
                 "generation for its tables (hand-curated master).",
-                t["connection"])
+                t["connection"],
+            )
             continue
         # PT-014: paused tables skip introspection SILENTLY on scheduled
         # runs (design 2026-11-18): the pause is already announced loudly
@@ -394,7 +430,9 @@ def generate_schemas(config_path: str, output_path: str,
             "EXCLUDED foreign-type table(s) not matching this pipe's "
             "type '%s': %s - run.py should have refused this config; "
             "investigate how it reached the generator.",
-            stype, ", ".join(sorted(excluded_foreign)))
+            stype,
+            ", ".join(sorted(excluded_foreign)),
+        )
 
     log.info("found %d tables of type '%s'", len(tables), stype)
     if not tables:
@@ -403,12 +441,15 @@ def generate_schemas(config_path: str, output_path: str,
         # connection, exit 0 quietly ("no complaints" ruling,
         # 2026-11-18). All-manual remains the old loud exit 1.
         if paused_count and paused_count == len(cfg["tables"]):
-            log.info("all %d table(s) paused - master left unchanged, "
-                     "no connection opened", paused_count)
+            log.info(
+                "all %d table(s) paused - master left unchanged, no connection opened",
+                paused_count,
+            )
             return 0
         log.critical(
             "no tables left to introspect - every connection declared "
-            "schema: manual (or the yaml declares none). Nothing to do.")
+            "schema: manual (or the yaml declares none). Nothing to do."
+        )
         return 1
 
     # Group by connection, preserving config order within each group -
@@ -416,8 +457,7 @@ def generate_schemas(config_path: str, output_path: str,
     groups: dict[str, list[dict]] = {}
     for t in tables:
         groups.setdefault(t["connection"], []).append(t)
-    log.info("%d table(s) across %d connection(s)",
-             len(tables), len(groups))
+    log.info("%d table(s) across %d connection(s)", len(tables), len(groups))
 
     all_rows: list[dict[str, str]] = []
     failed_tables: list[str] = []
@@ -430,22 +470,30 @@ def generate_schemas(config_path: str, output_path: str,
         def factory(_cn=conn_name):
             return connect_fn(cfg, _cn)
 
-        tasks = [(t["name"], _introspect_task(cfg, t, dtype_mapper))
-                 for t in conn_tables]
+        tasks = [
+            (t["name"], _introspect_task(cfg, t, dtype_mapper)) for t in conn_tables
+        ]
 
         outcomes = run_folder_tables(
-            conn_name, tasks, factory,
-            table_concurrency=1,        # metadata calls: parallelism buys nothing
+            conn_name,
+            tasks,
+            factory,
+            table_concurrency=1,  # metadata calls: parallelism buys nothing
             retries=retries,
-            backoff_seconds=backoff)
+            backoff_seconds=backoff,
+        )
 
         for t, oc in zip(conn_tables, outcomes):
             if oc["status"] == "ok":
                 all_rows.extend(oc["result"])
             else:
                 failed_tables.append(f"{conn_name}.{t['name']}")
-                log.error("INTROSPECTION FAILED for %s.%s: %s",
-                          conn_name, t["name"], oc["error"])
+                log.error(
+                    "INTROSPECTION FAILED for %s.%s: %s",
+                    conn_name,
+                    t["name"],
+                    oc["error"],
+                )
 
     if not all_rows:
         log.critical("No tables succeeded - nothing to write.")
@@ -462,7 +510,7 @@ def generate_schemas(config_path: str, output_path: str,
             "column_seq": r["column_seq"],
             "connection": r["connection_name"],
             "schema": r["schema"],
-            }
+        }
 
     # Check existing file
     out_path = Path(output_path)
@@ -488,8 +536,10 @@ def generate_schemas(config_path: str, output_path: str,
             return 0
         # Without --force, refuse to overwrite identical file
         if not force:
-            log.info("Existing master is current. Use --force to overwrite anyway, "
-                     "or --dry-run to preview.")
+            log.info(
+                "Existing master is current. Use --force to overwrite anyway, "
+                "or --dry-run to preview."
+            )
             return 0
 
     # Check for destructive changes
@@ -497,7 +547,7 @@ def generate_schemas(config_path: str, output_path: str,
         log.warning(
             "This generation would REMOVE %d columns. "
             "Use --force to proceed, or investigate if this is expected drift.",
-            len(diff["removed"])
+            len(diff["removed"]),
         )
         log.info("Columns to be removed:")
         for c in diff["removed"]:
@@ -523,28 +573,35 @@ def generate_schemas(config_path: str, output_path: str,
     # Write: temp file first, then rotate backup, then atomic replace
     tmp_path = out_path.with_suffix(".csv.tmp")
     with tmp_path.open("w", newline="", encoding="utf-8") as fh:
-        fh.write("# generated - do not edit by hand "
-                 "(regenerate: python -m lib.generate_schemas --force)\n")
+        fh.write(
+            "# generated - do not edit by hand "
+            "(regenerate: python -m lib.generate_schemas --force)\n"
+        )
         writer = csv.DictWriter(
-            fh,
-            fieldnames=SCHEMA_MASTER_COLUMNS,
-            extrasaction="ignore")
+            fh, fieldnames=SCHEMA_MASTER_COLUMNS, extrasaction="ignore"
+        )
         writer.writeheader()
         writer.writerows(all_rows)
 
-    if existing and (diff["added"] or diff["removed"] or diff["changed"]):                               # content differs - that's why we're here
+    if existing and (
+        diff["added"] or diff["removed"] or diff["changed"]
+    ):  # content differs - that's why we're here
         backup = backup_and_rotate(out_path)
         log.info("previous master backed up to %s", backup)
 
-    tmp_path.replace(out_path)                 # atomic same-FS move
+    tmp_path.replace(out_path)  # atomic same-FS move
 
-
-    log.info("Schema master generated: %d rows, %d table(s)",
-             len(all_rows), len({r["table_name"] for r in all_rows}))
+    log.info(
+        "Schema master generated: %d rows, %d table(s)",
+        len(all_rows),
+        len({r["table_name"] for r in all_rows}),
+    )
     return 1 if failed_tables else 0
+
 
 def _timestamp_name(base: str = "schema_master") -> str:
     return f"{base}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+
 
 def backup_and_rotate(out_path: Path, keep: int = BACKUP_KEEP) -> Path | None:
     """Copy current master to backups/ with timestamp; prune old copies.
@@ -558,13 +615,14 @@ def backup_and_rotate(out_path: Path, keep: int = BACKUP_KEEP) -> Path | None:
     backup_dir = out_path.parent / "backups"
     backup_dir.mkdir(exist_ok=True)
     backup = backup_dir / _timestamp_name(out_path.stem)
-    shutil.copy2(out_path, backup)          # copy2 preserves mtime - sortable
+    shutil.copy2(out_path, backup)  # copy2 preserves mtime - sortable
 
     # prune: keep newest `keep` by name (timestamp prefix sorts lexicographically)
     backups = sorted(backup_dir.glob(f"{out_path.stem}_*.csv"))
     for old in backups[:-keep] if keep > 0 else backups:
         old.unlink()
     return backup
+
 
 # ---------------------------------------------------------------------- main
 def main() -> int:
@@ -579,38 +637,35 @@ def main() -> int:
     )
     env = resolve_environment()
     default_config = str(env.folder / "extractors" / "oracle_to_stg.yaml")
-    default_out = str(
-        env.folder / "extractors" / "schema_master_oracle_to_stg.csv")
+    default_out = str(env.folder / "extractors" / "schema_master_oracle_to_stg.csv")
     parser.add_argument(
-        "--config", default=default_config,
-        help=f"path to config.yaml (default: {default_config})"
+        "--config",
+        default=default_config,
+        help=f"path to config.yaml (default: {default_config})",
     )
     parser.add_argument(
-        "--out", default=default_out,
-        help=f"output path for master CSV (default: {default_out})"
+        "--out",
+        default=default_out,
+        help=f"output path for master CSV (default: {default_out})",
     )
     parser.add_argument(
-        "--force", action="store_true",
-        help="overwrite existing file without prompting"
+        "--force", action="store_true", help="overwrite existing file without prompting"
     )
     parser.add_argument(
-        "--dry-run", action="store_true",
-        help="show diff without writing"
+        "--dry-run", action="store_true", help="show diff without writing"
     )
     parser.add_argument(
         "--settings",
         default=str(env.folder / "settings.yaml"),
-        help=f"settings yaml (default: {env.folder / 'settings.yaml'})"
+        help=f"settings yaml (default: {env.folder / 'settings.yaml'})",
     )
     parser.add_argument(
-        "--paused-table", action="store_true",
+        "--paused-table",
+        action="store_true",
         help="PT-014: introspect paused tables too (manual pull of a "
-             "paused table needs fresh schema truth)"
+        "paused table needs fresh schema truth)",
     )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true",
-        help="verbose logging"
-    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose logging")
 
     args = parser.parse_args()
 
@@ -619,12 +674,18 @@ def main() -> int:
     if args.verbose:
         log.setLevel(logging.DEBUG)
 
-    log.info("starting schema generator (dry_run=%s, force=%s)",
-             args.dry_run, args.force)
+    log.info(
+        "starting schema generator (dry_run=%s, force=%s)", args.dry_run, args.force
+    )
 
-    return generate_schemas(args.config, args.out, args.force, args.dry_run,
-                            settings_path=args.settings,
-                            paused_override=args.paused_table)
+    return generate_schemas(
+        args.config,
+        args.out,
+        args.force,
+        args.dry_run,
+        settings_path=args.settings,
+        paused_override=args.paused_table,
+    )
 
 
 if __name__ == "__main__":

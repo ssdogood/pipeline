@@ -55,6 +55,7 @@ Config file shape (default: config/email_service.yaml):
         data: {}                        # static template values
         attachments: []                 # paths; resolved at send time
 """
+
 from __future__ import annotations
 
 import re
@@ -63,17 +64,20 @@ from pathlib import Path
 
 import yaml
 
+from dpl.common.paths import get_project_root
 from dpl.lib.logger import get_run_logger
-from dpl.lib.paths import get_project_root
 
 log = get_run_logger("dpl.email.config")
 
 PROJECT_ROOT = get_project_root()
+
+
 # PT-040 4e: the email config is per-ENVIRONMENT - resolve the active
 # environment folder at import time (the resolver is Tier-1 in every
 # entrypoint; email_service is never loaded before it).
 def _default_email_config_path() -> Path:
     from dpl.lib.environment import resolve_environment
+
     return resolve_environment().folder / "email_service.yaml"
 
 
@@ -82,8 +86,7 @@ DEFAULT_CONFIG_PATH = _default_email_config_path()
 #: reserved template keys - stamped by the service at compose time
 #: (architecture: reserved-keys rule). Caller data or caller-config
 #: `data` entries with these names are a load-time error.
-RESERVED_TEMPLATE_KEYS = frozenset(
-    {"generated_at", "send_id", "caller"})
+RESERVED_TEMPLATE_KEYS = frozenset({"generated_at", "send_id", "caller"})
 
 #: Tier-1 callers that may never be disabled via config. Failure alerts
 #: are constitutionally on: a silenced run_failed means failed runs can
@@ -98,26 +101,48 @@ _AUTH_FORBIDDEN_LITERALS = ("password",)
 _DEFAULT_ATTACH_EXTENSIONS = ("csv", "xlsx", "log", "txt", "parquet")
 _DEFAULT_MAX_ATTACH_MB = 10.0
 
-_ADDRESS_RE = re.compile(
-    r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
+_ADDRESS_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 _DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9.\-]*[a-z0-9])?$")
 _CALLER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.\-]*$")
 _PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-_GLOBAL_KEYS = frozenset({
-    "host", "port", "mode", "auth", "sender", "allow_html", "allow_bcc",
-    "allowed_recipient_domains", "attachments", "retries", "timeout_sec",
-    "dry_run", "templates_dir", "outbox_dir",
-})
+_GLOBAL_KEYS = frozenset(
+    {
+        "host",
+        "port",
+        "mode",
+        "auth",
+        "sender",
+        "allow_html",
+        "allow_bcc",
+        "allowed_recipient_domains",
+        "attachments",
+        "retries",
+        "timeout_sec",
+        "dry_run",
+        "templates_dir",
+        "outbox_dir",
+    }
+)
 _AUTH_KEYS = frozenset(
     {"scheme", "username", "username_ref", "password_ref"}
-    | set(_AUTH_FORBIDDEN_LITERALS))
+    | set(_AUTH_FORBIDDEN_LITERALS)
+)
 _ATTACH_KEYS = frozenset({"allowed_extensions", "max_total_mb"})
-_CALLER_KEYS = frozenset({
-    "enabled", "to", "cc", "bcc", "template", "use_html", "data",
-    "attachments",
-})
+_CALLER_KEYS = frozenset(
+    {
+        "enabled",
+        "to",
+        "cc",
+        "bcc",
+        "template",
+        "use_html",
+        "data",
+        "attachments",
+    }
+)
 PROTECTED_CALLERS = frozenset({"run_failed"})
+
 
 class ConfigError(Exception):
     """All email configuration faults, collected and reported together."""
@@ -125,13 +150,13 @@ class ConfigError(Exception):
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
         heading = f"{len(errors)} email configuration error(s):"
-        super().__init__(
-            heading + "\n" + "\n".join(f"  - {e}" for e in errors))
+        super().__init__(heading + "\n" + "\n".join(f"  - {e}" for e in errors))
 
 
 @dataclass(frozen=True)
 class ServerConfig:
     """Layer A - transport and capability ceilings. Rarely changes."""
+
     host: str
     port: int
     mode: str
@@ -155,6 +180,7 @@ class ServerConfig:
 @dataclass(frozen=True)
 class CallerConfig:
     """Layer B - one activity's send policy and routing."""
+
     name: str
     enabled: bool
     to: tuple[str, ...]
@@ -171,6 +197,7 @@ class CallerConfig:
 @dataclass(frozen=True)
 class EmailServiceConfig:
     """Fully validated configuration. Constructed only when zero errors."""
+
     server: ServerConfig
     callers: dict[str, CallerConfig]
 
@@ -187,18 +214,21 @@ def _addr_domain_ok(addr: str, domains: tuple[str, ...]) -> bool:
     return addr.rsplit("@", 1)[1].lower() in domains
 
 
-def _check_addresses(addrs: tuple[str, ...], where: str,
-                     errors: list[str], domains: tuple[str, ...]) -> None:
+def _check_addresses(
+    addrs: tuple[str, ...], where: str, errors: list[str], domains: tuple[str, ...]
+) -> None:
     for addr in addrs:
         if not _ADDRESS_RE.fullmatch(addr):
             errors.append(
                 f"{where}: invalid recipient address {addr!r} "
                 f"(expected user@domain.tld; control characters, "
-                f"display names and spaces are not allowed)")
+                f"display names and spaces are not allowed)"
+            )
         elif domains and not _addr_domain_ok(addr, domains):
             errors.append(
                 f"{where}: recipient {addr!r} is outside the allowed "
-                f"recipient domains {sorted(domains)}")
+                f"recipient domains {sorted(domains)}"
+            )
 
 
 def _read_yaml(path: Path, errors: list[str]) -> object:
@@ -222,14 +252,24 @@ def _placeholder_server() -> ServerConfig:
     run and report its own faults in the same pass. Never returned to
     a caller - load_email_config raises whenever faults exist."""
     return ServerConfig(
-        host="", port=0, mode="ssl", auth_scheme="none",
-        username_ref=None, password_ref=None, sender="",
-        allow_html=False, allow_bcc=False, allowed_domains=(),
+        host="",
+        port=0,
+        mode="ssl",
+        auth_scheme="none",
+        username_ref=None,
+        password_ref=None,
+        sender="",
+        allow_html=False,
+        allow_bcc=False,
+        allowed_domains=(),
         attach_extensions=_DEFAULT_ATTACH_EXTENSIONS,
-        max_attach_mb=_DEFAULT_MAX_ATTACH_MB, retries=2, timeout_sec=30.0,
+        max_attach_mb=_DEFAULT_MAX_ATTACH_MB,
+        retries=2,
+        timeout_sec=30.0,
         dry_run=False,
         templates_dir=PROJECT_ROOT / "config" / "email_templates",
-        outbox_dir=PROJECT_ROOT / "logs" / "email_outbox")
+        outbox_dir=PROJECT_ROOT / "logs" / "email_outbox",
+    )
 
 
 def _load_server(raw: object, errors: list[str]) -> ServerConfig:
@@ -254,14 +294,15 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
         host = ""
     sender = raw.get("sender")
     if not isinstance(sender, str) or not _ADDRESS_RE.fullmatch(sender):
-        errors.append(f"'email.sender' must be a valid address, "
-                      f"got {sender!r}")
+        errors.append(f"'email.sender' must be a valid address, got {sender!r}")
         sender = ""
 
     mode = raw.get("mode")
     if mode not in _MODES:
-        errors.append(f"'email.mode' must be one of {_MODES}, got {mode!r} "
-                      f"(plain must be an explicit, deliberate choice)")
+        errors.append(
+            f"'email.mode' must be one of {_MODES}, got {mode!r} "
+            f"(plain must be an explicit, deliberate choice)"
+        )
         mode = "ssl"
 
     port_raw = raw.get("port")
@@ -271,8 +312,7 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
         port = port_raw
     else:
         port = 0
-        errors.append(f"'email.port' must be an integer 1-65535, "
-                      f"got {port_raw!r}")
+        errors.append(f"'email.port' must be an integer 1-65535, got {port_raw!r}")
 
     auth = raw.get("auth")
     scheme = "none"
@@ -280,8 +320,7 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
     pass_ref: str | None = None
     username: str | None = None
     if not isinstance(auth, dict):
-        errors.append("'email.auth' section is required "
-                      "(scheme: basic or none)")
+        errors.append("'email.auth' section is required (scheme: basic or none)")
     else:
         auth_unknown = sorted(set(auth) - _AUTH_KEYS)
         if auth_unknown:
@@ -291,11 +330,13 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
             errors.append(
                 f"'email.auth': literal secret key(s) {literals} are "
                 f"FORBIDDEN - credentials live only in the vault and are "
-                f"referenced by *_ref keys (pass_mgr pattern)")
+                f"referenced by *_ref keys (pass_mgr pattern)"
+            )
         scheme = auth.get("scheme")
         if scheme not in _AUTH_SCHEMES:
-            errors.append(f"'email.auth.scheme' must be one of "
-                          f"{_AUTH_SCHEMES}, got {scheme!r}")
+            errors.append(
+                f"'email.auth.scheme' must be one of {_AUTH_SCHEMES}, got {scheme!r}"
+            )
             scheme = "none"
         elif scheme == "basic":
             user_ref = auth.get("username_ref")
@@ -306,19 +347,22 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
             if not isinstance(pass_ref, str) or not pass_ref.strip():
                 errors.append(
                     "'email.auth.password_ref' is required when "
-                    "scheme=basic (vault reference, never a literal)")
+                    "scheme=basic (vault reference, never a literal)"
+                )
                 pass_ref = None
             has_ref = isinstance(user_ref, str) and bool(user_ref.strip())
             has_lit = isinstance(username, str) and bool(username.strip())
             if has_ref and has_lit:
                 errors.append(
                     "'email.auth' accepts EITHER a literal 'username:' "
-                    "(public config) OR a vault 'username_ref:', not both")
+                    "(public config) OR a vault 'username_ref:', not both"
+                )
             elif not has_ref and not has_lit:
                 errors.append(
                     "'email.auth' needs a login identity when "
                     "scheme=basic: either a literal 'username:' or a "
-                    "vault 'username_ref:'")
+                    "vault 'username_ref:'"
+                )
                 user_ref = None
                 username = None
             if not has_ref:
@@ -326,13 +370,11 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
 
     allow_html = raw.get("allow_html", False)
     if not isinstance(allow_html, bool):
-        errors.append(f"'email.allow_html' must be a boolean, "
-                      f"got {allow_html!r}")
+        errors.append(f"'email.allow_html' must be a boolean, got {allow_html!r}")
         allow_html = False
     allow_bcc = raw.get("allow_bcc", False)
     if not isinstance(allow_bcc, bool):
-        errors.append(f"'email.allow_bcc' must be a boolean, "
-                      f"got {allow_bcc!r}")
+        errors.append(f"'email.allow_bcc' must be a boolean, got {allow_bcc!r}")
         allow_bcc = False
 
     dom_raw = raw.get("allowed_recipient_domains", [])
@@ -344,8 +386,8 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
             dl = str(d).strip().lower()
             if not _DOMAIN_RE.fullmatch(dl):
                 errors.append(
-                    f"'email.allowed_recipient_domains': invalid domain "
-                    f"{d!r}")
+                    f"'email.allowed_recipient_domains': invalid domain {d!r}"
+                )
             else:
                 domains.append(dl)
 
@@ -357,33 +399,36 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
     else:
         att_unknown = sorted(set(ext_raw) - _ATTACH_KEYS)
         if att_unknown:
-            errors.append(
-                f"'email.attachments': unknown key(s) {att_unknown}")
+            errors.append(f"'email.attachments': unknown key(s) {att_unknown}")
         exts = ext_raw.get("allowed_extensions", list(extensions))
-        if not isinstance(exts, list) or not exts or \
-                not all(isinstance(e, str) and e == e.strip().lower()
-                        and e for e in exts):
+        if (
+            not isinstance(exts, list)
+            or not exts
+            or not all(
+                isinstance(e, str) and e == e.strip().lower() and e for e in exts
+            )
+        ):
             errors.append(
                 "'email.attachments.allowed_extensions' must be a "
-                "non-empty list of lowercase extensions")
+                "non-empty list of lowercase extensions"
+            )
         else:
             extensions = tuple(exts)
         mmb = ext_raw.get("max_total_mb", max_mb)
         if not _is_num(mmb) or mmb <= 0:
-            errors.append("'email.attachments.max_total_mb' must be a "
-                          "positive number")
+            errors.append("'email.attachments.max_total_mb' must be a positive number")
         else:
             max_mb = float(mmb)
 
     retries = raw.get("retries", 2)
     if not _is_int(retries) or retries < 0:
-        errors.append(f"'email.retries' must be an integer >= 0, "
-                      f"got {retries!r}")
+        errors.append(f"'email.retries' must be an integer >= 0, got {retries!r}")
         retries = 2
     timeout_sec = raw.get("timeout_sec", 30)
     if not _is_num(timeout_sec) or timeout_sec <= 0:
-        errors.append(f"'email.timeout_sec' must be a positive number, "
-                      f"got {timeout_sec!r}")
+        errors.append(
+            f"'email.timeout_sec' must be a positive number, got {timeout_sec!r}"
+        )
         timeout_sec = 30.0
     else:
         timeout_sec = float(timeout_sec)
@@ -392,7 +437,8 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
     if not isinstance(dry_run, bool):
         errors.append(
             "'email.dry_run' is REQUIRED (true = compose+log only; "
-            "false = send for real) - set it explicitly, never inherit")
+            "false = send for real) - set it explicitly, never inherit"
+        )
         dry_run = False
 
     td_raw = raw.get("templates_dir")
@@ -404,42 +450,60 @@ def _load_server(raw: object, errors: list[str]) -> ServerConfig:
         if not templates_dir.is_dir():
             errors.append(
                 f"'email.templates_dir' does not exist or is not a "
-                f"directory: {templates_dir}")
+                f"directory: {templates_dir}"
+            )
     ob_raw = raw.get("outbox_dir", "logs/email_outbox")
     outbox_dir = _placeholder_server().outbox_dir
     if isinstance(ob_raw, str) and ob_raw.strip():
         outbox_dir = _resolve(Path(ob_raw))
     else:
-        errors.append(f"'email.outbox_dir' must be a non-empty path, "
-                      f"got {ob_raw!r}")
+        errors.append(f"'email.outbox_dir' must be a non-empty path, got {ob_raw!r}")
 
     if mode == "plain":
         log.warning(
             "email mode=plain: transport WITHOUT TLS was explicitly "
-            "configured - every send will log this warning")
+            "configured - every send will log this warning"
+        )
     return ServerConfig(
-        host=host, port=port, mode=mode, auth_scheme=scheme,
-        username_ref=user_ref, password_ref=pass_ref, username=username,
+        host=host,
+        port=port,
+        mode=mode,
+        auth_scheme=scheme,
+        username_ref=user_ref,
+        password_ref=pass_ref,
+        username=username,
         sender=sender,
-        allow_html=allow_html, allow_bcc=allow_bcc,
-        allowed_domains=tuple(domains), attach_extensions=extensions,
-        max_attach_mb=max_mb, retries=retries, timeout_sec=timeout_sec,
-        dry_run=dry_run, templates_dir=templates_dir,
-        outbox_dir=outbox_dir)
+        allow_html=allow_html,
+        allow_bcc=allow_bcc,
+        allowed_domains=tuple(domains),
+        attach_extensions=extensions,
+        max_attach_mb=max_mb,
+        retries=retries,
+        timeout_sec=timeout_sec,
+        dry_run=dry_run,
+        templates_dir=templates_dir,
+        outbox_dir=outbox_dir,
+    )
 
 
-def _load_caller(name: str, raw: object, server: ServerConfig,
-                 errors: list[str]) -> CallerConfig | None:
+def _load_caller(
+    name: str, raw: object, server: ServerConfig, errors: list[str]
+) -> CallerConfig | None:
     where = f"callers.{name}"
-    if (name in PROTECTED_CALLERS
-            and isinstance(raw, dict)
-            and raw.get("enabled") is False):
+    if (
+        name in PROTECTED_CALLERS
+        and isinstance(raw, dict)
+        and raw.get("enabled") is False
+    ):
         errors.append(
             f"{where}: Tier-1 protected caller - 'enabled: false' is not "
-            f"permitted (failure alerts can never be switched off)")
+            f"permitted (failure alerts can never be switched off)"
+        )
     if not _CALLER_NAME_RE.fullmatch(name):
-        errors.append(f"{where}: caller name must be lowercase "
-                      f"alphanumeric/underscore/dash/dot, got {name!r}")
+        errors.append(
+            f"{where}: caller name must be lowercase "
+            f"alphanumeric/underscore/dash/dot, got {name!r}"
+        )
     if not isinstance(raw, dict):
         errors.append(f"{where}: section must be a mapping")
         return None
@@ -453,8 +517,7 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
 
     def recips(key: str) -> tuple[str, ...]:
         val = raw.get(key, [])
-        if not isinstance(val, list) or \
-                not all(isinstance(a, str) for a in val):
+        if not isinstance(val, list) or not all(isinstance(a, str) for a in val):
             errors.append(f"{where}.{key} must be a list of strings")
             return ()
         return tuple(val)
@@ -467,7 +530,8 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
             f"{where}.bcc lists {len(bcc)} recipient(s) but the server "
             f"capability allow_bcc=false - BCC is disabled "
             f"deployment-wide; remove the bcc list or enable it at "
-            f"server level")
+            f"server level"
+        )
     _check_addresses(to, f"{where}.to", errors, server.allowed_domains)
     _check_addresses(cc, f"{where}.cc", errors, server.allowed_domains)
     _check_addresses(bcc, f"{where}.bcc", errors, server.allowed_domains)
@@ -479,14 +543,16 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
     elif use_html and not server.allow_html:
         errors.append(
             f"{where}.use_html=true but server allow_html=false - "
-            f"either enable HTML at server level or remove this")
+            f"either enable HTML at server level or remove this"
+        )
 
     tmpl_name = raw.get("template")
     tmpl_path: Path | None = None
     placeholders: tuple[str, ...] = ()
     if not isinstance(tmpl_name, str) or not tmpl_name.strip():
-        errors.append(f"{where}.template is required (file name under "
-                      f"{server.templates_dir})")
+        errors.append(
+            f"{where}.template is required (file name under {server.templates_dir})"
+        )
     elif not server.templates_dir.is_dir():
         # templates_dir itself is faulty - already reported at server
         # level; do not pile a per-caller cascade on top of it
@@ -504,7 +570,8 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
         except OSError as exc:
             errors.append(
                 f"{where}.template {tmpl_name!r} missing/unreadable "
-                f"under {server.templates_dir}: {exc}")
+                f"under {server.templates_dir}: {exc}"
+            )
 
     data = raw.get("data", {})
     if not isinstance(data, dict):
@@ -516,14 +583,14 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
                 errors.append(
                     f"{where}.data: key {k!r} is RESERVED (stamped by "
                     f"the service at compose time); use a different "
-                    f"name for domain values")
+                    f"name for domain values"
+                )
             if not isinstance(v, (str, int, float, bool)):
                 errors.append(
-                    f"{where}.data[{k!r}] must be a scalar, got "
-                    f"{type(v).__name__}")
+                    f"{where}.data[{k!r}] must be a scalar, got {type(v).__name__}"
+                )
     atts = raw.get("attachments", [])
-    if not isinstance(atts, list) or \
-            not all(isinstance(a, str) for a in atts):
+    if not isinstance(atts, list) or not all(isinstance(a, str) for a in atts):
         errors.append(f"{where}.attachments must be a list of file paths")
         atts = []
 
@@ -533,10 +600,18 @@ def _load_caller(name: str, raw: object, server: ServerConfig,
     assert isinstance(tmpl_name, str)
     assert tmpl_path is not None
     return CallerConfig(
-        name=name, enabled=enabled, to=to, cc=cc, bcc=bcc,
-        template=tmpl_name, template_path=tmpl_path,
-        placeholders=placeholders, use_html=use_html,
-        data=dict(data), attachments=tuple(atts))
+        name=name,
+        enabled=enabled,
+        to=to,
+        cc=cc,
+        bcc=bcc,
+        template=tmpl_name,
+        template_path=tmpl_path,
+        placeholders=placeholders,
+        use_html=use_html,
+        data=dict(data),
+        attachments=tuple(atts),
+    )
 
 
 def load_email_config(path: Path | str | None = None) -> EmailServiceConfig:
@@ -568,8 +643,12 @@ def load_email_config(path: Path | str | None = None) -> EmailServiceConfig:
 
     if errors:
         raise ConfigError(errors)
-    log.info("email config validated: %d caller(s), mode=%s, "
-             "dry_run=%s", len(callers), server.mode, server.dry_run)
+    log.info(
+        "email config validated: %d caller(s), mode=%s, dry_run=%s",
+        len(callers),
+        server.mode,
+        server.dry_run,
+    )
     return EmailServiceConfig(server=server, callers=callers)
 
 

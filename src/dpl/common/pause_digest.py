@@ -17,11 +17,12 @@ logging, no email calls - the wrapper owns firing the digest (via
 email_service, FR-17 isolation); this module only decides WHETHER
 there is anything to say, and pre-renders the exact lines.
 """
+
 from __future__ import annotations
 
 from datetime import date
 
-from dpl.lib.pause import (
+from dpl.common.pause import (
     staleness,
     validate_pause_block,
 )
@@ -42,9 +43,9 @@ __func_msg__ = {
 DEFAULT_STALE_DAYS = 14
 
 
-def stale_pause_entries(pipe_cfgs: dict[str, dict],
-                        stale_days: int,
-                        today: date | None = None) -> list[dict]:
+def stale_pause_entries(
+    pipe_cfgs: dict[str, dict], stale_days: int, today: date | None = None
+) -> list[dict]:
     """Scan every pipe config; return one entry per stale pause.
 
     Entry shape (all scalars - template-ready):
@@ -63,35 +64,57 @@ def stale_pause_entries(pipe_cfgs: dict[str, dict],
     for pipe_name, cfg in pipe_cfgs.items():
         conns = cfg.get("connections") or {}
         for cname, conn_cfg in conns.items():
-            if isinstance(conn_cfg, dict) \
-                    and conn_cfg.get("pause") is not None:
-                _check(conn_cfg["pause"], entries, pipe_name,
-                       f"connection '{cname}'", stale_days, today)
+            if isinstance(conn_cfg, dict) and conn_cfg.get("pause") is not None:
+                _check(
+                    conn_cfg["pause"],
+                    entries,
+                    pipe_name,
+                    f"connection '{cname}'",
+                    stale_days,
+                    today,
+                )
         for t in cfg.get("tables") or []:
             if isinstance(t, dict) and t.get("pause") is not None:
-                _check(t["pause"], entries, pipe_name,
-                       f"table '{t['name']}'", stale_days, today)
+                _check(
+                    t["pause"],
+                    entries,
+                    pipe_name,
+                    f"table '{t['name']}'",
+                    stale_days,
+                    today,
+                )
     return entries
 
 
-def _check(block: object, entries: list[dict], pipe: str,
-           owner: str, stale_days: int, today: date) -> None:
+def _check(
+    block: object,
+    entries: list[dict],
+    pipe: str,
+    owner: str,
+    stale_days: int,
+    today: date,
+) -> None:
     named = f"pipe '{pipe}', {owner}"
     norm = validate_pause_block(block, owner=named)
     kind, days = staleness(norm, today)
     if kind is None or days < stale_days:
         return
     age_from = norm["start"] if kind == "indefinite" else norm["end"]
-    assert age_from is not None          # kind implies the anchor exists
-    entries.append({
-        "pipe": pipe,
-        "owner": owner,
-        "kind": kind,
-        "days": days,
-        "reason": norm["reason"],
-        "line": (f"{pipe}, {owner}: {kind}, {days} day(s) "
-                 f"(since {age_from.isoformat()}): {norm['reason']}"),
-    })
+    assert age_from is not None  # kind implies the anchor exists
+    entries.append(
+        {
+            "pipe": pipe,
+            "owner": owner,
+            "kind": kind,
+            "days": days,
+            "reason": norm["reason"],
+            "line": (
+                f"{pipe}, {owner}: {kind}, {days} day(s) "
+                f"(since {age_from.isoformat()}): {norm['reason']}"
+            ),
+        }
+    )
+
 
 def digest_payload(entries: list[dict], stale_days: int) -> dict | None:
     """Template-ready data for the pause_stale email - or None.

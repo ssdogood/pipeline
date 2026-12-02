@@ -18,9 +18,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from dpl.common.knob_registry import SETTINGS_KNOBS
+from dpl.common.paths import get_project_root
 from dpl.lib.common import load_settings
-from dpl.lib.knob_registry import SETTINGS_KNOBS
-from dpl.lib.paths import get_project_root
 
 PROJECT_ROOT = get_project_root()
 TEMPLATES_DIR = PROJECT_ROOT / "config" / "_templates"
@@ -28,6 +28,7 @@ EXAMPLE_DIR = PROJECT_ROOT / "config" / "_example"
 
 
 # ---------------------------------------------------------------- helpers
+
 
 def _yaml_sections(path: Path) -> dict:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -45,17 +46,17 @@ def _example_settings() -> dict:
 
 # ---------------------------------------------------------------- structural completeness
 
+
 def test_template_files_exist():
-    for rel in ("settings.yaml", "pass_mgr.yaml",
-                "extractors/pipe_skeleton.yaml"):
+    for rel in ("settings.yaml", "pass_mgr.yaml", "extractors/pipe_skeleton.yaml"):
         assert (TEMPLATES_DIR / rel).is_file(), f"_templates/{rel} missing"
-    assert (TEMPLATES_DIR / "run.yaml").is_file(), \
+    assert (TEMPLATES_DIR / "run.yaml").is_file(), (
         "_templates/run.yaml missing (commit separately if pending)"
+    )
 
 
 def test_example_files_exist():
-    for rel in ("settings.yaml", "pass_mgr.yaml", "run.yaml",
-                "wrapper.yaml"):
+    for rel in ("settings.yaml", "pass_mgr.yaml", "run.yaml", "wrapper.yaml"):
         assert (EXAMPLE_DIR / rel).is_file(), f"_example/{rel} missing"
 
 
@@ -68,8 +69,7 @@ def test_templates_contain_no_environment_words():
         if p.is_file():
             text = p.read_text(encoding="utf-8").lower()
             for w in words:
-                assert w not in text, \
-                    f"{p}: contains environment word '{w}'"
+                assert w not in text, f"{p}: contains environment word '{w}'"
 
 
 def test_example_contains_no_environment_words():
@@ -78,11 +78,11 @@ def test_example_contains_no_environment_words():
         if p.is_file():
             text = p.read_text(encoding="utf-8").lower()
             for w in words:
-                assert w not in text, \
-                    f"{p}: contains environment word '{w}'"
+                assert w not in text, f"{p}: contains environment word '{w}'"
 
 
 # ---------------------------------------------------------------- settings parity (the heart)
+
 
 def test_template_documents_every_registered_knob():
     """Registry -> template: a knob born in knob_registry.py MUST be
@@ -99,8 +99,7 @@ def test_template_documents_every_registered_knob():
     active OR commented (inside the right section's block).
     """
     tpl = _template_settings()
-    raw_text = (TEMPLATES_DIR / "settings.yaml").read_text(
-        encoding="utf-8")
+    raw_text = (TEMPLATES_DIR / "settings.yaml").read_text(encoding="utf-8")
     missing = []
     for section, knobs in SETTINGS_KNOBS.items():
         in_section = section in tpl
@@ -125,7 +124,7 @@ def _commented_knob(text: str, section: str, knob: str) -> bool:
     for line in lines:
         stripped = line.strip()
         if stripped.endswith(":") and not stripped.startswith("#"):
-            collecting = (stripped.rstrip(":").strip() == section)
+            collecting = stripped.rstrip(":").strip() == section
             continue
         if collecting and stripped.startswith("#"):
             doc = stripped.lstrip("#").strip()
@@ -155,8 +154,7 @@ def test_template_documents_no_unregistered_knob():
 def test_template_sections_match_registry_sections():
     tpl = _template_settings()
     assert set(tpl) == set(SETTINGS_KNOBS), (
-        f"sections drift: template has {set(tpl)}, registry has "
-        f"{set(SETTINGS_KNOBS)}"
+        f"sections drift: template has {set(tpl)}, registry has {set(SETTINGS_KNOBS)}"
     )
 
 
@@ -167,8 +165,7 @@ def test_template_required_sections_marked_required_in_registry():
     for section in ("paths", "duckdb"):
         assert section in tpl, f"required section '{section}' missing"
         required_knobs = [
-            k for k, spec in SETTINGS_KNOBS[section].items()
-            if spec.get("required")
+            k for k, spec in SETTINGS_KNOBS[section].items() if spec.get("required")
         ]
         assert required_knobs, (
             f"registry says section '{section}' has no required knob - "
@@ -177,6 +174,7 @@ def test_template_required_sections_marked_required_in_registry():
 
 
 # ---------------------------------------------------------------- placeholder discipline
+
 
 def test_template_placeholders_are_obvious_and_complete():
     """Every REPLACE_ME_ value must be a string starting with
@@ -217,6 +215,7 @@ def test_example_passes_strict_validation():
     assert settings is not None
     # PT-046: separator-free (Windows yields backslashes)
     from pathlib import Path as _P
+
     assert _P(settings["paths"]["runs_root"]).name == "_runs"
 
 
@@ -261,8 +260,7 @@ def test_template_pass_mgr_structure_valid():
 
 
 def test_template_pipe_skeleton_has_both_connection_families():
-    raw = _yaml_sections(
-        TEMPLATES_DIR / "extractors" / "pipe_skeleton.yaml")
+    raw = _yaml_sections(TEMPLATES_DIR / "extractors" / "pipe_skeleton.yaml")
     assert "oracle_example" in raw and "ldap_example" in raw
     # both documented connection types present
     types = {c["type"] for c in raw["oracle_example"]["connections"].values()}
@@ -273,9 +271,11 @@ def test_template_pipe_skeleton_has_both_connection_families():
 
 # ---------------------------------------------------------------- yaml parseability sweep
 
+
 def test_all_template_and_example_yaml_parse():
-    files = sorted(list(TEMPLATES_DIR.rglob("*.yaml"))
-                   + list(EXAMPLE_DIR.rglob("*.yaml")))
+    files = sorted(
+        list(TEMPLATES_DIR.rglob("*.yaml")) + list(EXAMPLE_DIR.rglob("*.yaml"))
+    )
     assert len(files) >= 7
     for p in files:
         data = yaml.safe_load(p.read_text(encoding="utf-8"))

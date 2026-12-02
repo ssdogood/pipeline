@@ -38,6 +38,7 @@ from pathlib import Path
 
 import pytest
 
+from dpl.common.timefmt import require_utc_z
 from dpl.lib.email_service.composer import compose_email
 from dpl.lib.email_service.config import CallerConfig, ServerConfig
 from dpl.lib.email_service.result import (
@@ -53,7 +54,6 @@ from dpl.lib.email_service.result import (
     OUTCOME_SENT,
     SendResult,
 )
-from dpl.lib.timefmt import require_utc_z
 
 TPL = (
     "Report: ${title}\nStatus: ${status}\n"

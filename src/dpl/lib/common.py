@@ -16,8 +16,8 @@ from typing import Any
 import yaml
 from schema import And, Optional, Schema, SchemaError
 
+from dpl.common.paths import get_project_root
 from dpl.lib.logger import get_run_logger
-from dpl.lib.paths import get_project_root
 
 log = get_run_logger()
 
@@ -71,7 +71,7 @@ def build_settings_schema() -> Schema:
          (validate_unknown_knobs) so unknown keys get a refusal naming
          file, section and key - the new protection.
     """
-    from dpl.lib.knob_registry import (
+    from dpl.common.knob_registry import (
         SETTINGS_KNOBS,
     )
 
@@ -127,7 +127,7 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
     generic message. Also delivers the tombstone refusal for retired
     sections (e.g. pass_mgr -> moved to the environment folder).
     """
-    from dpl.lib.knob_registry import (
+    from dpl.common.knob_registry import (
         RETIRED_SETTINGS_SECTIONS,
         SETTINGS_KNOBS,
     )

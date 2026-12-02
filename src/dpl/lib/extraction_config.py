@@ -253,7 +253,7 @@ def format_schedule_visibility(conns: dict[str, dict], plan_date: dt.date) -> li
     import datetime as dt_
     import textwrap
 
-    from dpl.lib import schedule as schedule_mod
+    from dpl.common import schedule as schedule_mod
 
     del dt_, textwrap  # placeholders dropped; only schedule_mod needed
 

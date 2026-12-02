@@ -371,7 +371,7 @@ class TestIgnoreSchedule:
         assert env["tables"][0]["status"] == "extracted"
 
     def test_bare_flag_refused_at_cli_pairing_helper(self, neutral: None) -> None:
-        from dpl.lib.schedule import validate_ignore_schedule_pairing
+        from dpl.common.schedule import validate_ignore_schedule_pairing
 
         err = validate_ignore_schedule_pairing(True, None, None)
         assert err is not None and "--ignore-schedule" in err

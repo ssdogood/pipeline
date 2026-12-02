@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from dpl.lib.paths import get_project_root
+from dpl.common.paths import get_project_root
 
 # Fixed vocabulary - never extended, never aliased. The environment
 # folder name MUST equal the declared value.
@@ -41,6 +41,7 @@ SELECTOR_FILENAME = "environment.yaml"
 @dataclass(frozen=True)
 class ResolvedEnvironment:
     """The active environment: its name and its config folder."""
+
     name: str
     folder: Path
 
@@ -67,8 +68,7 @@ def resolve_environment(
     """
     root = get_project_root()
     cfg_dir = Path(config_dir) if config_dir else root / "config"
-    selector = (Path(selector_path) if selector_path
-                else cfg_dir / SELECTOR_FILENAME)
+    selector = Path(selector_path) if selector_path else cfg_dir / SELECTOR_FILENAME
 
     if not selector.is_file():
         raise ValueError(

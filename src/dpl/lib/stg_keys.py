@@ -169,7 +169,7 @@ def init(project_root: Path | None = None, master_path: Path | None = None) -> N
     """Bind the bin to this machine's active environment. Idempotent.
 
     Production callers pass nothing: the project root comes from
-    dpl.lib.paths.get_project_root() and the environment from
+    dpl.common.paths.get_project_root() and the environment from
     dpl.lib.environment.resolve_environment() - both single sources
     (PT-040 doctrine: resolved, never named by config).
 
@@ -180,7 +180,7 @@ def init(project_root: Path | None = None, master_path: Path | None = None) -> N
     _reset()
 
     if project_root is None:
-        from dpl.lib.paths import get_project_root
+        from dpl.common.paths import get_project_root
 
         project_root = get_project_root()
     root = Path(project_root)

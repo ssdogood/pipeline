@@ -12,7 +12,7 @@ import datetime as dt
 
 import pytest
 
-from dpl.lib.schedule import (
+from dpl.common.schedule import (
     is_due,
     is_due_connection,
     validate_schedule_block,
@@ -23,24 +23,31 @@ CTX = "pipe 'p' connection 'c'"
 
 # ----------------------------------------------------------- happy paths ---
 class TestWeekdayTokens:
-    @pytest.mark.parametrize("token,offset", [
-        ("mon", 0), ("tue", 1), ("wed", 2), ("thu", 3),
-        ("fri", 4), ("sat", 5), ("sun", 6),
-    ])
-    def test_each_weekday_matches_only_its_day(
-            self, token: str, offset: int) -> None:
+    @pytest.mark.parametrize(
+        "token,offset",
+        [
+            ("mon", 0),
+            ("tue", 1),
+            ("wed", 2),
+            ("thu", 3),
+            ("fri", 4),
+            ("sat", 5),
+            ("sun", 6),
+        ],
+    )
+    def test_each_weekday_matches_only_its_day(self, token: str, offset: int) -> None:
         block = validate_schedule_block({"on": [token]}, CTX)
-        base = dt.date(2026, 11, 23)          # a Monday
+        base = dt.date(2026, 11, 23)  # a Monday
         assert is_due(block, base + dt.timedelta(days=offset))
         other = base + dt.timedelta(days=(offset + 1) % 7)
         assert not is_due(block, other)
 
     def test_range_mon_to_sun(self):
         block = validate_schedule_block(
-            {"on": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, CTX)
+            {"on": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, CTX
+        )
         for offset in range(7):
-            assert is_due(block, dt.date(2026, 11, 23)
-                          + dt.timedelta(days=offset))
+            assert is_due(block, dt.date(2026, 11, 23) + dt.timedelta(days=offset))
 
 
 class TestDayOfMonthTokens:
@@ -51,12 +58,12 @@ class TestDayOfMonthTokens:
 
     def test_31_never_matches_a_30_day_month(self):
         block = validate_schedule_block({"on": [31]}, CTX)
-        assert is_due(block, dt.date(2026, 12, 31))     # December has 31
+        assert is_due(block, dt.date(2026, 12, 31))  # December has 31
         assert not is_due(block, dt.date(2026, 11, 30))  # November has 30
 
     def test_29_february_leap_vs_non_leap(self):
         block = validate_schedule_block({"on": [29]}, CTX)
-        assert is_due(block, dt.date(2028, 2, 29))      # leap year
+        assert is_due(block, dt.date(2028, 2, 29))  # leap year
         assert not is_due(block, dt.date(2026, 2, 28))  # non-leap: no 29th
 
     def test_last_feb_leap_year(self):
@@ -66,17 +73,29 @@ class TestDayOfMonthTokens:
 
     def test_last_all_months_2026(self):
         block = validate_schedule_block({"on": ["last"]}, CTX)
-        expected_last = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30,
-                         7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+        expected_last = {
+            1: 31,
+            2: 28,
+            3: 31,
+            4: 30,
+            5: 31,
+            6: 30,
+            7: 31,
+            8: 31,
+            9: 30,
+            10: 31,
+            11: 30,
+            12: 31,
+        }
         for month, last in expected_last.items():
             assert is_due(block, dt.date(2026, month, last))
             assert not is_due(block, dt.date(2026, month, last - 1))
 
     def test_mixed_list_any_match_is_due(self):
         block = validate_schedule_block({"on": ["sun", 15, "last"]}, CTX)
-        assert is_due(block, dt.date(2026, 11, 15))     # integer token
-        assert is_due(block, dt.date(2026, 11, 30))     # last day
-        assert is_due(block, dt.date(2026, 11, 29))     # Sunday
+        assert is_due(block, dt.date(2026, 11, 15))  # integer token
+        assert is_due(block, dt.date(2026, 11, 30))  # last day
+        assert is_due(block, dt.date(2026, 11, 29))  # Sunday
         assert not is_due(block, dt.date(2026, 11, 16))  # Monday, not last
 
     def test_quoted_digit_string_accepted(self):
@@ -130,8 +149,7 @@ class TestRefusals:
 
     def test_on_and_except_together_refused(self):
         with pytest.raises(ValueError, match="contradiction"):
-            validate_schedule_block(
-                {"on": ["mon"], "except": ["tue"]}, CTX)
+            validate_schedule_block({"on": ["mon"], "except": ["tue"]}, CTX)
 
     def test_unknown_key_refused_forever(self):
         with pytest.raises(ValueError, match="unknown key"):
@@ -180,7 +198,8 @@ class TestConnectionLevel:
     def test_absent_schedule_means_every_day(self):
         assert is_due_connection({"folder": "f"}, dt.date(2026, 11, 25))
         assert is_due_connection(
-            {"folder": "f", "schedule": None}, dt.date(2026, 11, 25))
+            {"folder": "f", "schedule": None}, dt.date(2026, 11, 25)
+        )
 
     def test_present_schedule_validated_and_applied(self):
         conn = {"folder": "ora", "schedule": {"on": ["sat"]}}
@@ -214,11 +233,11 @@ class TestYamlBooleanKeyQuirk:
         import yaml
 
         raw = yaml.safe_load("schedule:\n  on: [sun]\n")["schedule"]
-        assert list(raw) == [True]              # quirk reproduced
+        assert list(raw) == [True]  # quirk reproduced
         block = validate_schedule_block(raw, CTX)
         assert block == {"on": ["sun"]}
-        assert is_due(block, dt.date(2026, 11, 29))        # a Sunday: due
-        assert not is_due(block, dt.date(2026, 11, 30))    # a Monday: not due
+        assert is_due(block, dt.date(2026, 11, 29))  # a Sunday: due
+        assert not is_due(block, dt.date(2026, 11, 30))  # a Monday: not due
 
     def test_false_key_off_gets_named_refusal(self) -> None:
         with pytest.raises(ValueError, match="boolean False"):
@@ -229,6 +248,4 @@ class TestYamlBooleanKeyQuirk:
         assert validate_schedule_block({"on": ["sun"]}, CTX) == {"on": ["sun"]}
 
     def test_except_is_unaffected(self) -> None:
-        assert validate_schedule_block({"except": ["sun"]}, CTX) == {
-            "except": ["sun"]
-        }
+        assert validate_schedule_block({"except": ["sun"]}, CTX) == {"except": ["sun"]}

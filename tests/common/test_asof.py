@@ -12,7 +12,7 @@ import datetime as dt
 
 import pytest
 
-from dpl.lib.asof import (
+from dpl.common.asof import (
     AS_OF_LAGS,
     COVERAGE_SNAPSHOT,
     COVERAGE_WINDOW,
@@ -137,28 +137,24 @@ class TestCoverageStatement:
         assert cov == {"kind": COVERAGE_WINDOW, "from": a, "to": a}
 
     def test_transaction_w3(self) -> None:
-        a = dt.date(2026, 11, 21)   # a Saturday: covers Thu/Fri/Sat
+        a = dt.date(2026, 11, 21)  # a Saturday: covers Thu/Fri/Sat
         cov = coverage_statement("transaction", a, 3)
-        assert cov == {"kind": COVERAGE_WINDOW,
-                       "from": dt.date(2026, 11, 19), "to": a}
+        assert cov == {"kind": COVERAGE_WINDOW, "from": dt.date(2026, 11, 19), "to": a}
 
     def test_transaction_w30(self) -> None:
         a = dt.date(2026, 11, 21)
         cov = coverage_statement("transaction", a, 30)
-        assert cov == {"kind": COVERAGE_WINDOW,
-                       "from": dt.date(2026, 10, 23), "to": a}
+        assert cov == {"kind": COVERAGE_WINDOW, "from": dt.date(2026, 10, 23), "to": a}
 
     def test_transaction_w60(self) -> None:
         a = dt.date(2026, 11, 21)
         cov = coverage_statement("transaction", a, 60)
-        assert cov == {"kind": COVERAGE_WINDOW,
-                       "from": dt.date(2026, 9, 23), "to": a}
+        assert cov == {"kind": COVERAGE_WINDOW, "from": dt.date(2026, 9, 23), "to": a}
 
     def test_window_crosses_month_and_year(self) -> None:
         a = dt.date(2027, 1, 2)
         cov = coverage_statement("transaction", a, 3)
-        assert cov == {"kind": COVERAGE_WINDOW,
-                       "from": dt.date(2026, 12, 31), "to": a}
+        assert cov == {"kind": COVERAGE_WINDOW, "from": dt.date(2026, 12, 31), "to": a}
 
     def test_unknown_type_refused(self) -> None:
         with pytest.raises(ValueError, match="unknown table type"):

@@ -17,6 +17,7 @@ resolvable package to static analysis (pyrefly) even though runtime
 imports from the project root happen to work. Loading by path is the
 honest, robust way to test a script.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from dpl.common.timefmt import now_utc_z
 from dpl.lib.history_db import (
     EMAIL_SEND_ROW_KEYS,
     IntegrityError,
@@ -40,9 +42,9 @@ from dpl.lib.history_db import (
     resolve_db_path,
     validate_db_path,
 )
-from dpl.lib.timefmt import now_utc_z
 
 # ----------------------------------------------------------------- helpers --
+
 
 def sample_row(send_id: str, **overrides: object) -> dict:
     """A valid, fully-populated email_sends row."""
@@ -75,8 +77,10 @@ def count_rows(db: Path) -> int:
 def table_names(db: Path) -> list[str]:
     conn = open_db(db)
     try:
-        return sorted(r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"))
+        return sorted(
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        )
     finally:
         conn.close()
 
@@ -89,8 +93,7 @@ def load_cli_main() -> Callable[..., int]:
     """Load scripts/init_history_db.py by file location, return its main()."""
     project_root = Path(__file__).resolve().parents[2]
     script = project_root / "scripts" / "init_history_db.py"
-    spec = importlib.util.spec_from_file_location("init_history_db_cli",
-                                                  script)
+    spec = importlib.util.spec_from_file_location("init_history_db_cli", script)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -128,7 +131,7 @@ def test_init_creates_all_three_tables(tmp_path: Path) -> None:
 def test_init_is_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "hist.db"
     init_once(db)
-    init_once(db)                       # re-run must be a no-op, not an error
+    init_once(db)  # re-run must be a no-op, not an error
     assert table_names(db) == ["email_sends", "folder_runs", "runs", "table_runs"]
 
 
@@ -163,6 +166,7 @@ def test_record_and_read_roundtrip(tmp_path: Path) -> None:
     assert got is not None, "row must exist after record_email_send"
     assert dict(zip(EMAIL_SEND_ROW_KEYS, got)) == row
 
+
 def test_record_rejects_malformed_finished_at(tmp_path: Path) -> None:
     """finished_at provenance gate (ratified 2026-11-11): when present,
     it must be canonical UTC-Z - same doctrine as created_at."""
@@ -182,19 +186,20 @@ def test_stamped_finished_at_roundtrip(tmp_path: Path) -> None:
     conn = open_db(db)
     try:
         got = conn.execute(
-            "SELECT finished_at FROM email_sends WHERE send_id = ?",
-            ("S-FIN",)).fetchone()[0]
+            "SELECT finished_at FROM email_sends WHERE send_id = ?", ("S-FIN",)
+        ).fetchone()[0]
     finally:
         conn.close()
     assert got == fin
+
 
 def test_record_rejects_non_utc_timestamp(tmp_path: Path) -> None:
     db = tmp_path / "hist.db"
     init_once(db)
     with pytest.raises(ValueError, match="canonical"):
         record_email_send(
-            sample_row("S-002", created_at="2026-11-10T14:22:33"),
-            db_path=db)
+            sample_row("S-002", created_at="2026-11-10T14:22:33"), db_path=db
+        )
     assert count_rows(db) == 0, "rejected row must not be written"
 
 
@@ -206,8 +211,7 @@ def test_record_rejects_missing_and_unknown_keys(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="missing"):
         record_email_send(missing_key, db_path=db)
     with pytest.raises(ValueError, match="unknown"):
-        record_email_send(
-            sample_row("S-004", surprise_key=1), db_path=db)
+        record_email_send(sample_row("S-004", surprise_key=1), db_path=db)
     assert count_rows(db) == 0
 
 
@@ -233,8 +237,9 @@ def test_uninitialized_db_fails_loudly_with_instruction(tmp_path: Path) -> None:
 def test_resolve_explicit_path_beats_env_var(tmp_path: Path) -> None:
     with _env("DPL_HISTORY_DB", str(tmp_path / "from_env.db")):
         explicit = tmp_path / "explicit.db"
-        assert resolve_db_path(explicit) == explicit, \
+        assert resolve_db_path(explicit) == explicit, (
             "explicit argument must have top precedence"
+        )
 
 
 def test_resolve_env_var_when_no_argument(tmp_path: Path) -> None:
@@ -262,13 +267,13 @@ def test_validate_allows_history_sibling(tmp_path: Path) -> None:
     landing = tmp_path / "landing"
     settings = fake_settings(landing)
     sibling = landing / "_history" / "dpl_history.db"
-    validate_db_path(sibling, settings)          # must NOT raise
+    validate_db_path(sibling, settings)  # must NOT raise
 
 
 def test_validate_allows_outside_landing(tmp_path: Path) -> None:
     settings = fake_settings(tmp_path / "landing")
     outside = tmp_path / "elsewhere" / "hist.db"
-    validate_db_path(outside, settings)           # must NOT raise
+    validate_db_path(outside, settings)  # must NOT raise
 
 
 # -------------------------------------------------------------- concurrency --
@@ -282,9 +287,8 @@ def test_concurrent_writers_all_land(tmp_path: Path) -> None:
     def worker(worker_id: int) -> None:
         try:
             for i in range(5):
-                record_email_send(
-                    sample_row(f"S-W{worker_id}-{i}"), db_path=db)
-        except Exception as exc:            # noqa: BLE001 - test sentinel
+                record_email_send(sample_row(f"S-W{worker_id}-{i}"), db_path=db)
+        except Exception as exc:  # noqa: BLE001 - test sentinel
             errors.append(exc)
 
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(4)]
@@ -321,25 +325,31 @@ def main() -> int:
     tests: list[tuple[str, Callable[..., object]]] = [
         ("init_creates_all_three_tables", test_init_creates_all_three_tables),
         ("init_is_idempotent", test_init_is_idempotent),
-        ("open_db_sets_wal_and_busy_timeout",
-         test_open_db_sets_wal_and_busy_timeout),
+        ("open_db_sets_wal_and_busy_timeout", test_open_db_sets_wal_and_busy_timeout),
         ("record_and_read_roundtrip", test_record_and_read_roundtrip),
-        ("record_rejects_non_utc_timestamp",
-         test_record_rejects_non_utc_timestamp),
-        ("record_rejects_missing_and_unknown_keys",
-         test_record_rejects_missing_and_unknown_keys),
-        ("record_rejects_duplicate_send_id",
-         test_record_rejects_duplicate_send_id),
-        ("uninitialized_db_fails_loudly_with_instruction",
-         test_uninitialized_db_fails_loudly_with_instruction),
-        ("resolve_explicit_path_beats_env_var",
-         test_resolve_explicit_path_beats_env_var),
-        ("resolve_env_var_when_no_argument",
-         test_resolve_env_var_when_no_argument),
-        ("default_path_is_history_sibling_of_landing",
-         test_default_path_is_history_sibling_of_landing),
-        ("validate_rejects_db_inside_date_dir",
-         test_validate_rejects_db_inside_date_dir),
+        ("record_rejects_non_utc_timestamp", test_record_rejects_non_utc_timestamp),
+        (
+            "record_rejects_missing_and_unknown_keys",
+            test_record_rejects_missing_and_unknown_keys,
+        ),
+        ("record_rejects_duplicate_send_id", test_record_rejects_duplicate_send_id),
+        (
+            "uninitialized_db_fails_loudly_with_instruction",
+            test_uninitialized_db_fails_loudly_with_instruction,
+        ),
+        (
+            "resolve_explicit_path_beats_env_var",
+            test_resolve_explicit_path_beats_env_var,
+        ),
+        ("resolve_env_var_when_no_argument", test_resolve_env_var_when_no_argument),
+        (
+            "default_path_is_history_sibling_of_landing",
+            test_default_path_is_history_sibling_of_landing,
+        ),
+        (
+            "validate_rejects_db_inside_date_dir",
+            test_validate_rejects_db_inside_date_dir,
+        ),
         ("validate_allows_history_sibling", test_validate_allows_history_sibling),
         ("validate_allows_outside_landing", test_validate_allows_outside_landing),
         ("concurrent_writers_all_land", test_concurrent_writers_all_land),
@@ -352,7 +362,7 @@ def main() -> int:
             try:
                 fn(Path(td))
                 print(f"  PASS {name}")
-            except Exception as exc:        # noqa: BLE001 - runner sentinel
+            except Exception as exc:  # noqa: BLE001 - runner sentinel
                 failures.append(name)
                 print(f"  FAIL {name}: {exc}")
     total, bad = len(tests), len(failures)

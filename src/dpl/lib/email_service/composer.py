@@ -30,6 +30,7 @@ because it is not terminal yet (transport stamps it).
 compose_email NEVER raises: every fault, including internal bugs,
 becomes a failed SendResult (failure-isolation rule).
 """
+
 from __future__ import annotations
 
 import html
@@ -42,6 +43,8 @@ from email.message import EmailMessage
 from email.utils import format_datetime
 from pathlib import Path
 
+from dpl.common.paths import get_project_root
+from dpl.common.timefmt import now_utc_z
 from dpl.lib.email_service.config import CallerConfig, ServerConfig
 from dpl.lib.email_service.result import (
     EC_BAD_ATTACHMENT,
@@ -62,8 +65,6 @@ from dpl.lib.email_service.template import (
     stamp_reserved,
 )
 from dpl.lib.logger import get_run_logger
-from dpl.lib.paths import get_project_root
-from dpl.lib.timefmt import now_utc_z
 
 log = get_run_logger("dpl.email.compose")
 
@@ -96,8 +97,7 @@ def _resolve_path(path_str: str) -> Path:
     return p if p.is_absolute() else PROJECT_ROOT / p
 
 
-def _gather_attachments(caller: CallerConfig,
-                        server: ServerConfig) -> list[Path]:
+def _gather_attachments(caller: CallerConfig, server: ServerConfig) -> list[Path]:
     """Validate every attachment BEFORE reading anything; one fault
     aborts the whole send (fail-loudly, no partial reports)."""
     paths: list[Path] = []
@@ -107,14 +107,15 @@ def _gather_attachments(caller: CallerConfig,
         p = _resolve_path(raw)
         if not p.is_file():
             raise _Fault(
-                EC_BAD_ATTACHMENT,
-                f"attachment not found: {raw!r} (resolved {p})")
+                EC_BAD_ATTACHMENT, f"attachment not found: {raw!r} (resolved {p})"
+            )
         ext = p.suffix.lower().lstrip(".")
         if ext not in server.attach_extensions:
             raise _Fault(
                 EC_BAD_ATTACHMENT,
                 f"attachment {p.name!r}: extension {ext!r} is not in "
-                f"the whitelist {tuple(server.attach_extensions)}")
+                f"the whitelist {tuple(server.attach_extensions)}",
+            )
         size = p.stat().st_size
         total += size
         if total > cap_bytes:
@@ -122,15 +123,20 @@ def _gather_attachments(caller: CallerConfig,
                 EC_BAD_ATTACHMENT,
                 f"attachments exceed the configured cap "
                 f"{server.max_attach_mb} MB "
-                f"({total} bytes with {p.name!r})")
+                f"({total} bytes with {p.name!r})",
+            )
         paths.append(p)
     return paths
 
 
-def _build_message(server: ServerConfig, caller: CallerConfig,
-                   subject: str, body: str,
-                   html_body: str | None,
-                   attachments: list[Path]) -> EmailMessage:
+def _build_message(
+    server: ServerConfig,
+    caller: CallerConfig,
+    subject: str,
+    body: str,
+    html_body: str | None,
+    attachments: list[Path],
+) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = server.sender
     msg["To"] = ", ".join(caller.to)
@@ -139,8 +145,8 @@ def _build_message(server: ServerConfig, caller: CallerConfig,
     # NOTE: no Bcc header, ever - BCC rides in the envelope only.
     msg["Subject"] = subject
     msg["Date"] = format_datetime(datetime.now(UTC), usegmt=True)
-    msg["Auto-Submitted"] = "auto-generated"      # RFC 3834
-    msg["X-dpl-Send-ID"] = "<filled by caller>"   # replaced below
+    msg["Auto-Submitted"] = "auto-generated"  # RFC 3834
+    msg["X-dpl-Send-ID"] = "<filled by caller>"  # replaced below
     msg.set_content(body, subtype="plain", charset="utf-8")
     if html_body is not None:
         # multipart/alternative: plain twin LAST in preference, both
@@ -149,18 +155,19 @@ def _build_message(server: ServerConfig, caller: CallerConfig,
         msg.add_alternative(html_body, subtype="html", charset="utf-8")
     for p in attachments:
         ctype, _ = mimetypes.guess_type(p.name)
-        maintype, _, subtype = (ctype or "application/octet-stream") \
-            .partition("/")
+        maintype, _, subtype = (ctype or "application/octet-stream").partition("/")
         with open(p, "rb") as fh:
             payload = fh.read()
-        msg.add_attachment(payload, maintype=maintype,
-                           subtype=subtype or "octet-stream",
-                           filename=p.name)
+        msg.add_attachment(
+            payload,
+            maintype=maintype,
+            subtype=subtype or "octet-stream",
+            filename=p.name,
+        )
     return msg
 
 
-def _write_outbox(msg: EmailMessage, send_id: str,
-                  outbox_dir: Path) -> None:
+def _write_outbox(msg: EmailMessage, send_id: str, outbox_dir: Path) -> None:
     try:
         outbox_dir.mkdir(parents=True, exist_ok=True)
         dest = outbox_dir / f"{send_id}.eml"
@@ -168,13 +175,17 @@ def _write_outbox(msg: EmailMessage, send_id: str,
             fh.write(msg.as_bytes())
         log.info("dry-run: message written to %s", dest)
     except OSError as exc:
-        raise _Fault(EC_OUTBOX, f"cannot write dry-run .eml to "
-                                f"{outbox_dir}: {exc}") from exc
+        raise _Fault(
+            EC_OUTBOX, f"cannot write dry-run .eml to {outbox_dir}: {exc}"
+        ) from exc
 
 
-def compose_email(server: ServerConfig, caller: CallerConfig,
-                  data: Mapping[str, object] | None,
-                  run_id: str = "-") -> SendResult:
+def compose_email(
+    server: ServerConfig,
+    caller: CallerConfig,
+    data: Mapping[str, object] | None,
+    run_id: str = "-",
+) -> SendResult:
     """Compose one email for one caller. Never raises.
 
     data merges OVER the caller config's static `data` (call-time wins).
@@ -186,27 +197,37 @@ def compose_email(server: ServerConfig, caller: CallerConfig,
     """
     send_id = _new_send_id()
     created_at = now_utc_z()
-    recipient_count = (len(caller.to) + len(caller.cc) + len(caller.bcc))
+    recipient_count = len(caller.to) + len(caller.cc) + len(caller.bcc)
     mode = "dry_run" if server.dry_run else "live"
 
     def fail(error_class: str, summary: str) -> SendResult:
-        log.warning("compose failed (caller=%s, send_id=%s): %s",
-                    caller.name, send_id, summary)
+        log.warning(
+            "compose failed (caller=%s, send_id=%s): %s", caller.name, send_id, summary
+        )
         return SendResult(
-            send_id=send_id, caller=caller.name, created_at=created_at,
-            mode=mode, outcome=OUTCOME_FAILED, error_class=error_class,
-            attempts_used=0, recipient_count=recipient_count,
-            subject="", error_summary=summary, run_id=run_id,
-            message=None, envelope_recipients=(),
-            finished_at=now_utc_z())      # compose failure IS terminal
+            send_id=send_id,
+            caller=caller.name,
+            created_at=created_at,
+            mode=mode,
+            outcome=OUTCOME_FAILED,
+            error_class=error_class,
+            attempts_used=0,
+            recipient_count=recipient_count,
+            subject="",
+            error_summary=summary,
+            run_id=run_id,
+            message=None,
+            envelope_recipients=(),
+            finished_at=now_utc_z(),
+        )  # compose failure IS terminal
 
     try:
         if data is None:
-            data = {}      # no call-time values: caller config data only
+            data = {}  # no call-time values: caller config data only
         if not isinstance(data, Mapping):
-            raise _Fault(EC_INTERNAL,
-                         f"data must be a mapping, got "
-                         f"{type(data).__name__}")
+            raise _Fault(
+                EC_INTERNAL, f"data must be a mapping, got {type(data).__name__}"
+            )
         merged: dict[str, object] = {**caller.data, **data}
         reserved = stamp_reserved(caller.name, send_id, created_at)
 
@@ -224,53 +245,83 @@ def compose_email(server: ServerConfig, caller: CallerConfig,
                 html_body = render_template(
                     twin.read_text(encoding="utf-8"),
                     {k: html.escape(str(v)) for k, v in merged.items()},
-                    {k: html.escape(v) for k, v in reserved.items()})
+                    {k: html.escape(v) for k, v in reserved.items()},
+                )
             else:
                 # Soft fallback (ratified): cosmetic twin missing must
                 # never silence a send - especially not run_failed.
-                log.warning("caller=%s wants html but twin %s missing "
-                            "- sending plain fallback",
-                            caller.name, twin.name)
+                log.warning(
+                    "caller=%s wants html but twin %s missing - sending plain fallback",
+                    caller.name,
+                    twin.name,
+                )
 
         if "subject" not in merged:
-            raise _Fault(EC_BAD_SUBJECT,
-                         "merged data must carry a 'subject' value "
-                         "(add it to the caller config 'data' or the "
-                         "send call)")
+            raise _Fault(
+                EC_BAD_SUBJECT,
+                "merged data must carry a 'subject' value "
+                "(add it to the caller config 'data' or the "
+                "send call)",
+            )
         subject = _sanitize_subject(merged["subject"])
         if not subject:
-            raise _Fault(EC_BAD_SUBJECT,
-                         "subject is empty after sanitizing")
+            raise _Fault(EC_BAD_SUBJECT, "subject is empty after sanitizing")
 
         attachments = _gather_attachments(caller, server)
         msg = _build_message(server, caller, subject, body, html_body, attachments)
-        del msg["X-dpl-Send-ID"]           # placeholder replaced atomically
+        del msg["X-dpl-Send-ID"]  # placeholder replaced atomically
         msg["X-dpl-Send-ID"] = send_id
         envelope = tuple(caller.to) + tuple(caller.cc) + tuple(caller.bcc)
 
         if server.dry_run:
             _write_outbox(msg, send_id, server.outbox_dir)
-            log.info("dry-run complete: caller=%s send_id=%s "
-                     "recipients=%d subject=%r",
-                     caller.name, send_id, recipient_count, subject)
+            log.info(
+                "dry-run complete: caller=%s send_id=%s recipients=%d subject=%r",
+                caller.name,
+                send_id,
+                recipient_count,
+                subject,
+            )
             return SendResult(
-                send_id=send_id, caller=caller.name, created_at=created_at,
-                mode=mode, outcome=OUTCOME_DRY_RUN, error_class=EC_NONE,
-                attempts_used=1, recipient_count=recipient_count,
-                subject=subject, error_summary=None, run_id=run_id,
-                message=None, envelope_recipients=envelope,
-                finished_at=now_utc_z())   # dry-run IS terminal
+                send_id=send_id,
+                caller=caller.name,
+                created_at=created_at,
+                mode=mode,
+                outcome=OUTCOME_DRY_RUN,
+                error_class=EC_NONE,
+                attempts_used=1,
+                recipient_count=recipient_count,
+                subject=subject,
+                error_summary=None,
+                run_id=run_id,
+                message=None,
+                envelope_recipients=envelope,
+                finished_at=now_utc_z(),
+            )  # dry-run IS terminal
 
-        log.info("composed: caller=%s send_id=%s recipients=%d "
-                 "attachments=%d", caller.name, send_id,
-                 recipient_count, len(attachments))
+        log.info(
+            "composed: caller=%s send_id=%s recipients=%d attachments=%d",
+            caller.name,
+            send_id,
+            recipient_count,
+            len(attachments),
+        )
         return SendResult(
-            send_id=send_id, caller=caller.name, created_at=created_at,
-            mode=mode, outcome=OUTCOME_COMPOSED, error_class=EC_NONE,
-            attempts_used=0, recipient_count=recipient_count,
-            subject=subject, error_summary=None, run_id=run_id,
-            message=msg, envelope_recipients=envelope,
-            finished_at=None)              # not terminal until transport
+            send_id=send_id,
+            caller=caller.name,
+            created_at=created_at,
+            mode=mode,
+            outcome=OUTCOME_COMPOSED,
+            error_class=EC_NONE,
+            attempts_used=0,
+            recipient_count=recipient_count,
+            subject=subject,
+            error_summary=None,
+            run_id=run_id,
+            message=msg,
+            envelope_recipients=envelope,
+            finished_at=None,
+        )  # not terminal until transport
 
     except _Fault as fault:
         return fail(fault.error_class, fault.summary)
@@ -278,8 +329,7 @@ def compose_email(server: ServerConfig, caller: CallerConfig,
         detail = "; ".join(str(exc).split("; "))[:300]
         return fail(EC_BAD_TEMPLATE, detail)
     except OSError as exc:
-        return fail(EC_BAD_TEMPLATE,
-                    f"template unreadable at compose time: {exc}")
+        return fail(EC_BAD_TEMPLATE, f"template unreadable at compose time: {exc}")
     except Exception as exc:  # broad by design: never-raises boundary
         log.exception("internal compose error (send_id=%s)", send_id)
         return fail(EC_INTERNAL, f"unexpected {type(exc).__name__}: {exc}")

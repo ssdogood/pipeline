@@ -21,11 +21,12 @@ as text - but only if every row uses this exact format. require_utc_z()
 makes drift impossible to persist silently: anything else raises loudly.
 
 Usage:
-    from dpl.lib.timefmt import now_utc_z, require_utc_z
+    from dpl.common.timefmt import now_utc_z, require_utc_z
 
     stamp = now_utc_z()                  # '2026-11-10T14:22:33Z'
     require_utc_z(stamp)                 # returns stamp, or raises
 """
+
 from __future__ import annotations
 
 import re

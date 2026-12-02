@@ -37,12 +37,14 @@ validation remains load-time-only doctrine; the facade simply
 treats a failed LOAD as a structured failure instead of letting it
 escape.
 """
+
 from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
+from dpl.common.timefmt import now_utc_z
 from dpl.lib.email_service.composer import compose_email
 from dpl.lib.email_service.config import ConfigError, load_email_config
 from dpl.lib.email_service.result import (
@@ -58,7 +60,6 @@ from dpl.lib.email_service.result import (
 )
 from dpl.lib.email_service.transport import _write_history, deliver_email
 from dpl.lib.logger import get_run_logger
-from dpl.lib.timefmt import now_utc_z
 
 log = get_run_logger("dpl.email.api")
 
@@ -69,9 +70,15 @@ def _stamp() -> tuple[str, str]:
     return f"S-{uuid.uuid4().hex[:12]}", now_utc_z()
 
 
-def _early_terminal(caller: str, mode: str, outcome: str,
-                    error_class: str, summary: str, run_id: str,
-                    db_path: Path | None) -> SendResult:
+def _early_terminal(
+    caller: str,
+    mode: str,
+    outcome: str,
+    error_class: str,
+    summary: str,
+    run_id: str,
+    db_path: Path | None,
+) -> SendResult:
     """Terminal result for anything decided BEFORE composition:
     skipped-disabled, unknown caller, config faults. Recorded in
     history like every terminal outcome (isolated against DB
@@ -79,19 +86,33 @@ def _early_terminal(caller: str, mode: str, outcome: str,
     caller = caller if isinstance(caller, str) else str(caller)
     send_id, created_at = _stamp()
     if outcome == OUTCOME_SKIPPED:
-        log.debug("send skipped: caller=%s disabled by config "
-                  "(send_id=%s)", caller, send_id)
+        log.debug(
+            "send skipped: caller=%s disabled by config (send_id=%s)", caller, send_id
+        )
     else:
-        log.warning("send failed early: caller=%s class=%s: %s "
-                    "(send_id=%s)", caller, error_class, summary,
-                    send_id)
+        log.warning(
+            "send failed early: caller=%s class=%s: %s (send_id=%s)",
+            caller,
+            error_class,
+            summary,
+            send_id,
+        )
     result = SendResult(
-        send_id=send_id, caller=caller, created_at=created_at,
-        mode=mode, outcome=outcome, error_class=error_class,
-        attempts_used=0, recipient_count=0, subject="",
-        error_summary=summary, run_id=run_id, message=None,
+        send_id=send_id,
+        caller=caller,
+        created_at=created_at,
+        mode=mode,
+        outcome=outcome,
+        error_class=error_class,
+        attempts_used=0,
+        recipient_count=0,
+        subject="",
+        error_summary=summary,
+        run_id=run_id,
+        message=None,
         envelope_recipients=(),
-        finished_at=now_utc_z())          # early paths are terminal NOW
+        finished_at=now_utc_z(),
+    )  # early paths are terminal NOW
     return _write_history(result, db_path)
 
 
@@ -99,11 +120,13 @@ def _mode_of(cfg_dry_run: bool) -> str:
     return "dry_run" if cfg_dry_run else "live"
 
 
-def send_email(caller: str,
-               data: Mapping[str, object] | None = None,
-               run_id: str = "-",
-               config_path: Path | str | None = None,
-               db_path: Path | None = None) -> SendResult:
+def send_email(
+    caller: str,
+    data: Mapping[str, object] | None = None,
+    run_id: str = "-",
+    config_path: Path | str | None = None,
+    db_path: Path | None = None,
+) -> SendResult:
     """Send (or deliberately not send) one email as one caller.
 
     Args:
@@ -123,13 +146,24 @@ def send_email(caller: str,
             cfg = load_email_config(config_path)
         except ConfigError as exc:
             return _early_terminal(
-                caller, "live", OUTCOME_FAILED, EC_BAD_CONFIG,
+                caller,
+                "live",
+                OUTCOME_FAILED,
+                EC_BAD_CONFIG,
                 "; ".join(getattr(exc, "errors", [str(exc)])),
-                run_id, db_path)
+                run_id,
+                db_path,
+            )
         except OSError as exc:
             return _early_terminal(
-                caller, "live", OUTCOME_FAILED, EC_BAD_CONFIG,
-                f"config unreadable: {exc}", run_id, db_path)
+                caller,
+                "live",
+                OUTCOME_FAILED,
+                EC_BAD_CONFIG,
+                f"config unreadable: {exc}",
+                run_id,
+                db_path,
+            )
 
         mode = _mode_of(cfg.server.dry_run)
 
@@ -137,16 +171,27 @@ def send_email(caller: str,
         c = cfg.callers.get(caller)
         if c is None:
             return _early_terminal(
-                caller, mode, OUTCOME_FAILED, EC_BAD_CALLER,
+                caller,
+                mode,
+                OUTCOME_FAILED,
+                EC_BAD_CALLER,
                 f"caller {caller!r} is not configured "
                 f"(configured: {sorted(cfg.callers) or 'none'})",
-                run_id, db_path)
+                run_id,
+                db_path,
+            )
 
         # ---- the ratified ops toggle, checked at call time -----------
         if not c.enabled:
             return _early_terminal(
-                c.name, mode, OUTCOME_SKIPPED, EC_DISABLED,
-                "caller disabled by config", run_id, db_path)
+                c.name,
+                mode,
+                OUTCOME_SKIPPED,
+                EC_DISABLED,
+                "caller disabled by config",
+                run_id,
+                db_path,
+            )
 
         # ---- compose -------------------------------------------------
         composed = compose_email(cfg.server, c, data, run_id)
@@ -164,15 +209,25 @@ def send_email(caller: str,
         # it ever does, the pipeline still must not feel it.
         log.exception("send_email internal error (caller=%s)", caller)
         send_id, created_at = _stamp()
-        return _write_history(SendResult(
-            send_id=send_id, caller=str(caller), created_at=created_at,
-            mode="live", outcome=OUTCOME_FAILED,
-            error_class=EC_INTERNAL, attempts_used=0,
-            recipient_count=0, subject="",
-            error_summary=f"facade internal error: "
-                         f"{type(exc).__name__}: {exc}",
-            run_id=run_id, message=None, envelope_recipients=(),
-            finished_at=now_utc_z()), db_path)
+        return _write_history(
+            SendResult(
+                send_id=send_id,
+                caller=str(caller),
+                created_at=created_at,
+                mode="live",
+                outcome=OUTCOME_FAILED,
+                error_class=EC_INTERNAL,
+                attempts_used=0,
+                recipient_count=0,
+                subject="",
+                error_summary=f"facade internal error: {type(exc).__name__}: {exc}",
+                run_id=run_id,
+                message=None,
+                envelope_recipients=(),
+                finished_at=now_utc_z(),
+            ),
+            db_path,
+        )
 
 
 __all__ = ["send_email"]

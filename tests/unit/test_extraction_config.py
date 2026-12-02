@@ -302,7 +302,7 @@ def test_format_plan_shows_due_and_not_due_for_the_plan_date():
 def test_format_plan_banner_agrees_with_run_decider():
     # the banner uses schedule.is_due_connection - the SAME decider the
     # extractors use at run time (design 4: banner can never disagree)
-    from dpl.lib.schedule import is_due_connection
+    from dpl.common.schedule import is_due_connection
 
     conns = {
         "ora_db": {

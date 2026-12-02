@@ -45,6 +45,7 @@ from typing import Any
 
 import yaml
 
+from dpl.common.schedule import validate_ignore_schedule_pairing
 from dpl.lib.common import (
     get_run_logger,
     load_config,
@@ -67,7 +68,6 @@ from dpl.lib.extraction_config import (
 )
 from dpl.lib.folder_runner import jobs_from_plan, run_jobs
 from dpl.lib.logger import setup_logging
-from dpl.lib.schedule import validate_ignore_schedule_pairing
 from dpl.wrapper.profiles import load_wrapper_config, resolve_profile
 from dpl.wrapper.update_history import (
     open_db,
@@ -972,7 +972,7 @@ def main(argv: list[str] | None = None) -> int:
     # so a scanner failure would mean the yaml changed mid-run - logged
     # and never fatal (FR-17: notifications can't touch the exit code).
     try:
-        from dpl.lib.pause_digest import digest_payload, stale_pause_entries
+        from dpl.common.pause_digest import digest_payload, stale_pause_entries
 
         stale_days = (settings.get("pause") or {}).get("stale_days", 14)
         pipe_cfgs: dict[str, dict] = {}
