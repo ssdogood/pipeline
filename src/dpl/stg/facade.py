@@ -28,6 +28,9 @@ from dpl.stg.lib.extraction_config import (
     validate_global_extraction,
     validate_pipe_connections,
 )
+from dpl.stg.lib.layout import prune_old_landing, prune_old_runs
+from dpl.stg.lib.missed_days import missed_day_payload, missed_days_json
+from dpl.stg.lib.registry import load_schema_master, reconcile_pending
 from dpl.stg.wrapper.folder_runner import jobs_from_plan, run_jobs
 
 __all__ = [
@@ -38,4 +41,10 @@ __all__ = [
     "validate_pipe_connections",
     "jobs_from_plan",
     "run_jobs",
+    "prune_old_landing",
+    "prune_old_runs",
+    "load_schema_master",
+    "reconcile_pending",
+    "missed_day_payload",
+    "missed_days_json",
 ]

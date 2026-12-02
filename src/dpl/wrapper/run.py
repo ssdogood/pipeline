@@ -56,12 +56,14 @@ from dpl.stg.facade import (
     build_plan,
     format_plan,
     jobs_from_plan,
+    load_schema_master,
+    prune_old_landing,
+    prune_old_runs,
+    reconcile_pending,
     run_jobs,
     validate_global_extraction,
     validate_pipe_connections,
 )
-from dpl.stg.lib.layout import prune_old_landing, prune_old_runs
-from dpl.stg.lib.registry import load_schema_master, reconcile_pending
 from dpl.wrapper.profiles import load_wrapper_config, resolve_profile
 from dpl.wrapper.update_history import (
     open_db,
@@ -994,7 +996,7 @@ def main(argv: list[str] | None = None) -> int:
     # override extracts, it never silences - design 3.4). Never fatal
     # (FR-17): a broken email stack cannot damage a data run.
     try:
-        from dpl.stg.lib.missed_days import missed_day_payload
+        from dpl.stg.facade import missed_day_payload
 
         payload = missed_day_payload(manifests)
         if payload:
