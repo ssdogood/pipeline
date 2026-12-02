@@ -1,8 +1,9 @@
-"""Unit tests for dpl.lib.common (ported from the embedded smoke tests).
+"""Unit tests for the dissolved dpl.lib.common pieces (ported from embedded smoke tests).
 
 Provenance: these were the _smoke_* functions that used to live at the
-bottom of src/dpl/lib/common.py, run manually via
-`python -m dpl.lib.common`. They were moved here so that test code and
+dpl.secrets.layout (moved at T-002 B-007b), run manually via
+Moved at T-002 B-007b; pieces now live in common/contract, env/loader,
+stg/lib/registry, stg/lib/layout, secrets/layout.
 fixtures never ship inside the production wheel. Assertions are
 unchanged; only the harness changed: pytest's tmp_path replaces the
 hand-rolled TemporaryDirectory, and print("[PASS] ...") lines were
@@ -13,7 +14,7 @@ dates (2026-01-01 / 2026-10-17). The "recent" date was about to fall
 outside its 30-day window and fail the test on a calendar technicality,
 so both prune tests now compute their dates relative to date.today().
 
-Run with:  pytest tests/unit/test_common.py -v
+Run with:  pytest tests/unit/common/test_common.py -v
 """
 
 from __future__ import annotations
@@ -24,27 +25,24 @@ import pytest
 import yaml
 from schema import SchemaError
 
-from dpl.lib import common
-from dpl.lib.common import (
-    SETTINGS_SCHEMA,
+import dpl.secrets.layout as common_layout  # validate_secrets_layout home
+from dpl.common.contract import landing_dir, parse_dedup_spec, parse_sort_spec, runs_dir
+from dpl.env.loader import SETTINGS_SCHEMA, load_config, load_settings
+from dpl.stg.lib.layout import (
     clean_scratch,
-    landing_dir,
-    load_config,
-    load_schema_master,
-    load_settings,
-    load_table_rules,
-    parse_dedup_spec,
-    parse_sort_spec,
     prune_old_landing,
     prune_old_runs,
+    write_manifest,
+)
+from dpl.stg.lib.registry import (
+    load_schema_master,
+    load_table_rules,
     read_pending,
     reconcile_pending,
-    runs_dir,
     table_collision_check,
     update_pending,
     validate_config_folders,
     validate_rules_references,
-    write_manifest,
 )
 
 
@@ -551,16 +549,16 @@ def test_pending_ledger(tmp_path):
 def test_validate_secrets_layout_accepts_stg_keys_bin(tmp_path, monkeypatch):
     """PT-048: the staging key bin passes the layout guard by pattern -
     any environment's bin, no resolver coupling."""
-    monkeypatch.setattr(common, "SECRET_DIR", tmp_path)
+    monkeypatch.setattr(common_layout, "SECRET_DIR", tmp_path)
     (tmp_path / "secrets.fernet.bin").write_bytes(b"x")
     (tmp_path / "stg_keys-test.bin").write_bytes(b"x")
     (tmp_path / "backups").mkdir()
-    common.validate_secrets_layout()  # must not raise
+    common_layout.validate_secrets_layout()  # must not raise
 
 
 def test_validate_secrets_layout_still_refuses_foreign_files(tmp_path, monkeypatch):
     """Guard rails stay up: anything not vault/bin/backups/logs still fails."""
-    monkeypatch.setattr(common, "SECRET_DIR", tmp_path)
+    monkeypatch.setattr(common_layout, "SECRET_DIR", tmp_path)
     (tmp_path / "passwords.txt").write_bytes(b"x")
     with pytest.raises(ValueError, match="unexpected entries"):
-        common.validate_secrets_layout()
+        common_layout.validate_secrets_layout()

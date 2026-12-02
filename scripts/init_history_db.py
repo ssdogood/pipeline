@@ -13,50 +13,59 @@ first open; it happens here, idempotently:
 Exit codes align with the wrapper contract:
   0 = ok | 2 = db/system failure | 3 = config error
 """
+
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
-from dpl.stg.lib.history_db import DbError, init_db, resolve_db_path
+from dpl.history.history_db import DbError, init_db, resolve_db_path
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python scripts/init_history_db.py",
         description="Create/upgrade the dpl history DB schema "
-                    "(idempotent; safe on fresh and deployed databases)")
+        "(idempotent; safe on fresh and deployed databases)",
+    )
     parser.add_argument(
-        "--db", help="DB path (default: settings-derived; "
-                     "$DPL_HISTORY_DB overrides)")
+        "--db", help="DB path (default: settings-derived; $DPL_HISTORY_DB overrides)"
+    )
     parser.add_argument(
-        "--settings", default=None,
+        "--settings",
+        default=None,
         help="settings file for deriving the DB path "
-             "(default: $DPL_SETTINGS or the conventional default)")
+        "(default: $DPL_SETTINGS or the conventional default)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        db_path = (Path(args.db) if args.db
-                   else resolve_db_path(settings_file=args.settings))
+        db_path = (
+            Path(args.db) if args.db else resolve_db_path(settings_file=args.settings)
+        )
         summary = init_db(db_path)
-    except ValueError as exc:                       # settings/config problem
+    except ValueError as exc:  # settings/config problem
         print(f"history init: config error: {exc}", file=sys.stderr)
         return 3
-    except (DbError, OSError) as exc:              # storage problem
+    except (DbError, OSError) as exc:  # storage problem
         print(f"history init failed: {exc}", file=sys.stderr)
         return 2
 
     print(f"history db ready: {db_path}")
     print(f"  journal mode: {summary['journal_mode']}")
     if summary.get("migrated"):
-        print("  legacy v1 tables renamed: runs -> runs_legacy, "
-              "table_runs -> runs_legacy (kept, not migrated; "
-              "re-ingest with update_history to repopulate v2)")
+        print(
+            "  legacy v1 tables renamed: runs -> runs_legacy, "
+            "table_runs -> runs_legacy (kept, not migrated; "
+            "re-ingest with update_history to repopulate v2)"
+        )
     if summary.get("upgraded_v2_1"):
-        print("  v2 -> v2.1: pause columns added in place "
-              "(table_runs: pause_start, pause_end, pause_reason, "
-              "days_elapsed; folder_runs: tables_paused)")
+        print(
+            "  v2 -> v2.1: pause columns added in place "
+            "(table_runs: pause_start, pause_end, pause_reason, "
+            "days_elapsed; folder_runs: tables_paused)"
+        )
     print(f"  tables ensured: {', '.join(summary['tables'])}")
     return 0
 

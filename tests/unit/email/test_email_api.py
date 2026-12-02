@@ -42,7 +42,7 @@ from dpl.email.result import (
     OUTCOME_SENT,
     OUTCOME_SKIPPED,
 )
-from dpl.stg.lib.history_db import init_db, open_db
+from dpl.history.history_db import init_db, open_db
 
 
 @pytest.fixture

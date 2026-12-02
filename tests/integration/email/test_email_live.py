@@ -49,7 +49,7 @@ import pytest
 from dpl import secrets as pass_mgr
 from dpl.email.api import send_email
 from dpl.email.config import load_email_config
-from dpl.stg.lib.history_db import open_db, resolve_db_path
+from dpl.history.history_db import open_db, resolve_db_path
 
 pytestmark = pytest.mark.integration
 

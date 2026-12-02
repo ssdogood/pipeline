@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import pytest
 
-from dpl.lib.common import load_config
+from dpl.env.loader import load_config
 from dpl.lib.logger import setup_logging
 from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 

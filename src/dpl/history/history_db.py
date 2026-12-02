@@ -8,7 +8,7 @@ obtains connections, DDL, and error types from here, and never imports
 sqlite3 itself. Callers elsewhere get exception types via the exported
 aliases:
 
-    from dpl.stg.lib.history_db import DbError, IntegrityError
+    from dpl.history.history_db import DbError, IntegrityError
 
 Ownership split:
   - THIS module: connections (WAL + busy_timeout), DDL constants, the
@@ -72,7 +72,7 @@ from pathlib import Path
 from typing import Any
 
 from dpl.common.timefmt import require_utc_z
-from dpl.lib.common import load_settings
+from dpl.env.loader import load_settings
 from dpl.lib.logger import get_run_logger
 
 __func_msg__ = {

@@ -4,35 +4,44 @@
 If a profile ever needs logic an extractor doesn't expose, the logic
 goes INTO the extractor, not here (thin-wrapper rule, design note §5).
 """
+
 from __future__ import annotations
 
 from schema import And, Optional, Schema
 
 STEP_NAMES = frozenset(
-    ["generate_schemas", "reconcile_pending", "extract",
-     "update_history", "housekeeping"])
+    [
+        "generate_schemas",
+        "reconcile_pending",
+        "extract",
+        "update_history",
+        "housekeeping",
+    ]
+)
 
-WRAPPER_SCHEMA = Schema({
-    "retention": {
-        "landing_days": And(int, lambda n: n > 0),
-        "manifest_days": And(int, lambda n: n > 0),
-    },
-    "run_id": {
-        "prefix": And(str, len),
-        "ts_format": And(str, len),
-    },
-    "profiles": {
-        str: {                       # profile name -> definition
-            "steps": [
-                {
-                    "name": And(str, lambda s: s in STEP_NAMES),
-                    Optional(str): object,   # per-step args (force, ...)
-                }
-            ],
+WRAPPER_SCHEMA = Schema(
+    {
+        "retention": {
+            "landing_days": And(int, lambda n: n > 0),
+            "manifest_days": And(int, lambda n: n > 0),
         },
-    },
-    Optional(str): object,
-})
+        "run_id": {
+            "prefix": And(str, len),
+            "ts_format": And(str, len),
+        },
+        "profiles": {
+            str: {  # profile name -> definition
+                "steps": [
+                    {
+                        "name": And(str, lambda s: s in STEP_NAMES),
+                        Optional(str): object,  # per-step args (force, ...)
+                    }
+                ],
+            },
+        },
+        Optional(str): object,
+    }
+)
 
 
 def load_wrapper_config(path: str) -> dict | None:
@@ -40,7 +49,8 @@ def load_wrapper_config(path: str) -> dict | None:
     import yaml
     from schema import SchemaError
 
-    from dpl.lib.common import get_run_logger
+    from dpl.lib.logger import get_run_logger
+
     log = get_run_logger("dpl.wrapper")
     try:
         with open(path, "r") as fh:
@@ -61,5 +71,6 @@ def resolve_profile(wcfg: dict, profile_name: str) -> list[dict]:
     if profile_name not in profiles:
         raise KeyError(
             f"profile '{profile_name}' not in wrapper.yaml "
-            f"(available: {sorted(profiles)})")
+            f"(available: {sorted(profiles)})"
+        )
     return profiles[profile_name]["steps"]

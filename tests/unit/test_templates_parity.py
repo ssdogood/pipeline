@@ -20,7 +20,7 @@ import yaml
 
 from dpl.common.knob_registry import SETTINGS_KNOBS
 from dpl.common.paths import get_project_root
-from dpl.lib.common import load_settings
+from dpl.env.loader import load_settings
 
 PROJECT_ROOT = get_project_root()
 TEMPLATES_DIR = PROJECT_ROOT / "config" / "_templates"

@@ -11,11 +11,7 @@ import pytest
 import yaml
 
 from dpl.common.knob_registry import SETTINGS_KNOBS, validate_knob_registry
-from dpl.lib.common import (
-    SETTINGS_SCHEMA,
-    load_settings,
-    validate_unknown_knobs,
-)
+from dpl.env.loader import SETTINGS_SCHEMA, load_settings, validate_unknown_knobs
 
 # ---------------------------------------------------------------- fixtures
 

@@ -22,7 +22,7 @@ MODULES = (
     "email/__init__.py",
     "common/pause.py",
     "common/pause_digest.py",
-    "stg/lib/history_db.py",
+    "history/history_db.py",
     "lib/manifest_compare.py",
     "stg/lib/session_pool.py",
     "stg/lib/write_parquet.py",

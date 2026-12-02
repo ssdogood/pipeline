@@ -47,17 +47,13 @@ import oracledb
 from dpl import secrets as pass_mgr
 from dpl.common.pause import PAUSED, state_for
 from dpl.env.environment import resolve_environment
-from dpl.lib.common import (
-    SCHEMA_MASTER_COLUMNS,
-    _read_registry_csv,
-    load_config,
-    load_settings,
-    validate_secrets_layout,
-)
+from dpl.env.loader import load_config, load_settings
 from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import schema_dispatch
 from dpl.stg.lib.connectors import CONNECTORS
 from dpl.stg.lib.ora_connect import connect as oracle_connect
+from dpl.stg.lib.registry import SCHEMA_MASTER_COLUMNS, _read_registry_csv
 from dpl.stg.lib.session_pool import run_folder_tables
 
 __func_msg__ = {
@@ -378,7 +374,7 @@ def generate_schemas(
         return 1
 
     # Validate config structure (folder_uniqueness already checked by schema)
-    from dpl.lib.common import validate_config_folders
+    from dpl.stg.lib.registry import validate_config_folders
 
     validate_config_folders(cfg)
 

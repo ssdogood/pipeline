@@ -149,7 +149,7 @@ class TestPayloadAggregation:
     def test_fetch_last_success_reads_history(self, tmp_path: Path) -> None:
         import sqlite3
 
-        from dpl.stg.lib.history_db import init_db
+        from dpl.history.history_db import init_db
         from dpl.stg.lib.missed_days import fetch_last_success
 
         db = tmp_path / "h.db"

@@ -1,39 +1,26 @@
-# dpl/lib/common.py
-"""
-Shared utilities: config loading, vault-backed credentials, manifests, paths.
+"""dpl.stg.lib.registry — schema-master/table-rules/pending ledger
+cluster and extraction-config validators (T-002 B-007b).
+
+Registry CSV loaders, undocumented-columns ledger, folder/collision
+validation. Extraction-domain: stg owns the schema master (D3.2).
+Moved verbatim from dpl/lib/common.py at T-002 B-007b dissolution;
+no logic edits. See Tracker/items/T-002/b007-dissolution-table.md.
 """
 
 from __future__ import annotations
 
 import csv
-import fnmatch
-import json
-import shutil
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
-from typing import Any
 
 import yaml
-from schema import And, Optional, Schema, SchemaError
+from schema import SchemaError
 
-from dpl.common.paths import get_project_root
-from dpl.lib.logger import get_run_logger
+from dpl.common.contract import CELL_SEPARATOR, parse_dedup_spec, parse_sort_spec
+from dpl.env.loader import CONFIG_DIR
+from dpl.lib.logger import get_run_logger  # moves to dpl.logging at B-010
 
 log = get_run_logger()
-
-# ------------------------------------------------------------------ paths
-PROJECT_ROOT = get_project_root()
-CONFIG_DIR = PROJECT_ROOT / "config"
-SECRET_DIR = PROJECT_ROOT / "secrets"
-
-VALID_COMPRESSIONS = frozenset(["zstd", "snappy"])
-
-RETIRED_TABLE_KEYS = ("dedup_columns",)
-
-# Terminal statuses that count as failure for manifest/exit-code purposes.
-FAILURE_STATUSES = frozenset({"failed"})
-
-# ------------------------------------------------------------------- schema helpers
 
 
 def _valid_folder_segment(folder: str) -> str:
@@ -59,260 +46,16 @@ def _valid_folder_segment(folder: str) -> str:
 # design decision 2026-11-20.
 
 
-def build_settings_schema() -> Schema:
-    """Compile the knob registry into a strict schema (no catch-alls).
+VALID_COMPRESSIONS = frozenset(["zstd", "snappy"])
 
-    The schema library cannot name the offending key on unknown-key
-    refusals (it reports a generic validation failure), so strictness
-    is enforced in TWO layers:
-      1. THIS schema validates known knobs' types/ranges/defaults -
-         the old protection, preserved exactly;
-      2. load_settings() pre-passes the raw yaml against the registry
-         (validate_unknown_knobs) so unknown keys get a refusal naming
-         file, section and key - the new protection.
-    """
-    from dpl.common.knob_registry import (
-        SETTINGS_KNOBS,
-    )
+RETIRED_TABLE_KEYS = ("dedup_columns",)
 
-    def knob_validator(spec: dict) -> And:
-        t = spec["type"]
-        if t == "zstd_level":  # special: int 1-22
-            return And(int, lambda n: 1 <= n <= 22)
-        checks = [t]
-        if spec.get("positive"):
-            checks.append(lambda n: n > 0)
-        if "min" in spec:
-            m = spec["min"]
-            checks.append(lambda n: n >= m)
-        if "choices" in spec:
-            c = spec["choices"]
-            checks.append(lambda s: s in c)
-        if spec.get("nonempty"):
-            checks.append(lambda s: isinstance(s, str) and len(s.strip()) > 0)
-        return And(*checks)
+# Terminal statuses that count as failure for manifest/exit-code purposes.
+FAILURE_STATUSES = frozenset({"failed"})
 
-    schema_dict: dict = {}
-    for section, knobs in SETTINGS_KNOBS.items():
-        section_items: dict = {}
-        for name, spec in knobs.items():
-            if spec.get("required"):
-                section_items[name] = knob_validator(spec)
-            else:
-                kw = {}
-                if "default" in spec:
-                    kw["default"] = spec["default"]
-                section_items[Optional(name, **kw)] = knob_validator(spec)
-        # A section whose knobs are ALL optional may itself be ABSENT
-        # (callers read via .get(section, {}) and apply defaults there -
-        # e.g. pause_digest). A section with a required knob (paths,
-        # duckdb) must be present. Mirrors the retired hand-written
-        # schema exactly.
-        if any(spec.get("required") for spec in knobs.values()):
-            schema_dict[section] = section_items
-        else:
-            schema_dict[Optional(section)] = section_items
-    return Schema(schema_dict)
+# ------------------------------------------------------------------- schema helpers
 
 
-SETTINGS_SCHEMA = build_settings_schema()
-
-
-# ------------------------------------------------------- unknown-knob guard
-def validate_unknown_knobs(raw: dict, source: str) -> None:
-    """Pre-pass: refuse anything the registry doesn't know, loudly.
-
-    Runs BEFORE schema validation so the refusal can name the exact
-    file, section and key - the schema library alone would produce a
-    generic message. Also delivers the tombstone refusal for retired
-    sections (e.g. pass_mgr -> moved to the environment folder).
-    """
-    from dpl.common.knob_registry import (
-        RETIRED_SETTINGS_SECTIONS,
-        SETTINGS_KNOBS,
-    )
-
-    if not isinstance(raw, dict):
-        return  # schema layer will refuse non-mappings in its own words
-
-    for section, value in raw.items():
-        if section in RETIRED_SETTINGS_SECTIONS:
-            raise ValueError(
-                f"{source}: RETIRED section '{section}': "
-                f"{RETIRED_SETTINGS_SECTIONS[section]}"
-            )
-        if section not in SETTINGS_KNOBS:
-            known = ", ".join(
-                sorted(list(SETTINGS_KNOBS) + list(RETIRED_SETTINGS_SECTIONS))
-            )
-            raise ValueError(
-                f"{source}: unknown settings section '{section}'. "
-                f"Legal sections: {known}. "
-                f"New knobs are born in dpl/lib/knob_registry.py."
-            )
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"{source}: section '{section}' must be a mapping of "
-                f"knobs, got {type(value).__name__}"
-            )
-        for knob in value:
-            if knob not in SETTINGS_KNOBS[section]:
-                legal = ", ".join(sorted(SETTINGS_KNOBS[section]))
-                raise ValueError(
-                    f"{source}: unknown knob '{knob}' in section "
-                    f"'{section}'. Legal knobs: {legal}. "
-                    f"Check spelling or register the knob in "
-                    f"dpl/lib/knob_registry.py first."
-                )
-
-
-def normalize_settings(settings: dict) -> dict | None:
-    """Post-validation fix-ups. Currently: derive runs_root default.
-
-    runs_root omitted -> <landing_root>/_runs (sibling of the landing
-    date-dirs, inside the staging root - the prune-safety contract in
-    _prune_date_dirs depends on this location staying non-date-named).
-    """
-    if settings is None:
-        return None
-    paths = settings.get("paths", {})
-    if not paths.get("runs_root"):
-        paths["runs_root"] = str(Path(paths["landing_root"]) / "_runs")
-    return settings
-
-
-def runs_dir(runs_root: str | Path, load_date: date, folder: str) -> Path:
-    """Manifest archive path: <runs_root>/<date>/<folder> (mirrors landing)."""
-    return Path(runs_root) / load_date.isoformat() / folder
-
-
-# ------------------------------------------------------------------- dedup
-def parse_dedup_spec(spec: Any) -> dict:
-    """Parse a dedup_columns value into a structured mode description.
-
-    Supported forms (from config.yaml):
-        None / omitted            -> {"mode": "none"}
-        "none" / "NONE" (scalar)  -> {"mode": "none"}
-        "all"  / "ALL"  (scalar)  -> {"mode": "all"}
-        [a, b]                    -> {"mode": "include", "columns": [a, b]}
-        [-a, -b]                  -> {"mode": "exclude", "columns": [a, b]}
-
-    Rules:
-      - Column names are NOT validated here (they can only be checked against
-        the actual result set at write time - that's the writer's job).
-      - Exclude mode is all-or-nothing: EVERY entry must start with '-'.
-        Mixing positive and negative entries raises ValueError.
-      - Scalar keywords are case-insensitive and normalize to lowercase.
-      - A scalar that isn't a recognized keyword raises ValueError (catches
-        typos like "al", "everything", "*").
-
-    Returns a dict with:
-        mode: "none" | "all" | "include" | "exclude"
-        columns: normalized (lowercased, '-' stripped) list - empty for
-                 "none"/"all"
-    """
-    if spec is None:
-        return {"mode": "none", "columns": []}
-
-    # --- scalar keyword ---
-    if isinstance(spec, str):
-        keyword = spec.strip().lower()
-        if keyword == "none":
-            return {"mode": "none", "columns": []}
-        if keyword == "all":
-            return {"mode": "all", "columns": []}
-        raise ValueError(
-            f"dedup_columns: unrecognized value '{spec}'. Use 'none', 'all', "
-            f"a list of column names, or a list of '-column' exclusions."
-        )
-
-    # --- list form ---
-    if isinstance(spec, list):
-        if not spec:
-            return {"mode": "none", "columns": []}
-
-        entries = [str(c).strip() for c in spec]
-        if any(not c for c in entries):
-            raise ValueError("dedup_columns: empty entry in column list")
-
-        negatives = [c for c in entries if c.startswith("-")]
-        positives = [c for c in entries if not c.startswith("-")]
-
-        if negatives and positives:
-            raise ValueError(
-                "dedup_columns: cannot mix positive and negative entries. "
-                f"Got {positives} and {negatives}. Use all plain columns "
-                "or all '-column' exclusions."
-            )
-
-        if negatives:
-            columns = [c[1:].strip() for c in negatives]
-            if any(not c for c in columns):
-                raise ValueError(
-                    "dedup_columns: exclusion entry with no column name (bare '-')"
-                )
-            return {"mode": "exclude", "columns": [c.lower() for c in columns]}
-
-        return {"mode": "include", "columns": [c.lower() for c in positives]}
-
-    raise ValueError(
-        f"dedup_columns must be a keyword ('none'/'all') or a list of "
-        f"column names, got {type(spec).__name__}"
-    )
-
-
-# ------------------------------------------------------------------- sort
-def parse_sort_spec(cell: str | None) -> list[tuple[str, str]]:
-    """Parse a sort_order cell into [(column, 'asc'|'desc'), ...].
-
-    Grammar (comma-free, '|' separated):
-        updated_at           -> [("updated_at", "asc")]
-        updated_at-          -> [("updated_at", "desc")]   trailing '-'
-        updated_at+          -> [("updated_at", "asc")]    '+' = optional sugar
-        updated_at-|id       -> [("updated_at", "desc"), ("id", "asc")]
-        ''                   -> []                        no sort
-
-    Rules:
-      - Position = precedence (first token = primary sort key)
-      - Columns are lowercased; trailing sign stripped
-      - Malformed tokens raise ValueError: '--', '+-', bare '-', empty
-      - Note: '-' on a sort token is TRAILING (desc); a LEADING '-' on a
-        dedup token means exclusion - never mix the conventions.
-    """
-    if not cell or not cell.strip():
-        return []
-
-    result: list[tuple[str, str]] = []
-    for token in cell.split(CELL_SEPARATOR):
-        tok = token.strip()
-        if not tok:
-            raise ValueError(
-                f"sort_order: empty token in '{cell}' "
-                f"(consecutive '|' or stray whitespace)"
-            )
-
-        direction = "asc"
-        if tok.endswith("-"):
-            direction = "desc"
-            tok = tok[:-1].strip()
-        elif tok.endswith("+"):
-            tok = tok[:-1].strip()
-
-        if not tok:
-            raise ValueError(
-                f"sort_order: bare direction sign in '{token}' (no column name)"
-            )
-        if tok.endswith(("-", "+")):
-            # catches 'col--' and 'col-+' after the first strip
-            raise ValueError(
-                f"sort_order: malformed token '{token}' (multiple trailing signs)"
-            )
-
-        result.append((tok.lower(), direction))
-    return result
-
-
-# ------------------------------------------------- CSV registries (M1)
 SCHEMA_MASTER_COLUMNS = [
     "folder",
     "connection_name",
@@ -325,7 +68,6 @@ SCHEMA_MASTER_COLUMNS = [
     "policy_flags",
 ]
 TABLE_RULES_COLUMNS = ["folder", "table_name", "dedup_columns", "sort_order"]
-CELL_SEPARATOR = "|"  # multi-value cells: never comma (see spec D3.2)
 
 PENDING_FILE = CONFIG_DIR / "_pending.yaml"
 
@@ -640,6 +382,8 @@ def validate_master_vs_config(cfg: dict, schema_master: dict, source_type: str) 
 
 
 # ---------------------------------------------------- pending ledger (D5)
+
+
 def read_pending(path: str | Path | None = None) -> dict:
     """Read config/_pending.yaml (or an explicit path). Empty if absent."""
     p = Path(path) if path else PENDING_FILE
@@ -690,6 +434,8 @@ def reconcile_pending(schema_master: dict, path: str | Path | None = None) -> li
 
 
 # -------------------------------------------------------------- validators
+
+
 def validate_config_folders(cfg: dict) -> None:
     """Validate folders are unique across connections and safe path segments.
 
@@ -731,43 +477,6 @@ def validate_config_folders(cfg: dict) -> None:
 # alongside the vaults - accepted by PATTERN, not a frozen name, so the
 # validator never needs the environment resolver (no import-time
 # coupling, no circular import) and any environment's bin passes.
-ALLOWED_SECRET_FILES = frozenset({"secrets.fernet.bin", "secrets.sops.yaml"})
-ALLOWED_SECRET_FILES_PATTERN = "stg_keys-*.bin"
-ALLOWED_SECRET_DIRS = frozenset({"backups", "logs"})
-
-
-def validate_secrets_layout() -> None:
-    """Refuse to run when secrets/ contains unexpected entries.
-
-    Passwords live ONLY in the vaults. Hidden files (macOS .DS_Store,
-    the tool's transient .tmp files) are ignored; everything else that
-    is not the two vault files, a PT-048 staging-key bin
-    (stg_keys-<env>.bin), or backups//logs/ raises, naming the
-    offenders. Raises ValueError; called by the extractors at startup.
-    """
-    if not SECRET_DIR.is_dir():
-        raise ValueError(f"secrets directory not found: {SECRET_DIR}")
-    offenders = []
-    for entry in sorted(SECRET_DIR.iterdir()):
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir():
-            if entry.name not in ALLOWED_SECRET_DIRS:
-                offenders.append(entry.name + "/")
-        elif entry.name not in ALLOWED_SECRET_FILES and not fnmatch.fnmatch(
-            entry.name, ALLOWED_SECRET_FILES_PATTERN
-        ):
-            offenders.append(entry.name)
-    if offenders:
-        raise ValueError(
-            f"secrets/ contains unexpected entries: {offenders}. Only the "
-            f"vault files (secrets.fernet.bin, secrets.sops.yaml), the "
-            f"staging key bin (stg_keys-<env>.bin, PT-048), and the "
-            f"machine-managed dirs (backups/, logs/) may exist there. "
-            f"Passwords now live in the vault - add or rotate them with: "
-            f"./vault.sh scan <env>. Delete legacy plaintext password "
-            f"files by hand once their secrets are vaulted."
-        )
 
 
 def table_collision_check(cfg: dict) -> None:
@@ -799,113 +508,3 @@ def table_collision_check(cfg: dict) -> None:
 
 
 # ------------------------------------------------------------------- loaders
-def load_config(path: str, schema: Schema) -> dict | None:
-    """Load and validate a YAML file. Defaults to the per-source CONFIG_SCHEMA."""
-    try:
-        with open(path, "r") as fh:
-            cfg = yaml.safe_load(fh)
-    except yaml.YAMLError as exc:
-        log.error("syntax error in %s: invalid YAML -> %s", path, exc)
-        return None
-    except FileNotFoundError:
-        log.error("configuration file not found: %s", path)
-        return None
-
-    try:
-        schema.validate(cfg)
-    except SchemaError as e:
-        log.error("validation error in %s: %s", path, e)
-        return None
-
-    _reject_retired_keys(cfg)  # NEW - raises ValueError
-    return cfg
-
-
-def load_settings(path: str) -> dict | None:
-    """Load the global writer/runtime settings from the given YAML file.
-
-    Mandatory path argument - no guessing or defaults. Applies the
-    runs_root derived default after schema validation.
-
-    PT-040 Phase 2: unknown knobs refuse LOUDLY here (registry
-    pre-pass) - a typo'd key never survives to confuse a run silently.
-    Missing/unparsable files still return None (logged by load_config)
-    - same behaviour as before; only the unknown-key case changed.
-    """
-    try:
-        with open(path, "r") as fh:
-            raw = yaml.safe_load(fh)
-    except (OSError, yaml.YAMLError):
-        # missing/unparsable: let load_config deliver its own logged
-        # error and None, exactly as before
-        settings = load_config(path, SETTINGS_SCHEMA)
-        return normalize_settings(settings) if settings else settings
-    if isinstance(raw, dict):
-        validate_unknown_knobs(raw, path)  # raises loudly - house pattern
-    settings = load_config(path, SETTINGS_SCHEMA)
-    return normalize_settings(settings) if settings else settings
-
-
-# --------------------------------------------------------------- landing i/o
-def landing_dir(landing_root: str | Path, load_date: date, source: str) -> Path:
-    """Build landing path: <root>/<date>/<source>."""
-    return Path(landing_root) / load_date.isoformat() / source
-
-
-def write_manifest(directory: Path, name: str, payload: dict) -> None:
-    """Write a JSON manifest into the directory. Creates dir if needed."""
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"_manifest_{name}.json").write_text(json.dumps(payload, indent=2))
-
-
-def clean_scratch(root: Path) -> None:
-    """Remove all *.parquet files from scratch (transient files)."""
-    root.mkdir(parents=True, exist_ok=True)
-    for f in root.glob("*.parquet"):
-        f.unlink()
-
-
-def _prune_date_dirs(root: Path, days: int, what: str) -> None:
-    """Remove YYYY-MM-DD-named subdirectories older than `days`.
-
-    NON-date subdirectories are DELIBERATELY EXEMPT: runs/ and history/
-    (manifest archive, SQLite) live under the staging root alongside the
-    landing date-dirs. Their survival depends on failing the date-name
-        check below - locked by tests/unit/test_common.py::test_prune_protects_non_date_dirs.
-    Never relax this to 'delete everything older than cutoff'.
-    """
-    cutoff = (date.today() - timedelta(days=days)).isoformat()
-    for d in sorted(root.iterdir()):
-        if d.is_dir() and d.name[:4].isdigit() and d.name < cutoff:
-            log.info("pruning %s: %s", what, d)
-            shutil.rmtree(d)
-
-
-def prune_old_landing(root: Path, days: int) -> None:
-    """Remove landing date-dirs older than `days` (YYYY-MM-DD named)."""
-    root.mkdir(parents=True, exist_ok=True)
-    _prune_date_dirs(root, days, "landing")
-
-
-def prune_old_runs(root: Path, days: int) -> None:
-    """Remove manifest-archive date-dirs older than `days`.
-
-    Wrapper housekeeping calls this with wrapper.yaml's
-    retention.manifest_days (default 90) - also the update_history
-    backfill window: files outside it don't exist, so the filesystem
-    bounds the scan.
-    """
-    root.mkdir(parents=True, exist_ok=True)
-    _prune_date_dirs(root, days, "manifest archive")
-
-
-def make_run_id(prefix: str = "run_", ts_format: str = "%Y%m%d_%H%M%S") -> str:
-    """Timestamp-derived run identifier: filesystem-safe, sortable.
-
-    Shared by the extractor's CLI (manual runs -> 'manual_...' prefix)
-    and the wrapper (wrapper.yaml prefix/format). The same value
-    prefixes log lines, manifest filenames, and SQLite rows.
-    """
-    import time
-
-    return f"{prefix}{time.strftime(ts_format)}"

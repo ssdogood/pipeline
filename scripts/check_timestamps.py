@@ -28,6 +28,7 @@ Exit codes (email_acceptance.py convention):
   2  one or more non-conforming values found
   3  database unreadable
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from dpl.stg.lib.history_db import open_db
+from dpl.history.history_db import open_db
 
 CANONICAL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -61,8 +62,7 @@ def check_conformance(
     rowid) so an operator can jump straight to the offending row.
     """
     present = {
-        r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     skipped: list[str] = []
     faults: list[tuple[str, str, str, str]] = []
@@ -70,18 +70,21 @@ def check_conformance(
         if table not in present:
             skipped.append(f"{table}.{column} (table absent)")
             continue
-        cols = {
-            r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in cols:
             skipped.append(f"{table}.{column} (column absent)")
             continue
-        key = ("run_id" if "run_id" in cols else
-               "send_id" if "send_id" in cols else "rowid")
-        for row in conn.execute(
-                f"SELECT {key}, {column} FROM {table}"):
+        key = (
+            "run_id"
+            if "run_id" in cols
+            else "send_id"
+            if "send_id" in cols
+            else "rowid"
+        )
+        for row in conn.execute(f"SELECT {key}, {column} FROM {table}"):
             k, val = row
             if val is None:
-                continue                      # NULL is legal by schema
+                continue  # NULL is legal by schema
             if not CANONICAL.match(str(val)):
                 faults.append((table, column, str(k), str(val)))
     return skipped, faults
@@ -91,9 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python scripts/check_timestamps.py",
         description="Verify dpl history DB timestamps are canonical "
-                    "UTC-Z (doctrine rev2). Read-only.")
-    parser.add_argument("--db", required=True,
-                        help="path to the SQLite history DB")
+        "UTC-Z (doctrine rev2). Read-only.",
+    )
+    parser.add_argument("--db", required=True, help="path to the SQLite history DB")
     args = parser.parse_args(argv)
 
     path = Path(args.db)
@@ -114,15 +117,19 @@ def main(argv: list[str] | None = None) -> int:
     for s in skipped:
         print(f"skipped: {s}")
     if not faults:
-        print(f"TIMESTAMP CHECK PASS: all values canonical UTC-Z "
-              f"({len(skipped)} column(s) skipped)")
+        print(
+            f"TIMESTAMP CHECK PASS: all values canonical UTC-Z "
+            f"({len(skipped)} column(s) skipped)"
+        )
         return 0
 
     print(f"TIMESTAMP CHECK FAIL: {len(faults)} non-conforming value(s):")
     for table, column, key, value in faults:
         print(f"  {table}.{column} [{key}]: {value!r}")
-    print("No repair is performed - report these rows; the rewrite "
-          "path gets designed if/when reality needs it.")
+    print(
+        "No repair is performed - report these rows; the rewrite "
+        "path gets designed if/when reality needs it."
+    )
     return 2
 
 

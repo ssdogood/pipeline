@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from dpl.lib.common import load_config
+from dpl.env.loader import load_config
 from dpl.stg.lib import generate_schemas as gs
 from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA, connect
 

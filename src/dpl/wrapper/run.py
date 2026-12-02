@@ -45,21 +45,12 @@ from typing import Any
 
 import yaml
 
+from dpl.common.contract import make_run_id, runs_dir
 from dpl.common.schedule import validate_ignore_schedule_pairing
 from dpl.env.environment import format_banner, resolve_environment
-from dpl.lib.common import (
-    get_run_logger,
-    load_config,
-    load_schema_master,
-    load_settings,
-    make_run_id,
-    prune_old_landing,
-    prune_old_runs,
-    reconcile_pending,
-    runs_dir,
-    validate_secrets_layout,
-)
-from dpl.lib.logger import setup_logging
+from dpl.env.loader import load_config, load_settings
+from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.facade import (
     CONNECTORS,
     build_plan,
@@ -69,6 +60,8 @@ from dpl.stg.facade import (
     validate_global_extraction,
     validate_pipe_connections,
 )
+from dpl.stg.lib.layout import prune_old_landing, prune_old_runs
+from dpl.stg.lib.registry import load_schema_master, reconcile_pending
 from dpl.wrapper.profiles import load_wrapper_config, resolve_profile
 from dpl.wrapper.update_history import (
     open_db,

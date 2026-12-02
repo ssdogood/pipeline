@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dpl.stg.lib.history_db import DDL, init_db, open_db
+from dpl.history.history_db import DDL, init_db, open_db
 from dpl.wrapper.update_history import ingest_manifest
 
 #: strip every v2.1 pause column from the production DDL. Trailing

@@ -4,9 +4,10 @@
 from datetime import date, timedelta
 
 import pytest
+from schema import SchemaError
 
 from dpl.common.pause_digest import digest_payload, stale_pause_entries
-from dpl.lib.common import SETTINGS_SCHEMA, SchemaError
+from dpl.env.loader import SETTINGS_SCHEMA
 
 TODAY = date(2026, 11, 19)  # fixed clock - deterministic tests
 

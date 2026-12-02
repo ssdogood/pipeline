@@ -25,7 +25,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-from dpl.lib.common import load_config, load_schema_master, load_settings
+from dpl.env.loader import load_config, load_settings
 from dpl.lib.logger import setup_logging
 from dpl.stg.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
@@ -36,6 +36,7 @@ from dpl.stg.lib.ora_connect import (
     read_query,
     resolve_dtype,
 )
+from dpl.stg.lib.registry import load_schema_master
 
 
 def _env_folder():
