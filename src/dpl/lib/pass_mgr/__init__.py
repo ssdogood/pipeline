@@ -73,6 +73,7 @@ from ._errors import PassMgrError
 # Module-level dispatcher state
 # ---------------------------------------------------------------------------
 
+
 class _Dispatcher:
     """Lazy, per-process vault cache for one environment."""
 
@@ -125,6 +126,7 @@ _dispatcher: _Dispatcher | None = None
 # Public facade
 # ---------------------------------------------------------------------------
 
+
 def init(pass_mgr_yaml: Path, project_root: Path | None = None) -> None:
     """Initialize pass_mgr for this process.
 
@@ -135,7 +137,7 @@ def init(pass_mgr_yaml: Path, project_root: Path | None = None) -> None:
 
     PT-040 4a: the environment word is retired from this API. Callers
     pass the resolved environment's pass_mgr.yaml path (typically
-    <ResolvedEnvironment.folder>/pass_mgr.yaml from dpl.lib.environment).
+    <ResolvedEnvironment.folder>/pass_mgr.yaml from dpl.env.environment).
 
     Idempotent: calling init() again with the same config file is a
     no-op; calling it with a DIFFERENT path resets the cache
@@ -145,8 +147,7 @@ def init(pass_mgr_yaml: Path, project_root: Path | None = None) -> None:
     global _dispatcher
 
     yaml_path = Path(pass_mgr_yaml)
-    if _dispatcher is not None and \
-            _dispatcher.config.env_folder == yaml_path.parent:
+    if _dispatcher is not None and _dispatcher.config.env_folder == yaml_path.parent:
         return
 
     config = load_config(yaml_path.parent, project_root=project_root)
@@ -175,7 +176,7 @@ def get_secret(name: str) -> str:
         raise PassMgrConfigError(
             "pass_mgr: get_secret() called before init(). Call "
             "pass_mgr.init(<env-folder>/pass_mgr.yaml) once at startup - "
-            "the path comes from dpl.lib.environment.resolve_environment()."
+            "the path comes from dpl.env.environment.resolve_environment()."
         )
     return _dispatcher.get_secret(name)
 

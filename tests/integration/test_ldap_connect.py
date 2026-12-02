@@ -34,7 +34,8 @@ from dpl.lib.logger import setup_logging
 # active environment (config/environment.yaml - the one declaration).
 # The retired top-level config/extractors/ location is never consulted.
 def _env_folder():
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
+
     return resolve_environment().folder
 
 
@@ -73,7 +74,9 @@ def test_first_paged_entry(ldap_cfg):
     t = ldap_cfg["tables"][0]
     with connect(ldap_cfg, t["connection"]) as conn:
         it = iter_paged(
-            conn, t["search_base"], t["filter"],
+            conn,
+            t["search_base"],
+            t["filter"],
             ["objectGUID", "sAMAccountName"],
         )
         first = next(iter(it), None)

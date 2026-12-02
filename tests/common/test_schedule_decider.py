@@ -26,7 +26,7 @@ import pytest
 
 import dpl.extractors.ad_to_stg as adx
 import dpl.extractors.oracle_to_stg as orx
-from dpl.lib.environment import ResolvedEnvironment
+from dpl.env.environment import ResolvedEnvironment
 
 _EVERGREEN: dict[str, str] = {
     "start": "1970-01-01",

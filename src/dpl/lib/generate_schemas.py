@@ -45,6 +45,7 @@ from typing import Any
 import oracledb
 
 from dpl.common.pause import PAUSED, state_for
+from dpl.env.environment import resolve_environment
 from dpl.lib import pass_mgr, schema_dispatch
 from dpl.lib.common import (
     SCHEMA_MASTER_COLUMNS,
@@ -54,7 +55,6 @@ from dpl.lib.common import (
     validate_secrets_layout,
 )
 from dpl.lib.connectors import CONNECTORS
-from dpl.lib.environment import resolve_environment
 from dpl.lib.logger import get_run_logger, setup_logging
 from dpl.lib.ora_connect import connect as oracle_connect
 from dpl.lib.session_pool import run_folder_tables

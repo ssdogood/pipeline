@@ -4,7 +4,7 @@ environment's vault config.
 
 PT-040 4a: the environment word is retired from the vault's API and
 filenames. The active environment folder (resolved once by
-dpl.lib.environment at startup) supplies the path:
+dpl.env.environment at startup) supplies the path:
 <env-folder>/pass_mgr.yaml. The file carries no environment in its
 name - its environment comes from WHERE it sits, never its name.
 
@@ -65,13 +65,14 @@ KEY_PATH_LABELS = frozenset({"sops.age_key_file", "fernet.key_file"})
 # Validated config object
 # --------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class PassMgrConfig:
     """Immutable, validated view of the active environment's vault config."""
 
     #: Active environment folder (e.g. config/development). Carries no
     #: environment WORD - it is the resolved folder Path from
-    #: dpl.lib.environment; error messages may display it.
+    #: dpl.env.environment; error messages may display it.
     env_folder: Path
     is_production: bool
     default_method: str
@@ -103,8 +104,13 @@ class PassMgrConfig:
 # Loading
 # --------------------------------------------------------------------------
 
-def load_config(env_folder: str | Path, project_root: Path | None = None,
-                *, is_production: bool | None = None) -> PassMgrConfig:
+
+def load_config(
+    env_folder: str | Path,
+    project_root: Path | None = None,
+    *,
+    is_production: bool | None = None,
+) -> PassMgrConfig:
     """Load and validate the ACTIVE environment's vault config.
 
     PT-040 4a: the environment word is gone from the API. Callers pass
@@ -114,7 +120,7 @@ def load_config(env_folder: str | Path, project_root: Path | None = None,
 
     Args:
         env_folder: the active environment folder (typically
-            ResolvedEnvironment.folder from dpl.lib.environment).
+            ResolvedEnvironment.folder from dpl.env.environment).
         project_root: root of the pipeline tree. Defaults to the parent of
             this package's parent (i.e. src/dpl/ -> project root). Override
             in tests.
@@ -149,7 +155,7 @@ def load_config(env_folder: str | Path, project_root: Path | None = None,
             f"{env_folder!r} (relative path resolves against the "
             f"process CWD, not the project root). Pass the resolved "
             f"environment folder, e.g. "
-            f"ResolvedEnvironment.folder from dpl.lib.environment."
+            f"ResolvedEnvironment.folder from dpl.env.environment."
         )
 
     config_path = folder / PASS_MGR_FILENAME
@@ -184,6 +190,7 @@ def load_config(env_folder: str | Path, project_root: Path | None = None,
 # --------------------------------------------------------------------------
 # Validation
 # --------------------------------------------------------------------------
+
 
 def _resolve_project_root(project_root: Path | None) -> Path:
     if project_root is not None:
@@ -311,9 +318,10 @@ def _validate(
 # Path hygiene (used by providers via config.base_dir)
 # --------------------------------------------------------------------------
 
+
 def _expand_tilde_for_keys(raw_value: str, what: str) -> str:
     """Expand leading ~ to the user's home directory.
-    
+
     Called ONLY for key-file paths (age_key_file, key_file).
     Returns the input unchanged if it doesn't start with ~.
     """
@@ -323,9 +331,11 @@ def _expand_tilde_for_keys(raw_value: str, what: str) -> str:
         )
     if raw_value.startswith("~/"):
         from pathlib import Path
+
         expanded = str(Path.home() / raw_value[2:])
         return expanded
     return raw_value
+
 
 def resolve_relative_path(raw_value: Any, what: str, base_dir: Path) -> Path:
     """Resolve a config-supplied path.

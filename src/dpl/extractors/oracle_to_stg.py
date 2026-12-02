@@ -46,6 +46,7 @@ from dpl.common.pause import (
     state_for,
     validate_pause_declarations,
 )
+from dpl.env.environment import resolve_environment
 from dpl.lib import missed_days, pass_mgr
 from dpl.lib.common import (
     FAILURE_STATUSES,
@@ -63,7 +64,6 @@ from dpl.lib.common import (
     validate_secrets_layout,
     write_manifest,
 )
-from dpl.lib.environment import resolve_environment
 from dpl.lib.logger import get_run_logger, setup_logging
 from dpl.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
@@ -977,7 +977,7 @@ def main(run_id: str = "-") -> int:
         "and manifest)",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose logging")
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
 
     _env = resolve_environment()
     parser.add_argument(

@@ -532,7 +532,7 @@ def resolve_db_path(
     settings_file = settings_file or os.environ.get(ENV_SETTINGS)
     if settings_file is None:
         # PT-040 4b: no override -> the ACTIVE environment folder.
-        from dpl.lib.environment import resolve_environment
+        from dpl.env.environment import resolve_environment
 
         settings_file = str(resolve_environment().folder / "settings.yaml")
     settings = load_settings(settings_file)

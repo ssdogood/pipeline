@@ -170,7 +170,7 @@ def init(project_root: Path | None = None, master_path: Path | None = None) -> N
 
     Production callers pass nothing: the project root comes from
     dpl.common.paths.get_project_root() and the environment from
-    dpl.lib.environment.resolve_environment() - both single sources
+    dpl.env.environment.resolve_environment() - both single sources
     (PT-040 doctrine: resolved, never named by config).
 
     Tests pass explicit roots to point the bin at a scratch tree.
@@ -185,7 +185,7 @@ def init(project_root: Path | None = None, master_path: Path | None = None) -> N
         project_root = get_project_root()
     root = Path(project_root)
 
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
 
     env = resolve_environment(config_dir=root / "config")
 

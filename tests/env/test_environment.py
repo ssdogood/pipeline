@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dpl.lib.environment import (
+from dpl.env.environment import (
     ResolvedEnvironment,
     format_banner,
     resolve_environment,
@@ -181,7 +181,7 @@ def test_committed_selector_exists_and_is_parseable():
     """The real config/environment.yaml must exist and declare a valid
     vocabulary word (folder existence checked separately per machine)."""
     from dpl.common.paths import get_project_root
-    from dpl.lib.environment import SELECTOR_FILENAME, VALID_ENVIRONMENTS
+    from dpl.env.environment import SELECTOR_FILENAME, VALID_ENVIRONMENTS
 
     selector = get_project_root() / "config" / SELECTOR_FILENAME
     assert selector.is_file(), f"committed selector missing: {selector}"

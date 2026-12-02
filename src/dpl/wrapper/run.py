@@ -46,6 +46,7 @@ from typing import Any
 import yaml
 
 from dpl.common.schedule import validate_ignore_schedule_pairing
+from dpl.env.environment import format_banner, resolve_environment
 from dpl.lib.common import (
     get_run_logger,
     load_config,
@@ -59,7 +60,6 @@ from dpl.lib.common import (
     validate_secrets_layout,
 )
 from dpl.lib.connectors import CONNECTORS
-from dpl.lib.environment import format_banner, resolve_environment
 from dpl.lib.extraction_config import (
     build_plan,
     format_plan,

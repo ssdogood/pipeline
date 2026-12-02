@@ -41,7 +41,8 @@ from dpl.lib.ora_connect import (
 def _env_folder():
     """PT-046 follow-up: the ACTIVE environment folder, resolved from
     config/environment.yaml (the one declaration) at test runtime."""
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
+
     return resolve_environment().folder
 
 
@@ -82,9 +83,7 @@ def _declared_for(cfg: dict, table_name: str) -> dict[str, DTypeLike] | None:
         # PT-046 follow-up: resolved from the ACTIVE environment folder
         # (config/environment.yaml - the one declaration), not a retired
         # top-level path.
-        master_csv = (_env_folder()
-                      / "extractors"
-                      / "schema_master_oracle_to_stg.csv")
+        master_csv = _env_folder() / "extractors" / "schema_master_oracle_to_stg.csv"
         master = load_schema_master(master_csv)
     except FileNotFoundError:
         pytest.skip(

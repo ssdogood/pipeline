@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
 
     settings_path = args.settings or str(resolve_environment().folder / "settings.yaml")
     settings = load_settings(settings_path)

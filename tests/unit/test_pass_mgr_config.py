@@ -89,7 +89,7 @@ def base_config(**overrides) -> dict:
             },
         },
         "secrets": {
-            "oracle.stg_pass": {},                   # inherits default: sops
+            "oracle.stg_pass": {},  # inherits default: sops
             "ldap.service_pass": {"method": "fernet"},  # explicit override
         },
     }
@@ -146,12 +146,11 @@ class TestValidConfig:
 
 
 class TestEnvironmentErrors:
-
     def test_missing_folder_refuses_with_vocabulary_hint(self, tmp_path: Path):
         # PT-040 4a: word-based refusal is GONE - there is no sanctioned
         # WORD list in the vault layer anymore. A folder that does not
         # exist (or holds no pass_mgr.yaml) is refused by PATH, with the
-        # fix named. Word validation lives in dpl.lib.environment.
+        # fix named. Word validation lives in dpl.env.environment.
         with pytest.raises(PassMgrConfigError, match="pass_mgr.yaml"):
             load_config(tmp_path / "config" / "server", project_root=tmp_path)
 
@@ -170,15 +169,12 @@ class TestEnvironmentErrors:
 
 
 class TestStructuralValidation:
-
     def test_invalid_yaml_syntax(self, tmp_path: Path):
         # Broken YAML (unclosed bracket). The error must carry the
         # underlying YAML diagnostic, not swallow it.
         bad = tmp_path / "config" / "laptop"
         bad.mkdir(parents=True)
-        (bad / "pass_mgr.yaml").write_text(
-            "{ version: 1, methods:", encoding="utf-8"
-        )
+        (bad / "pass_mgr.yaml").write_text("{ version: 1, methods:", encoding="utf-8")
 
         with pytest.raises(PassMgrConfigError, match="YAML syntax error"):
             load_config(bad, project_root=tmp_path)
@@ -218,7 +214,9 @@ class TestStructuralValidation:
         # from the future - refuse it rather than guess.
         write_config(tmp_path, "laptop", base_config(version=2))
 
-        with pytest.raises(PassMgrConfigError, match="unsupported config schema version"):
+        with pytest.raises(
+            PassMgrConfigError, match="unsupported config schema version"
+        ):
             load_config(tmp_path / "config" / "laptop", project_root=tmp_path)
 
     def test_empty_methods_rejected(self, tmp_path: Path):
@@ -259,7 +257,6 @@ class TestStructuralValidation:
 
 
 class TestSecretEntryValidation:
-
     def test_secret_entry_wrong_type(self, tmp_path: Path):
         config = base_config()
         config["secrets"]["oracle.stg_pass"] = "sops"  # a string, not a mapping
@@ -315,20 +312,17 @@ def production_config_with(plain_in: str) -> dict:
                 "encrypted_file": "secrets/secrets.sops.yaml",
             },
             "plain": {},  # plain must be DEFINED to be REFERENCED -
-                          # otherwise the undefined-method rule fires first,
-                          # which would mask the policy error.
+            # otherwise the undefined-method rule fires first,
+            # which would mask the policy error.
         },
         "secrets": {
-            "oracle.stg_pass": (
-                {"method": "plain"} if plain_in == "override" else {}
-            ),
+            "oracle.stg_pass": ({"method": "plain"} if plain_in == "override" else {}),
         },
     }
     return config
 
 
 class TestProductionPolicy:
-
     def test_prod_rejects_plain_as_default_method(self, tmp_path: Path):
         # The headline rule: production REFUSES plaintext credentials.
         # Not a warning - a hard load failure. This is the test the
@@ -375,7 +369,6 @@ class TestProductionPolicy:
 
 
 class TestPathHygiene:
-
     def test_relative_path_resolves_inside_root(self, tmp_path: Path):
         resolved = resolve_relative_path(
             "secrets/age.key", "sops.age_key_file", tmp_path
@@ -397,13 +390,12 @@ class TestPathHygiene:
         # office transport makes exfiltration awkward, defense here is
         # cheap and the failure message is worth having.
         with pytest.raises(PassMgrConfigError, match="outside the project root"):
-            resolve_relative_path(
-                "../../etc/passwd", "sops.binary", tmp_path
-            )
+            resolve_relative_path("../../etc/passwd", "sops.binary", tmp_path)
 
     def test_non_string_path_rejected(self, tmp_path: Path):
         with pytest.raises(PassMgrConfigError, match="non-empty string"):
             resolve_relative_path(None, "sops.binary", tmp_path)
+
 
 class TestKeyFilePathResolution:
     """Pins the key-location contract: key material may live OUTSIDE the
@@ -411,23 +403,27 @@ class TestKeyFilePathResolution:
 
     def test_tilde_key_path_expands_and_is_allowed(self, tmp_path):
         raw = "~/.dpl/keys/development/fernet/key"
-        assert resolve_relative_path(raw, "fernet.key_file", tmp_path) \
+        assert (
+            resolve_relative_path(raw, "fernet.key_file", tmp_path)
             == Path(raw).expanduser().resolve()
+        )
 
     def test_age_key_path_uses_the_same_rule(self, tmp_path):
         raw = "~/.dpl/keys/development/sops-age/age.key"
-        assert resolve_relative_path(raw, "sops.age_key_file", tmp_path) \
+        assert (
+            resolve_relative_path(raw, "sops.age_key_file", tmp_path)
             == Path(raw).expanduser().resolve()
+        )
 
     def test_absolute_key_path_is_still_rejected(self, tmp_path):
         with pytest.raises(PassMgrConfigError):
-            resolve_relative_path("/Users/someone/.dpl-keys/k",
-                                  "fernet.key_file", tmp_path)
+            resolve_relative_path(
+                "/Users/someone/.dpl-keys/k", "fernet.key_file", tmp_path
+            )
 
     def test_tilde_key_path_escaping_home_is_rejected(self, tmp_path):
         with pytest.raises(PassMgrConfigError):
-            resolve_relative_path("~/../../etc/shadow",
-                                  "fernet.key_file", tmp_path)
+            resolve_relative_path("~/../../etc/shadow", "fernet.key_file", tmp_path)
 
 
 # ---------------------------------------------------------------------------

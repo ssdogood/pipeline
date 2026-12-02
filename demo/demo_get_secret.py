@@ -1,5 +1,6 @@
 """Demo / verification: retrieve secrets through the public interface.
 Callers know nothing about methods, paths, keys, or file formats."""
+
 from dpl.lib import pass_mgr
 
 
@@ -11,7 +12,7 @@ def mask(value: str) -> str:
 # One line of setup. No paths, no method, no key - the ACTIVE
 # ENVIRONMENT FOLDER (config/environment.yaml) decides everything.
 # PT-040 4a: the vault config is <env-folder>/pass_mgr.yaml.
-from dpl.lib.environment import resolve_environment
+from dpl.env.environment import resolve_environment
 
 pass_mgr.init(resolve_environment().folder / "pass_mgr.yaml")
 

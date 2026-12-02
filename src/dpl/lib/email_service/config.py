@@ -76,7 +76,7 @@ PROJECT_ROOT = get_project_root()
 # environment folder at import time (the resolver is Tier-1 in every
 # entrypoint; email_service is never loaded before it).
 def _default_email_config_path() -> Path:
-    from dpl.lib.environment import resolve_environment
+    from dpl.env.environment import resolve_environment
 
     return resolve_environment().folder / "email_service.yaml"
 
