@@ -12,7 +12,7 @@ import datetime as dt
 
 import pytest
 
-from dpl.lib.extraction_config import (
+from dpl.stg.lib.extraction_config import (
     build_plan,
     format_plan,
     validate_connection,

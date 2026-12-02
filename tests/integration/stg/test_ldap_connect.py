@@ -1,8 +1,8 @@
-"""Integration tests for dpl.lib.ldap_connect (live Active Directory).
+"""Integration tests for dpl.stg.lib.ldap_connect (live Active Directory).
 
 Provenance: these were the _smoke_* routines that lived at the bottom of
 src/dpl/lib/ldap_connect.py, run manually via
-`python -m dpl.lib.ldap_connect`. Moved here so test code never ships in
+`python -m dpl.stg.lib.ldap_connect`. Moved here so test code never ships in
 the production wheel.
 
 UNLIKE tests/unit/, these tests are INTEGRATION tests: they open a real
@@ -26,8 +26,8 @@ from __future__ import annotations
 import pytest
 
 from dpl.lib.common import load_config
-from dpl.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 from dpl.lib.logger import setup_logging
+from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 
 
 # PT-046 follow-up: the config path is derived at RUNTIME from the

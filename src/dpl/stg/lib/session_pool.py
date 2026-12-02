@@ -49,7 +49,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Self
 
 from dpl.lib.logger import get_run_logger
-from dpl.lib.write_parquet import StgVerificationError  # PT-048 B2
+from dpl.stg.lib.write_parquet import StgVerificationError  # PT-048 B2
 
 __func_msg__ = {
     "name": "session pool",
@@ -364,4 +364,3 @@ def run_folder_tables(
 
     # all slots filled unless tasks was mutated concurrently - it is not
     return [o for o in outcomes]  # type: ignore[return-value]
-

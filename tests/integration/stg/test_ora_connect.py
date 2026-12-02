@@ -1,8 +1,8 @@
-"""Integration tests for dpl.lib.ora_connect (live Oracle).
+"""Integration tests for dpl.stg.lib.ora_connect (live Oracle).
 
 Provenance: these were the live-connection _smoke_* routines at the
 bottom of src/dpl/lib/ora_connect.py, run manually via
-`python -m dpl.lib.ora_connect`. Moved here so test code never ships in
+`python -m dpl.stg.lib.ora_connect`. Moved here so test code never ships in
 the production wheel.
 
 These tests are INTEGRATION tests: they connect to the real Oracle
@@ -27,7 +27,7 @@ import pytest
 
 from dpl.lib.common import load_config, load_schema_master, load_settings
 from dpl.lib.logger import setup_logging
-from dpl.lib.ora_connect import (
+from dpl.stg.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
     DTypeLike,
     _batch_rows,
@@ -88,7 +88,7 @@ def _declared_for(cfg: dict, table_name: str) -> dict[str, DTypeLike] | None:
     except FileNotFoundError:
         pytest.skip(
             "schema_master_*.csv not found - run "
-            "python -m dpl.lib.generate_schemas --force first"
+            "python -m dpl.stg.lib.generate_schemas --force first"
         )
     t = next((t for t in cfg["tables"] if t["name"] == table_name), None)
     if t is None:
@@ -98,7 +98,7 @@ def _declared_for(cfg: dict, table_name: str) -> dict[str, DTypeLike] | None:
     if entry is None:
         pytest.skip(
             f"table '{t['name']}' not in schema master - run "
-            "python -m dpl.lib.generate_schemas --force"
+            "python -m dpl.stg.lib.generate_schemas --force"
         )
     return {col: resolve_dtype(dt) for col, dt in entry["columns"].items()}
 

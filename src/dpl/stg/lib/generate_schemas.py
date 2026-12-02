@@ -9,7 +9,7 @@ Type knowledge enters through exactly two seams, both explicit:
      postgres) = adding ONE entry here. A type absent from this table
      fails LOUDLY for its pipe while other types continue - it never
      silently skips.
-  2. CONNECTORS (dpl.lib.connectors) - decides WHETHER this module runs
+  2. CONNECTORS (dpl.stg.lib.connectors) - decides WHETHER this module runs
      for a pipe at all (generator field) via schema_dispatch. This
      module never re-checks the registry; it trusts its caller.
 
@@ -19,10 +19,10 @@ named in one message, nothing runs until declared). Connections marked
 `manual` are skipped here with a loud info line - a legitimate opt-out.
 
 Usage (from project root):
-    python -m dpl.lib.generate_schemas                    # dry-run, show diff
-    python -m dpl.lib.generate_schemas --force            # write master.csv
-    python -m dpl.lib.generate_schemas --out foo.csv      # custom output path
-    python -m dpl.lib.generate_schemas --force --dry-run  # show diff only
+    python -m dpl.stg.lib.generate_schemas                    # dry-run, show diff
+    python -m dpl.stg.lib.generate_schemas --force            # write master.csv
+    python -m dpl.stg.lib.generate_schemas --out foo.csv      # custom output path
+    python -m dpl.stg.lib.generate_schemas --force --dry-run  # show diff only
 
 Exit codes:
     0 - success (new or updated master.csv written, or --dry-run)
@@ -47,7 +47,6 @@ import oracledb
 from dpl import secrets as pass_mgr
 from dpl.common.pause import PAUSED, state_for
 from dpl.env.environment import resolve_environment
-from dpl.lib import schema_dispatch
 from dpl.lib.common import (
     SCHEMA_MASTER_COLUMNS,
     _read_registry_csv,
@@ -55,10 +54,11 @@ from dpl.lib.common import (
     load_settings,
     validate_secrets_layout,
 )
-from dpl.lib.connectors import CONNECTORS
 from dpl.lib.logger import get_run_logger, setup_logging
-from dpl.lib.ora_connect import connect as oracle_connect
-from dpl.lib.session_pool import run_folder_tables
+from dpl.stg.lib import schema_dispatch
+from dpl.stg.lib.connectors import CONNECTORS
+from dpl.stg.lib.ora_connect import connect as oracle_connect
+from dpl.stg.lib.session_pool import run_folder_tables
 
 __func_msg__ = {
     "name": "generate-schemas",

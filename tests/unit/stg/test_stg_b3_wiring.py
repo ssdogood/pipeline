@@ -21,9 +21,7 @@ from dpl.wrapper.run import _ensure_staging_readme, _stg_folders_in_scope
 def _pipe(monkeypatch, name: str, conns: dict, tables: list[dict]):
     """A pipe whose load_config() returns the REAL config shape."""
     cfg = {"connections": conns, "tables": tables}
-    monkeypatch.setattr(
-        run_mod, "load_config", lambda path, schema, _cfg=cfg: _cfg
-    )
+    monkeypatch.setattr(run_mod, "load_config", lambda path, schema, _cfg=cfg: _cfg)
     return SimpleNamespace(
         name=name,
         path=f"<env>/extractors/{name}.yaml",

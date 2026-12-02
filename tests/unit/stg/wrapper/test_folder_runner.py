@@ -6,13 +6,15 @@ Hermetic: tasks are fakes. Concurrency is PROVEN, not assumed - a
 threading.Barrier only releases if `max_parallel` tasks truly overlap;
 per-job counters prove chains never overlap. No network, no drivers.
 """
+
 from __future__ import annotations
 
 import threading
 
-from dpl.lib.folder_runner import Job, jobs_from_plan, run_jobs
+from dpl.stg.wrapper.folder_runner import Job, jobs_from_plan, run_jobs
 
 # ------------------------------------------------------------------ fakes ---
+
 
 class _Concurrent:
     """Counts simultaneous task entries; optional barrier forces overlap."""
@@ -21,8 +23,9 @@ class _Concurrent:
         self._lock = threading.Lock()
         self._active = 0
         self.peak = 0
-        self._barrier = (threading.Barrier(barrier_parties, timeout=5)
-                         if barrier_parties else None)
+        self._barrier = (
+            threading.Barrier(barrier_parties, timeout=5) if barrier_parties else None
+        )
 
     def task(self):
         with self._lock:
@@ -30,7 +33,7 @@ class _Concurrent:
             self.peak = max(self.peak, self._active)
         try:
             if self._barrier is not None:
-                self._barrier.wait()     # releases only when parties meet
+                self._barrier.wait()  # releases only when parties meet
             else:
                 threading.Event().wait(0.15)
         finally:
@@ -50,6 +53,7 @@ def _recorder(order: list, name: str):
     def task():
         order.append(name)
         return name
+
     return task
 
 
@@ -58,12 +62,19 @@ def _plan():
     return {
         "max_parallel_connections": 2,
         "connections": {
-            "ora_db": {"type": "oracle", "folder": "etl",
-                       "table_concurrency": 1},
-            "ad_main": {"type": "ldap", "folder": "ad-main",
-                        "table_concurrency": 1, "serial_group": "box_a"},
-            "ad_atm": {"type": "ldap", "folder": "ad-atm",
-                       "table_concurrency": 1, "serial_group": "box_a"},
+            "ora_db": {"type": "oracle", "folder": "etl", "table_concurrency": 1},
+            "ad_main": {
+                "type": "ldap",
+                "folder": "ad-main",
+                "table_concurrency": 1,
+                "serial_group": "box_a",
+            },
+            "ad_atm": {
+                "type": "ldap",
+                "folder": "ad-atm",
+                "table_concurrency": 1,
+                "serial_group": "box_a",
+            },
         },
         "serial_groups": {"box_a": ["ad_main", "ad_atm"]},
         "ungrouped": ["ora_db"],
@@ -73,6 +84,7 @@ def _plan():
 
 
 # ------------------------------------------------------- concurrency caps ---
+
 
 def test_cap_workers_truly_run_simultaneously():
     # 3 jobs, cap 3: the barrier only releases if all three overlap.
@@ -100,6 +112,7 @@ def test_cap_one_is_strictly_sequential():
 
 # ------------------------------------------------------------ chain rules ---
 
+
 def test_chain_steps_never_overlap():
     # a chain runs in ONE worker slot: entries can never overlap even
     # though the pool offers 4 slots to it.
@@ -119,6 +132,7 @@ def test_chain_preserves_config_order():
 
 
 # ------------------------------------------------------ failure isolation ---
+
 
 def test_failed_folder_does_not_kill_others():
     def boom():
@@ -141,7 +155,7 @@ def test_chain_continues_after_failed_step():
 
     steps = [("a", boom), ("b", _recorder(ran, "b"))]
     results = run_jobs([("chain:g", steps)], 2)
-    assert "b" in ran                       # box-mate still got its turn
+    assert "b" in ran  # box-mate still got its turn
     assert results["a"][0] == "failed"
     assert results["b"][0] == "ok"
 
@@ -152,6 +166,7 @@ def test_empty_jobs_returns_empty():
 
 # ---------------------------------------------------------- plan wiring ---
 
+
 def test_jobs_from_plan_splits_ungrouped_and_chains():
     made: list = []
 
@@ -161,7 +176,7 @@ def test_jobs_from_plan_splits_ungrouped_and_chains():
 
     jobs = jobs_from_plan(_plan(), make_task)
     assert [name for name, _ in jobs] == ["folder:etl", "chain:box_a"]
-    assert made == ["etl", "ad-main", "ad-atm"]   # config order preserved
+    assert made == ["etl", "ad-main", "ad-atm"]  # config order preserved
     chain = dict(jobs)["chain:box_a"]
     assert [folder for folder, _ in chain] == ["ad-main", "ad-atm"]
 
@@ -169,7 +184,7 @@ def test_jobs_from_plan_splits_ungrouped_and_chains():
 def test_plan_to_execution_end_to_end():
     # the full Phase 4 handshake, with fakes standing in for extractors
     plan = _plan()
-    jobs = jobs_from_plan(plan, lambda f: (lambda: f.upper()))
+    jobs = jobs_from_plan(plan, lambda f: lambda: f.upper())
     results = run_jobs(jobs, 2)
     assert results == {
         "etl": ("ok", "ETL"),

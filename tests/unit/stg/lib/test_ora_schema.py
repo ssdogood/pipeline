@@ -1,4 +1,4 @@
-"""Unit tests for dpl.lib.ora_connect config schema (hermetic).
+"""Unit tests for dpl.stg.lib.ora_connect config schema (hermetic).
 
 Provenance: ported from the _smoke_schema_rejects_retired_and_legacy_keys
 function that lived at the bottom of src/dpl/lib/ora_connect.py. That
@@ -25,7 +25,7 @@ from __future__ import annotations
 import pytest
 
 from dpl.lib.common import load_config
-from dpl.lib.ora_connect import ORACLE_CONFIG_SCHEMA
+from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA
 
 _HEAD = (
     "connections:\n"
@@ -59,14 +59,7 @@ def _yaml(extra_conn: str = "", extra_table: str = "") -> str:
     table flow mapping - exactly where the original smoke injected
     retired dedup keys.
     """
-    return (
-        _HEAD
-        + extra_conn
-        + _USERS
-        + _TABLE
-        + extra_table
-        + "}\n"
-    )
+    return _HEAD + extra_conn + _USERS + _TABLE + extra_table + "}\n"
 
 
 def _write(tmp_path, name: str, text: str):

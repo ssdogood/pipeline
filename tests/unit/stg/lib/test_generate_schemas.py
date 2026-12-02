@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import pytest
 
-from dpl.lib import generate_schemas as gs
+from dpl.stg.lib import generate_schemas as gs
 
 
 # ----------------------------------------------------------------- stubs

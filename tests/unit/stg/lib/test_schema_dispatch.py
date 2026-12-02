@@ -8,9 +8,9 @@ network: decisions are pure functions of dicts.
 
 import pytest
 
-from dpl.lib import schema_dispatch as sd
+from dpl.stg.lib import schema_dispatch as sd
 
-ORACLE_CONNECTOR = {"generator": "dpl.lib.generate_schemas"}
+ORACLE_CONNECTOR = {"generator": "dpl.stg.lib.generate_schemas"}
 HAND_CURATED_CONNECTOR = {"generator": None}
 
 AUTO = {"schema": "auto", "type": "oracle"}
@@ -43,13 +43,13 @@ def test_missing_tags_are_aggregated_in_one_message():
     assert sd.missing_schema_tags(conns) == ["a", "c"]
     d = sd.evaluate("p", ORACLE_CONNECTOR, conns, "oracle")
     assert d.action == "fail"
-    assert "tag: a, c" in d.message   # both offenders, one enumeration
+    assert "tag: a, c" in d.message  # both offenders, one enumeration
 
 
 def test_row1_auto_with_generator_introspects():
     d = sd.evaluate("p", ORACLE_CONNECTOR, {"ora_db": AUTO}, "oracle")
     assert d.action == "introspect"
-    assert d.generator == "dpl.lib.generate_schemas"
+    assert d.generator == "dpl.stg.lib.generate_schemas"
 
 
 def test_row2_auto_without_generator_fails_that_pipe_only():

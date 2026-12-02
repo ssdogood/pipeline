@@ -6,7 +6,7 @@ PT-034 doctrine, encoded in one place so no caller re-implements it:
   * run.py stays dumb. It never inspects connection types, generator
     fields, or the schema-ownership tag. It asks this module for a
     Decision and obeys it.
-  * The type registry lives in dpl.lib.connectors (CONNECTORS). This
+  * The type registry lives in dpl.stg.lib.connectors (CONNECTORS). This
     module CONSUMES that registry; it never extends it.
   * Every connection in every extractor yaml must declare its schema
     ownership explicitly:  schema: auto | manual
@@ -114,8 +114,9 @@ def require_schema_tags(connections: dict) -> None:
         )
 
 
-def evaluate(pipe_name: str, connector: dict | None, connections: dict,
-             source_type: str) -> Decision:
+def evaluate(
+    pipe_name: str, connector: dict | None, connections: dict, source_type: str
+) -> Decision:
     """Evaluate one pipe against the dispatch matrix. The ONLY decision point.
 
     Args:
@@ -142,10 +143,8 @@ def evaluate(pipe_name: str, connector: dict | None, connections: dict,
             ),
         )
 
-    manual = sorted(n for n, c in connections.items()
-                    if c.get("schema") == "manual")
-    auto = sorted(n for n, c in connections.items()
-                  if c.get("schema") == "auto")
+    manual = sorted(n for n, c in connections.items() if c.get("schema") == "manual")
+    auto = sorted(n for n, c in connections.items() if c.get("schema") == "auto")
 
     # Mixed intent in one pipe is ambiguous - refuse it.
     if manual and auto:

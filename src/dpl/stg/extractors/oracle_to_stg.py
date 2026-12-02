@@ -2,10 +2,10 @@
 """Oracle ETL extractor - glue between ora_connect, writer, and manifests.
 
 Usage:
-    python -m dpl.extractors.oracle_to_stg                    # run all, skip if exists
-    python -m dpl.extractors.oracle_to_stg --force           # run all, ignore skips
-    python -m dpl.extractors.oracle_to_stg --tables CUSTOMER_DETAILS
-    python -m dpl.extractors.oracle_to_stg --force --tables CUSTOMER_DETAILS,ACCOUNT_DETAILS
+    python -m dpl.stg.extractors.oracle_to_stg                    # run all, skip if exists
+    python -m dpl.stg.extractors.oracle_to_stg --force           # run all, ignore skips
+    python -m dpl.stg.extractors.oracle_to_stg --tables CUSTOMER_DETAILS
+    python -m dpl.stg.extractors.oracle_to_stg --force --tables CUSTOMER_DETAILS,ACCOUNT_DETAILS
 
 Manifests: written by extract_all() to settings.paths.runs_root as
 <runs_root>/<date>/<folder>/_manifest_<run_id>.json (archive location;
@@ -66,15 +66,15 @@ from dpl.lib.common import (
     write_manifest,
 )
 from dpl.lib.logger import get_run_logger, setup_logging
-from dpl.lib.ora_connect import (
+from dpl.stg.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
     DTypeLike,
     connect,
     iter_batches,
     resolve_dtype,
 )
-from dpl.lib.session_pool import run_folder_tables
-from dpl.lib.write_parquet import ParquetWriter
+from dpl.stg.lib.session_pool import run_folder_tables
+from dpl.stg.lib.write_parquet import ParquetWriter
 
 __func_msg__ = {
     "name": "oracle extractor",
@@ -92,7 +92,7 @@ CONFIG_FILE = "<env-folder>/extractors/oracle_to_stg.yaml"
 SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # Registry files for THIS extractor, one set per extractor:
-# the schema master is generator-owned (dpl.lib.generate_schemas),
+# the schema master is generator-owned (dpl.stg.lib.generate_schemas),
 # the table rules CSV is hand-maintained. They are NOT merged with
 # any other extractor's registries.
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at

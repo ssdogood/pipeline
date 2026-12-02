@@ -24,10 +24,11 @@ knowledge lives with the connectors:
 Naming conventions (derived by run.py, never configured per pipe):
     <env-folder>/extractors/<name>.yaml  ->  <env-folder>/extractors/schema_master_<name>.csv
 """
+
 from __future__ import annotations
 
-from dpl.lib.ldap_connect import LDAP_CONFIG_SCHEMA
-from dpl.lib.ora_connect import ORACLE_CONFIG_SCHEMA
+from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA
+from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA
 
 __func_msg__ = {
     "name": "connectors",
@@ -44,12 +45,12 @@ CONNECTORS: dict[str, dict] = {
     #             hand for this connector type
     "oracle": {
         "schema": ORACLE_CONFIG_SCHEMA,
-        "extractor": "dpl.extractors.oracle_to_stg",
-        "generator": "dpl.lib.generate_schemas",
+        "extractor": "dpl.stg.extractors.oracle_to_stg",
+        "generator": "dpl.stg.lib.generate_schemas",
     },
     "ldap": {
         "schema": LDAP_CONFIG_SCHEMA,
-        "extractor": "dpl.extractors.ad_to_stg",
-        "generator": None,   # AD master CSV is hand-curated for now
+        "extractor": "dpl.stg.extractors.ad_to_stg",
+        "generator": None,  # AD master CSV is hand-curated for now
     },
 }

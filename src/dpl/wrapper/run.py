@@ -59,15 +59,16 @@ from dpl.lib.common import (
     runs_dir,
     validate_secrets_layout,
 )
-from dpl.lib.connectors import CONNECTORS
-from dpl.lib.extraction_config import (
+from dpl.lib.logger import setup_logging
+from dpl.stg.facade import (
+    CONNECTORS,
     build_plan,
     format_plan,
+    jobs_from_plan,
+    run_jobs,
     validate_global_extraction,
     validate_pipe_connections,
 )
-from dpl.lib.folder_runner import jobs_from_plan, run_jobs
-from dpl.lib.logger import setup_logging
 from dpl.wrapper.profiles import load_wrapper_config, resolve_profile
 from dpl.wrapper.update_history import (
     open_db,
@@ -703,8 +704,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if name == "generate_schemas":
                 # PT-034: the wrapper stays dumb. All type/matrix knowledge
-                # lives in dpl.lib.schema_dispatch; we obey its Decision.
-                dispatch = importlib.import_module("dpl.lib.schema_dispatch")
+                # lives in dpl.stg.lib.schema_dispatch; we obey its Decision.
+                dispatch = importlib.import_module("dpl.stg.lib.schema_dispatch")
                 for pipe in pipes:
                     decision = dispatch.evaluate(
                         pipe.name, pipe.connector, pipe.connections, pipe.source_type

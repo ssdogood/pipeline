@@ -61,8 +61,7 @@ Steps = list[tuple[str, Task]]
 Job = tuple[str, Steps]
 
 
-def jobs_from_plan(plan: dict,
-                   make_task: Callable[[str], Task]) -> list[Job]:
+def jobs_from_plan(plan: dict, make_task: Callable[[str], Task]) -> list[Job]:
     """Convert a validated plan into schedulable jobs.
 
     make_task(folder_name) builds the callable that extracts that one
@@ -98,13 +97,19 @@ def _run_steps(job_name: str, steps: Steps) -> dict[str, tuple[str, Any]]:
         try:
             value = task()
         except Exception as exc:  # noqa: BLE001 - folder-level continue-on-failure: every task outcome must be recorded, never propagated
-            log.warning("[%s] folder FAILED after %.1fs: %s (%s: %s)",
-                        job_name, monotonic() - started, folder,
-                        type(exc).__name__, str(exc)[:300])
+            log.warning(
+                "[%s] folder FAILED after %.1fs: %s (%s: %s)",
+                job_name,
+                monotonic() - started,
+                folder,
+                type(exc).__name__,
+                str(exc)[:300],
+            )
             outcomes[folder] = ("failed", exc)
             continue
-        log.info("[%s] folder done in %.1fs: %s",
-                 job_name, monotonic() - started, folder)
+        log.info(
+            "[%s] folder done in %.1fs: %s", job_name, monotonic() - started, folder
+        )
         outcomes[folder] = ("ok", value)
     return outcomes
 
@@ -120,10 +125,10 @@ def run_jobs(jobs: list[Job], max_parallel: int) -> dict[str, tuple[str, Any]]:
     if not jobs:
         return results
 
-    with ThreadPoolExecutor(max_workers=max_parallel,
-                            thread_name_prefix="dpl-x") as pool:
-        futures = [pool.submit(_run_steps, name, steps)
-                   for name, steps in jobs]
+    with ThreadPoolExecutor(
+        max_workers=max_parallel, thread_name_prefix="dpl-x"
+    ) as pool:
+        futures = [pool.submit(_run_steps, name, steps) for name, steps in jobs]
         for future in futures:
             results.update(future.result())
 

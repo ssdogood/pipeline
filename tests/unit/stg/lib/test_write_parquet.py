@@ -1,8 +1,8 @@
-"""Unit tests for dpl.lib.write_parquet (ported from embedded smoke tests).
+"""Unit tests for dpl.stg.lib.write_parquet (ported from embedded smoke tests).
 
 Provenance: these were the test_* functions that lived at the bottom of
 src/dpl/lib/write_parquet.py, run manually via
-`python -m dpl.lib.write_parquet`. Moved here so test code never ships in
+`python -m dpl.stg.lib.write_parquet`. Moved here so test code never ships in
 the production wheel. Assertions are unchanged; the harness changed:
 pytest's tmp_path fixture (fresh per test) replaces the hand-rolled
 TemporaryDirectory, and print("[PASS] ...") lines were dropped.
@@ -30,8 +30,8 @@ import polars as pl
 import pytest
 from cryptography.fernet import Fernet
 
-from dpl.lib.write_parquet import write_table
 from dpl.secrets import stg_keys
+from dpl.stg.lib.write_parquet import write_table
 
 
 # ------------------------------------------------------------------ PT-048

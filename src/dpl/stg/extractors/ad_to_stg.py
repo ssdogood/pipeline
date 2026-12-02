@@ -2,14 +2,14 @@
 """Active Directory extractor - glue between ldap_connect, writer, and manifests.
 
 Usage:
-    python -m dpl.extractors.ad_to_stg                    # run all, skip if exists
-    python -m dpl.extractors.ad_to_stg --force           # run all, ignore skips
-    python -m dpl.extractors.ad_to_stg --tables subd-users
-    python -m dpl.extractors.ad_to_stg --force --tables subd-users,subd-groups
+    python -m dpl.stg.extractors.ad_to_stg                    # run all, skip if exists
+    python -m dpl.stg.extractors.ad_to_stg --force           # run all, ignore skips
+    python -m dpl.stg.extractors.ad_to_stg --tables subd-users
+    python -m dpl.stg.extractors.ad_to_stg --force --tables subd-users,subd-groups
 
 Manifests: written by extract_all() to settings.paths.runs_root as <runs_root>/<date>/<folder>/_manifest_<run_id>.json (archive location).
 Envelope carries run-level fields (run_id, profile, times, status,
-pending_tables) so history can be rebuilt from files alone. Contract mirrors dpl.extractors.oracle_to_stg exactly.
+pending_tables) so history can be rebuilt from files alone. Contract mirrors dpl.stg.extractors.oracle_to_stg exactly.
 
 Declared schema (M3/M5):
     The master CSV (config/extractors/schema_master_ad_to_stg.csv) is the
@@ -76,10 +76,10 @@ from dpl.lib.common import (
     validate_secrets_layout,
     write_manifest,
 )
-from dpl.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 from dpl.lib.logger import get_run_logger, setup_logging
-from dpl.lib.session_pool import run_folder_tables
-from dpl.lib.write_parquet import ParquetWriter
+from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
+from dpl.stg.lib.session_pool import run_folder_tables
+from dpl.stg.lib.write_parquet import ParquetWriter
 
 __func_msg__ = {
     "name": "ad extractor",

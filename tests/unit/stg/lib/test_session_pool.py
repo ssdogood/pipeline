@@ -4,17 +4,19 @@
 Offline/hermetic per doctrine: a fake connector factory plays the driver,
 an injected sleeper plays the clock. No network, no oracledb import.
 """
+
 from __future__ import annotations
 
 import pytest
 
-from dpl.lib.session_pool import (
+from dpl.stg.lib.session_pool import (
     FolderSession,
     classify_error,
     run_with_retry,
 )
 
 # ------------------------------------------------------------------ fakes ---
+
 
 class _FakeCM:
     """Context manager playing one connector connection."""
@@ -43,8 +45,7 @@ def _factory(open_errors: list[BaseException | None] | None = None):
     def make() -> _FakeCM:
         n = state["calls"]
         state["calls"] += 1
-        err = (open_errors[n] if open_errors and n < len(open_errors)
-               else None)
+        err = open_errors[n] if open_errors and n < len(open_errors) else None
         cm = _FakeCM(err)
         created.append(cm)
         return cm
@@ -58,37 +59,47 @@ def _refused(msg: str = "DP: ConnectionRefusedError") -> ConnectionRefusedError:
 
 # --------------------------------------------------------- classification ---
 
-@pytest.mark.parametrize("msg", [
-    "ORA-03113: end-of-file on communication channel",
-    "ORA-03114: not connected to ORACLE",
-    "ORA-03135: connection lost contact",
-    "ORA-12170: TNS:Connect timeout occurred",
-    "ORA-12541: TNS:no listener",
-    "ORA-12571: TNS:packet writer failed",
-    "DPI-1080: network connection was lost",
-    "LDAPSocketReceiveError - socket connection lost",
-    "LDAPS send error: Broken pipe",
-])
+
+@pytest.mark.parametrize(
+    "msg",
+    [
+        "ORA-03113: end-of-file on communication channel",
+        "ORA-03114: not connected to ORACLE",
+        "ORA-03135: connection lost contact",
+        "ORA-12170: TNS:Connect timeout occurred",
+        "ORA-12541: TNS:no listener",
+        "ORA-12571: TNS:packet writer failed",
+        "DPI-1080: network connection was lost",
+        "LDAPSocketReceiveError - socket connection lost",
+        "LDAPS send error: Broken pipe",
+    ],
+)
 def test_substring_matches_are_session_class(msg):
     assert classify_error(RuntimeError(msg)) == "session"
 
 
-@pytest.mark.parametrize("exc", [
-    ConnectionResetError(),
-    ConnectionRefusedError("refused"),
-    TimeoutError("timed out"),
-    EOFError("end of file"),
-])
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ConnectionResetError(),
+        ConnectionRefusedError("refused"),
+        TimeoutError("timed out"),
+        EOFError("end of file"),
+    ],
+)
 def test_type_matches_are_session_class(exc):
     assert classify_error(exc) == "session"
 
 
-@pytest.mark.parametrize("msg", [
-    "ORA-00942: table or view does not exist",
-    "ORA-01017: invalid username/password; logon denied",
-    "ORA-01722: invalid number",
-    "schema mismatch: master says ['a'], query returns ['b']",
-])
+@pytest.mark.parametrize(
+    "msg",
+    [
+        "ORA-00942: table or view does not exist",
+        "ORA-01017: invalid username/password; logon denied",
+        "ORA-01722: invalid number",
+        "schema mismatch: master says ['a'], query returns ['b']",
+    ],
+)
 def test_known_data_errors_are_data_class(msg):
     assert classify_error(RuntimeError(msg)) == "data"
 
@@ -107,10 +118,11 @@ def test_realistic_data_error_is_data_class():
 
 # --------------------------------------------------------------- lifecycle ---
 
+
 def test_lazy_open_creates_exactly_one_connection():
     make, created = _factory()
     s = FolderSession(make)
-    assert created == []                      # nothing before open
+    assert created == []  # nothing before open
     s.open()
     s.open()
     assert len(created) == 1
@@ -122,7 +134,7 @@ def test_reset_closes_and_reopens():
     s = FolderSession(make)
     first = s.open()
     s.reset()
-    assert created[0].exited                   # old connection was closed
+    assert created[0].exited  # old connection was closed
     assert s.conn is None
     second = s.open()
     assert len(created) == 2
@@ -137,7 +149,7 @@ def test_context_manager_exit_closes_even_after_error():
             raise ValueError("table blew up mid-run")
     except ValueError:
         pass
-    assert created[0].exited                  # no leaked session
+    assert created[0].exited  # no leaked session
 
 
 def test_reset_survives_rude_connector_close():
@@ -151,11 +163,12 @@ def test_reset_survives_rude_connector_close():
 
     s = FolderSession(rude)
     s.open()
-    s.reset()                                 # must not raise
+    s.reset()  # must not raise
     assert s.conn is None
 
 
 # -------------------------------------------------------------- retry loop ---
+
 
 def _recorder():
     calls: list[float] = []
@@ -175,7 +188,8 @@ def test_retry_succeeds_second_attempt():
         return "rows"
 
     result, attempts = run_with_retry(
-        s, attempt, retries=2, backoff_seconds=5, sleeper=sleep)
+        s, attempt, retries=2, backoff_seconds=5, sleeper=sleep
+    )
     assert result == "rows"
     assert attempts == 2
     assert slept == [5]
@@ -195,7 +209,7 @@ def test_session_reset_between_attempts():
         return "ok"
 
     run_with_retry(s, attempt, retries=2, backoff_seconds=0, sleeper=sleep)
-    assert len(created) == 2                 # reset reopened a new session
+    assert len(created) == 2  # reset reopened a new session
     assert created[0].exited
 
 
@@ -209,10 +223,9 @@ def test_data_class_never_retries_and_keeps_session():
         raise RuntimeError("ORA-00942: table or view does not exist")
 
     with pytest.raises(RuntimeError):
-        run_with_retry(s, attempt, retries=2, backoff_seconds=5,
-                       sleeper=sleep)
-    assert slept == []                        # no backoff was taken
-    assert s.conn is conn_before              # session NOT reset - it's healthy
+        run_with_retry(s, attempt, retries=2, backoff_seconds=5, sleeper=sleep)
+    assert slept == []  # no backoff was taken
+    assert s.conn is conn_before  # session NOT reset - it's healthy
     assert len(created) == 1
 
 
@@ -225,9 +238,8 @@ def test_session_class_exhausts_retries_then_raises():
         raise ConnectionResetError("ORA-03135: connection lost contact")
 
     with pytest.raises(ConnectionResetError):
-        run_with_retry(s, attempt, retries=2, backoff_seconds=3,
-                       sleeper=sleep)
-    assert slept == [3, 3]                    # two backoffs, three attempts
+        run_with_retry(s, attempt, retries=2, backoff_seconds=3, sleeper=sleep)
+    assert slept == [3, 3]  # two backoffs, three attempts
 
 
 def test_zero_retries_means_single_attempt():
@@ -241,8 +253,7 @@ def test_zero_retries_means_single_attempt():
         raise ConnectionResetError("network blip")
 
     with pytest.raises(ConnectionResetError):
-        run_with_retry(s, attempt, retries=0, backoff_seconds=5,
-                       sleeper=sleep)
+        run_with_retry(s, attempt, retries=0, backoff_seconds=5, sleeper=sleep)
     assert n["i"] == 1
     assert slept == []
 
@@ -257,7 +268,8 @@ def test_open_failure_is_retried_as_session_class():
         return "rows"
 
     result, attempts = run_with_retry(
-        s, attempt, retries=2, backoff_seconds=1, sleeper=sleep)
+        s, attempt, retries=2, backoff_seconds=1, sleeper=sleep
+    )
     assert result == "rows"
     assert attempts == 2
     assert len(created) == 2
@@ -276,8 +288,9 @@ def test_retry_after_reset_receives_fresh_connection():
             raise TimeoutError("temporary")
         return "ok"
 
-    result, attempts = run_with_retry(s, attempt, retries=1, backoff_seconds=0,
-                                      sleeper=lambda _s: None)
+    result, attempts = run_with_retry(
+        s, attempt, retries=1, backoff_seconds=0, sleeper=lambda _s: None
+    )
     assert result == "ok" and attempts == 2
-    assert seen[0] is not seen[1]          # fresh connection after reset
-    assert seen[1] is s.conn               # and it is the live session's
+    assert seen[0] is not seen[1]  # fresh connection after reset
+    assert seen[1] is s.conn  # and it is the live session's

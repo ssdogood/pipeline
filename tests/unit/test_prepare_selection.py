@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import pytest
 
-from dpl.extractors import ad_to_stg as adx
-from dpl.extractors import oracle_to_stg as orx
+from dpl.stg.extractors import ad_to_stg as adx
+from dpl.stg.extractors import oracle_to_stg as orx
 
 _EVERGREEN = {"start": "1970-01-01", "end": "2999-12-31", "reason": "paused for test"}
 

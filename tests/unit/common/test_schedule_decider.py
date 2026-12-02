@@ -24,8 +24,8 @@ from typing import Any
 
 import pytest
 
-import dpl.extractors.ad_to_stg as adx
-import dpl.extractors.oracle_to_stg as orx
+import dpl.stg.extractors.ad_to_stg as adx
+import dpl.stg.extractors.oracle_to_stg as orx
 from dpl.env.environment import ResolvedEnvironment
 
 _EVERGREEN: dict[str, str] = {
