@@ -46,9 +46,9 @@ import logging
 
 import pytest
 
+from dpl.email.api import send_email
+from dpl.email.config import load_email_config
 from dpl.lib import pass_mgr
-from dpl.lib.email_service.api import send_email
-from dpl.lib.email_service.config import load_email_config
 from dpl.lib.history_db import open_db, resolve_db_path
 
 pytestmark = pytest.mark.integration

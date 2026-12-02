@@ -1,7 +1,7 @@
-# dpl/lib/email_service/api.py
+# dpl/email/api.py
 """Public facade: the ONLY module pipeline code ever imports.
 
-    from dpl.lib.email_service import send_email
+    from dpl.email import send_email
     r = send_email(caller="daily_report",
                    data={"rows": 123}, run_id="RUN-42")
     # r is ALWAYS a SendResult - this call NEVER raises.
@@ -45,9 +45,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from dpl.common.timefmt import now_utc_z
-from dpl.lib.email_service.composer import compose_email
-from dpl.lib.email_service.config import ConfigError, load_email_config
-from dpl.lib.email_service.result import (
+from dpl.email.composer import compose_email
+from dpl.email.config import ConfigError, load_email_config
+from dpl.email.result import (
     EC_BAD_CALLER,
     EC_BAD_CONFIG,
     EC_DISABLED,
@@ -58,7 +58,7 @@ from dpl.lib.email_service.result import (
     OUTCOME_SKIPPED,
     SendResult,
 )
-from dpl.lib.email_service.transport import _write_history, deliver_email
+from dpl.email.transport import _write_history, deliver_email
 from dpl.lib.logger import get_run_logger
 
 log = get_run_logger("dpl.email.api")

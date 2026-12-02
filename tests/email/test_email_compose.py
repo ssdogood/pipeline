@@ -39,9 +39,9 @@ from pathlib import Path
 import pytest
 
 from dpl.common.timefmt import require_utc_z
-from dpl.lib.email_service.composer import compose_email
-from dpl.lib.email_service.config import CallerConfig, ServerConfig
-from dpl.lib.email_service.result import (
+from dpl.email.composer import compose_email
+from dpl.email.config import CallerConfig, ServerConfig
+from dpl.email.result import (
     EC_BAD_ATTACHMENT,
     EC_BAD_SUBJECT,
     EC_BAD_TEMPLATE,
@@ -596,7 +596,7 @@ def test_schedule_missed_repo_templates_render(tmp: Path) -> None:
     with the wrapper's exact payload keys (missed_count, missed_folders,
     missed_lines, run_id) - txt via use_html=False, html via use_html=True.
     Dry-run server: nothing leaves the machine."""
-    from dpl.lib.email_service.result import OUTCOME_DRY_RUN
+    from dpl.email.result import OUTCOME_DRY_RUN
 
     repo_tpl = Path(__file__).resolve().parents[2] / "config" / "email_templates"
     payload = {

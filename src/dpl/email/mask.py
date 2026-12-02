@@ -1,4 +1,4 @@
-# dpl/lib/email_service/mask.py
+# dpl/email/mask.py
 """Deterministic masking of email addresses (privacy in logs/history).
 
 Decision log Q3 (requirements spec v0.5): addresses appearing in LOG
@@ -24,11 +24,12 @@ send path - log lines, error summaries, history rows - masks.
 Deterministic: same input, same output, always - so masked values are
 stable across log rotation and grep-able as a unit.
 """
+
 from __future__ import annotations
 
-_KEEP_LONG = 4        # chars kept at each end for len >= 12
+_KEEP_LONG = 4  # chars kept at each end for len >= 12
 _THRESHOLD_LONG = 12
-_KEEP_SHORT = 2       # chars kept at each end for 8 <= len < 12
+_KEEP_SHORT = 2  # chars kept at each end for 8 <= len < 12
 _THRESHOLD_SHORT = 8
 _FULL_MASK = "****"
 
@@ -44,8 +45,7 @@ def mask_address(value: str) -> str:
     '****' would hide a coding bug; loud is better.
     """
     if not isinstance(value, str):
-        raise TypeError(
-            f"mask_address expects a string, got {type(value).__name__}")
+        raise TypeError(f"mask_address expects a string, got {type(value).__name__}")
     n = len(value)
     if n >= _THRESHOLD_LONG:
         return f"{value[:_KEEP_LONG]}***{value[-_KEEP_LONG:]}"

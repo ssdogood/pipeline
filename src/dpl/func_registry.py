@@ -19,7 +19,7 @@ MODULES = (
     "lib/ldap_connect.py",
     "lib/pass_mgr/__init__.py",
     "lib/stg_keys.py",
-    "lib/email_service/__init__.py",
+    "email/__init__.py",
     "common/pause.py",
     "common/pause_digest.py",
     "lib/history_db.py",

@@ -254,7 +254,7 @@ def _notify(event: str, run_id: str, data: dict[str, object]) -> None:
     """
     nlog = get_run_logger("dpl.wrapper", run_id=run_id)
     try:
-        from dpl.lib.email_service import send_email
+        from dpl.email import send_email
 
         r = send_email(caller=event, run_id=run_id, data=data)
         nlog.info("email %s: %s (%s)", event, r.outcome, r.send_id)

@@ -26,10 +26,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 # PT-040 4e: per-environment email config.
+from dpl.email.api import send_email
+from dpl.email.config import load_email_config
+from dpl.email.mask import mask_address
 from dpl.env.environment import resolve_environment
-from dpl.lib.email_service.api import send_email
-from dpl.lib.email_service.config import load_email_config
-from dpl.lib.email_service.mask import mask_address
 from dpl.lib.history_db import init_db, open_db
 
 CONFIG_PATH = resolve_environment().folder / "email_service.yaml"

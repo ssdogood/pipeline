@@ -1,4 +1,4 @@
-# dpl/lib/email_service/composer.py
+# dpl/email/composer.py
 """Message composition: MIME assembly, gates, dry-run outbox (stage 4c).
 
 Responsibilities (and nothing else):
@@ -45,8 +45,8 @@ from pathlib import Path
 
 from dpl.common.paths import get_project_root
 from dpl.common.timefmt import now_utc_z
-from dpl.lib.email_service.config import CallerConfig, ServerConfig
-from dpl.lib.email_service.result import (
+from dpl.email.config import CallerConfig, ServerConfig
+from dpl.email.result import (
     EC_BAD_ATTACHMENT,
     EC_BAD_SUBJECT,
     EC_BAD_TEMPLATE,
@@ -58,7 +58,7 @@ from dpl.lib.email_service.result import (
     OUTCOME_FAILED,
     SendResult,
 )
-from dpl.lib.email_service.template import (
+from dpl.email.template import (
     PLACEHOLDER_RE,
     TemplateError,
     render_template,

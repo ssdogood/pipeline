@@ -1,4 +1,4 @@
-# dpl/lib/email_service/result.py
+# dpl/email/result.py
 """Structured, never-raises send result.
 
 THE currency of the email service: every public operation returns a
@@ -26,6 +26,7 @@ classes since 4c; transport classes since 4d; facade classes
 caller name and a config fault are the two most likely integration
 mistakes, and each deserves its own filterable class.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -34,10 +35,10 @@ from email.message import EmailMessage
 from dpl.lib.history_db import EMAIL_SEND_ROW_KEYS
 
 # outcomes -------------------------------------------------------------
-OUTCOME_COMPOSED = "composed"        # ready; transport stage will finalize
-OUTCOME_SENT = "sent"                # terminal: delivered to the server
-OUTCOME_DRY_RUN = "dry_run"          # terminal: composed, logged, .eml
-OUTCOME_FAILED = "failed"            # terminal: did not (and will not) send
+OUTCOME_COMPOSED = "composed"  # ready; transport stage will finalize
+OUTCOME_SENT = "sent"  # terminal: delivered to the server
+OUTCOME_DRY_RUN = "dry_run"  # terminal: composed, logged, .eml
+OUTCOME_FAILED = "failed"  # terminal: did not (and will not) send
 OUTCOME_SKIPPED = "skipped_disabled"  # terminal: caller toggle is off
 
 # error classes ---------------------------------------------------------
@@ -49,38 +50,38 @@ EC_OUTBOX = "outbox_write_failed"
 EC_INTERNAL = "internal_error"
 EC_DISABLED = "disabled"
 # transport classes (stage 4d):
-EC_AUTH_FAILED = "auth_failed"       # credentials refused; never retried
-EC_REJECTED = "rejected"             # permanent 5xx; never retried
-EC_TRANSIENT = "transient_error"     # network/4xx; retried per config
+EC_AUTH_FAILED = "auth_failed"  # credentials refused; never retried
+EC_REJECTED = "rejected"  # permanent 5xx; never retried
+EC_TRANSIENT = "transient_error"  # network/4xx; retried per config
 # facade classes (acceptance slice):
-EC_BAD_CALLER = "bad_caller"         # caller name not in config
-EC_BAD_CONFIG = "bad_config"         # config fault surfaced at call time
+EC_BAD_CALLER = "bad_caller"  # caller name not in config
+EC_BAD_CONFIG = "bad_config"  # config fault surfaced at call time
 
 
 @dataclass(frozen=True)
 class SendResult:
     """One send attempt's full story. Immutable once created."""
+
     send_id: str
     caller: str
-    created_at: str                 # ISO-8601 UTC with Z (FR-20)
-    mode: str                       # "live" | "dry_run"
-    outcome: str                    # OUTCOME_* constant
-    error_class: str                # EC_* constant
+    created_at: str  # ISO-8601 UTC with Z (FR-20)
+    mode: str  # "live" | "dry_run"
+    outcome: str  # OUTCOME_* constant
+    error_class: str  # EC_* constant
     attempts_used: int
     recipient_count: int
-    subject: str                    # "" when composition failed early
+    subject: str  # "" when composition failed early
     error_summary: str | None
-    run_id: str                     # pipeline run context, "-" if none
-    message: EmailMessage | None           # present when outcome=COMPOSED
-    envelope_recipients: tuple[str, ...]    # To+CC+BCC; BCC never in headers
+    run_id: str  # pipeline run context, "-" if none
+    message: EmailMessage | None  # present when outcome=COMPOSED
+    envelope_recipients: tuple[str, ...]  # To+CC+BCC; BCC never in headers
     finished_at: str | None = None  # terminal time; None until resolved
 
     def ok(self) -> bool:
         """True when nothing needs attention (sent or dry-run or
         composed-ready). Disabled is NOT ok() - the caller asked for
         a send and did not get one, even though it is by design."""
-        return self.outcome in (OUTCOME_SENT, OUTCOME_DRY_RUN,
-                                 OUTCOME_COMPOSED)
+        return self.outcome in (OUTCOME_SENT, OUTCOME_DRY_RUN, OUTCOME_COMPOSED)
 
     def to_history_row(self) -> dict[str, object]:
         """The exact row record_email_send() accepts - nothing more,

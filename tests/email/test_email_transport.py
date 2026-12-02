@@ -38,10 +38,10 @@ from typing import Any, ClassVar
 import pytest
 
 from dpl.common.timefmt import require_utc_z
-from dpl.lib.email_service import transport
-from dpl.lib.email_service.composer import compose_email
-from dpl.lib.email_service.config import ServerConfig
-from dpl.lib.email_service.result import (
+from dpl.email import transport
+from dpl.email.composer import compose_email
+from dpl.email.config import ServerConfig
+from dpl.email.result import (
     EC_AUTH_FAILED,
     EC_INTERNAL,
     EC_NONE,
@@ -52,7 +52,7 @@ from dpl.lib.email_service.result import (
     OUTCOME_SENT,
     SendResult,
 )
-from dpl.lib.email_service.transport import (
+from dpl.email.transport import (
     PLAIN_WARN,
     TransportFailure,
     classify_error,

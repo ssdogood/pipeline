@@ -20,6 +20,7 @@ the offending argument - suppressions are matched by line, so multi-
 line calls must either be collapsed to one line or have the comment on
 the reported line. Wrong-type calls here are kept single-line.
 """
+
 from __future__ import annotations
 
 import sys
@@ -28,19 +29,20 @@ from collections.abc import Callable
 
 import pytest
 
-from dpl.lib.email_service.mask import mask_address
-from dpl.lib.email_service.template import (
+from dpl.email.mask import mask_address
+from dpl.email.template import (
     TemplateError,
     render_template,
     stamp_reserved,
 )
 
 SAMPLE_RESERVED = stamp_reserved(
-    caller="daily_report", send_id="S-0001",
-    generated_at="2026-11-11T09:30:00Z")
+    caller="daily_report", send_id="S-0001", generated_at="2026-11-11T09:30:00Z"
+)
 
 
 # -------------------------------------------------------------------- MASK ---
+
 
 def test_mask_normal_address_keeps_four_ends() -> None:
     assert mask_address("ops.team@example.org") == "ops.***.org"
@@ -76,28 +78,34 @@ def test_mask_is_deterministic() -> None:
 
 
 def test_mask_never_equals_original() -> None:
-    for sample in ("ops.team@example.org", "abcdefghijkl",
-                   "abcdefgh", "ab@cdef", "a@b.co"):
+    for sample in (
+        "ops.team@example.org",
+        "abcdefghijkl",
+        "abcdefgh",
+        "ab@cdef",
+        "a@b.co",
+    ):
         assert mask_address(sample) != sample, sample
 
 
 def test_mask_rejects_non_strings() -> None:
     for bad in (None, 123, ["a@b.co"], {"a": "b@co"}):
         with pytest.raises(TypeError):
-            mask_address(bad)            # type: ignore[arg-type]
+            mask_address(bad)  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------- TPL ---
 
+
 def test_render_basic_substitution() -> None:
-    out = render_template("Hello ${name}, rows=${rows}",
-                          {"name": "team", "rows": 1200}, SAMPLE_RESERVED)
+    out = render_template(
+        "Hello ${name}, rows=${rows}", {"name": "team", "rows": 1200}, SAMPLE_RESERVED
+    )
     assert out == "Hello team, rows=1200"
 
 
 def test_render_repeated_placeholder() -> None:
-    out = render_template("${run_id} ... ${run_id}",
-                          {"run_id": "R9"}, SAMPLE_RESERVED)
+    out = render_template("${run_id} ... ${run_id}", {"run_id": "R9"}, SAMPLE_RESERVED)
     assert out == "R9 ... R9"
 
 
@@ -111,9 +119,11 @@ def test_render_reserved_keys_stamped() -> None:
 
 def test_render_reserved_key_collision_rejected() -> None:
     with pytest.raises(TemplateError) as ei:
-        render_template("x ${generated_at}",
-                        {"generated_at": "2026-01-01T00:00:00Z"},
-                        SAMPLE_RESERVED)
+        render_template(
+            "x ${generated_at}",
+            {"generated_at": "2026-01-01T00:00:00Z"},
+            SAMPLE_RESERVED,
+        )
     assert ei.value.collisions == ["generated_at"]
     assert "different name" in str(ei.value), "hint must point at renaming"
 
@@ -127,14 +137,15 @@ def test_render_missing_key_rejected_named() -> None:
 def test_render_collects_all_missing_keys() -> None:
     with pytest.raises(TemplateError) as ei:
         render_template("${a} ${b} ${a}", {}, SAMPLE_RESERVED)
-    assert ei.value.missing == ["a", "b"], \
+    assert ei.value.missing == ["a", "b"], (
         "both missing keys named once each, in appearance order"
+    )
 
 
 def test_render_unused_keys_ignored() -> None:
-    out = render_template("Hi ${name}",
-                          {"name": "ops", "irrelevant": "x"},
-                          SAMPLE_RESERVED)
+    out = render_template(
+        "Hi ${name}", {"name": "ops", "irrelevant": "x"}, SAMPLE_RESERVED
+    )
     assert out == "Hi ops"
 
 
@@ -152,17 +163,17 @@ def test_render_none_value_rejected() -> None:
 
 def test_render_collision_and_missing_collected_together() -> None:
     with pytest.raises(TemplateError) as ei:
-        render_template("${send_id} and ${other}",
-                        {"send_id": "FAKE"}, SAMPLE_RESERVED)
+        render_template("${send_id} and ${other}", {"send_id": "FAKE"}, SAMPLE_RESERVED)
     assert ei.value.collisions == ["send_id"]
-    assert ei.value.missing == ["other"], \
-        "the collision must not hide the missing key"
+    assert ei.value.missing == ["other"], "the collision must not hide the missing key"
 
 
 def test_stamp_reserved_rejects_non_utc_generated_at() -> None:
-    for bad in ("2026-11-11T09:30:00",        # no Z
-                "2026-11-11 09:30:00Z",      # space separator
-                "2026-11-11T09:30:00.123Z"):  # fractional seconds
+    for bad in (
+        "2026-11-11T09:30:00",  # no Z
+        "2026-11-11 09:30:00Z",  # space separator
+        "2026-11-11T09:30:00.123Z",
+    ):  # fractional seconds
         with pytest.raises(ValueError):
             stamp_reserved("c", "S-1", bad)
 
@@ -182,29 +193,33 @@ def test_render_invalid_placeholder_names_left_literal() -> None:
 def test_render_value_placeholder_not_reexpanded() -> None:
     # single-pass substitution: a ${...} inside a VALUE stays literal -
     # caller data cannot smuggle in a second-round substitution
-    out = render_template("note ${note}",
-                          {"note": "see ${send_id} here"},
-                          SAMPLE_RESERVED)
+    out = render_template(
+        "note ${note}", {"note": "see ${send_id} here"}, SAMPLE_RESERVED
+    )
     assert out == "note see ${send_id} here"
 
 
 def test_render_scalar_types_converted() -> None:
     out = render_template(
-        "${i} ${f} ${b} ${s}",
-        {"i": 7, "f": 1.5, "b": True, "s": "x"},
-        SAMPLE_RESERVED)
+        "${i} ${f} ${b} ${s}", {"i": 7, "f": 1.5, "b": True, "s": "x"}, SAMPLE_RESERVED
+    )
     assert out == "7 1.5 True x"
 
 
 def test_render_empty_and_placeholder_free_text() -> None:
     assert render_template("", {}, SAMPLE_RESERVED) == ""
-    assert render_template("no placeholders here", {},
-                           SAMPLE_RESERVED) == "no placeholders here"
+    assert (
+        render_template("no placeholders here", {}, SAMPLE_RESERVED)
+        == "no placeholders here"
+    )
 
 
 def test_render_is_repeatable() -> None:
     args: tuple[str, dict[str, object], dict[str, str]] = (
-        "${a}-${a}", {"a": "z"}, SAMPLE_RESERVED)
+        "${a}-${a}",
+        {"a": "z"},
+        SAMPLE_RESERVED,
+    )
     assert render_template(*args) == render_template(*args) == "z-z"
 
 
@@ -213,48 +228,56 @@ def test_render_is_repeatable() -> None:
 
 def main() -> int:
     tests: list[tuple[str, Callable[[], object]]] = [
-        ("mask_normal_address_keeps_four_ends",
-         test_mask_normal_address_keeps_four_ends),
+        (
+            "mask_normal_address_keeps_four_ends",
+            test_mask_normal_address_keeps_four_ends,
+        ),
         ("mask_twelve_chars_full_rule", test_mask_twelve_chars_full_rule),
-        ("mask_eleven_chars_floor_applies",
-         test_mask_eleven_chars_floor_applies),
-        ("mask_eight_chars_floor_applies",
-         test_mask_eight_chars_floor_applies),
-        ("mask_seven_chars_fully_masked",
-         test_mask_seven_chars_fully_masked),
-        ("mask_micro_address_fully_masked",
-         test_mask_micro_address_fully_masked),
-        ("mask_empty_string_fully_masked",
-         test_mask_empty_string_fully_masked),
+        ("mask_eleven_chars_floor_applies", test_mask_eleven_chars_floor_applies),
+        ("mask_eight_chars_floor_applies", test_mask_eight_chars_floor_applies),
+        ("mask_seven_chars_fully_masked", test_mask_seven_chars_fully_masked),
+        ("mask_micro_address_fully_masked", test_mask_micro_address_fully_masked),
+        ("mask_empty_string_fully_masked", test_mask_empty_string_fully_masked),
         ("mask_is_deterministic", test_mask_is_deterministic),
         ("mask_never_equals_original", test_mask_never_equals_original),
         ("mask_rejects_non_strings", test_mask_rejects_non_strings),
         ("render_basic_substitution", test_render_basic_substitution),
         ("render_repeated_placeholder", test_render_repeated_placeholder),
         ("render_reserved_keys_stamped", test_render_reserved_keys_stamped),
-        ("render_reserved_key_collision_rejected",
-         test_render_reserved_key_collision_rejected),
-        ("render_missing_key_rejected_named",
-         test_render_missing_key_rejected_named),
-        ("render_collects_all_missing_keys",
-         test_render_collects_all_missing_keys),
+        (
+            "render_reserved_key_collision_rejected",
+            test_render_reserved_key_collision_rejected,
+        ),
+        ("render_missing_key_rejected_named", test_render_missing_key_rejected_named),
+        ("render_collects_all_missing_keys", test_render_collects_all_missing_keys),
         ("render_unused_keys_ignored", test_render_unused_keys_ignored),
-        ("render_non_scalar_value_rejected",
-         test_render_non_scalar_value_rejected),
+        ("render_non_scalar_value_rejected", test_render_non_scalar_value_rejected),
         ("render_none_value_rejected", test_render_none_value_rejected),
-        ("render_collision_and_missing_collected_together",
-         test_render_collision_and_missing_collected_together),
-        ("stamp_reserved_rejects_non_utc_generated_at",
-         test_stamp_reserved_rejects_non_utc_generated_at),
-        ("render_non_mapping_arguments_rejected",
-         test_render_non_mapping_arguments_rejected),
-        ("render_invalid_placeholder_names_left_literal",
-         test_render_invalid_placeholder_names_left_literal),
-        ("render_value_placeholder_not_reexpanded",
-         test_render_value_placeholder_not_reexpanded),
+        (
+            "render_collision_and_missing_collected_together",
+            test_render_collision_and_missing_collected_together,
+        ),
+        (
+            "stamp_reserved_rejects_non_utc_generated_at",
+            test_stamp_reserved_rejects_non_utc_generated_at,
+        ),
+        (
+            "render_non_mapping_arguments_rejected",
+            test_render_non_mapping_arguments_rejected,
+        ),
+        (
+            "render_invalid_placeholder_names_left_literal",
+            test_render_invalid_placeholder_names_left_literal,
+        ),
+        (
+            "render_value_placeholder_not_reexpanded",
+            test_render_value_placeholder_not_reexpanded,
+        ),
         ("render_scalar_types_converted", test_render_scalar_types_converted),
-        ("render_empty_and_placeholder_free_text",
-         test_render_empty_and_placeholder_free_text),
+        (
+            "render_empty_and_placeholder_free_text",
+            test_render_empty_and_placeholder_free_text,
+        ),
         ("render_is_repeatable", test_render_is_repeatable),
     ]
     failures: list[str] = []
@@ -263,15 +286,14 @@ def main() -> int:
             try:
                 fn()
                 print(f"  PASS {name}")
-            except Exception as exc:        # noqa: BLE001 - runner sentinel
+            except Exception as exc:  # noqa: BLE001 - runner sentinel
                 failures.append(name)
                 print(f"  FAIL {name}: {exc}")
     total, bad = len(tests), len(failures)
     if bad:
         print(f"RESULT: {total - bad}/{total} passed, FAILED: {failures}")
         return 1
-    print(f"RESULT: ALL GREEN ({total}/{total}) - "
-          f"stage 4b mask+template verified")
+    print(f"RESULT: ALL GREEN ({total}/{total}) - stage 4b mask+template verified")
     return 0
 
 

@@ -1,4 +1,4 @@
-# dpl/lib/email_service/transport.py
+# dpl/email/transport.py
 """SMTP transport with error classification and retry (stage 4d).
 
 The last mile: turns a composed message into an actual SMTP
@@ -62,8 +62,8 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from dpl.common.timefmt import now_utc_z
-from dpl.lib.email_service.config import ServerConfig
-from dpl.lib.email_service.result import (
+from dpl.email.config import ServerConfig
+from dpl.email.result import (
     EC_AUTH_FAILED,
     EC_INTERNAL,
     EC_NONE,

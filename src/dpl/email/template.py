@@ -1,4 +1,4 @@
-# dpl/lib/email_service/template.py
+# dpl/email/template.py
 """Minimal ${key} template renderer (stage 4b).
 
 The whole v1 template engine, deliberately: find ${key} placeholders
@@ -40,7 +40,7 @@ import re
 from collections.abc import Mapping
 
 from dpl.common.timefmt import require_utc_z
-from dpl.lib.email_service.config import RESERVED_TEMPLATE_KEYS
+from dpl.email.config import RESERVED_TEMPLATE_KEYS
 
 #: placeholder grammar - MUST stay identical to the one in config.py
 #: (config extracts placeholders at load; this substitutes at render).

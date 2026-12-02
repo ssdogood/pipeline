@@ -1,4 +1,4 @@
-# dpl/lib/email_service/config.py
+# dpl/email/config.py
 """Email service configuration: load, validate, fail loudly - all at once.
 
 Stage 4a of the email service. Owns Layers A (server), B (callers) and
