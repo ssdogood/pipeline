@@ -21,7 +21,7 @@ fault. Missing tables are reported as skipped, not errors (fresh or
 partial DBs are legitimate states).
 
 Usage:
-  python scripts/check_timestamps.py --db path/to/history.db
+  python -m dpl.ops.operational.check_timestamps --db path/to/history.db
 
 Exit codes (email_acceptance.py convention):
   0  all values conform (missing tables permitted)
@@ -92,7 +92,7 @@ def check_conformance(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python scripts/check_timestamps.py",
+        prog="python -m dpl.ops.operational.check_timestamps",
         description="Verify dpl history DB timestamps are canonical "
         "UTC-Z (doctrine rev2). Read-only.",
     )

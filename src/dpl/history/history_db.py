@@ -20,7 +20,7 @@ Ownership split:
 Table creation is NOT done on first open. Schema lifecycle is explicit:
 run the install-time script once per machine/deploy:
 
-    python scripts/init_history_db.py [--db PATH]
+    python -m dpl.ops.one_time.init_history_db [--db PATH]
 
 which applies the idempotent DDL, performs the one-time legacy rename
 (pre-v2 test databases: runs -> runs_legacy, table_runs ->
@@ -244,7 +244,7 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     queue briefly instead of raising 'database is locked').
 
     Does NOT create tables on a fresh database - schema is applied only by
-    scripts/init_history_db.py, and a write against a missing table fails
+    dpl.ops.one_time.init_history_db, and a write against a missing table fails
     with an instructive error. An EXISTING database, however, is
     self-healing: additive upgrades (v2.1/v2.2/v2.3) run automatically
     when its shape is older than the code (PT-048 Fix 3) - lossless,
@@ -592,7 +592,7 @@ def record_email_send(row: dict, *, db_path: Path | str | None = None) -> None:
         if "no such table" in str(exc):
             raise RuntimeError(
                 f"history schema is not installed in {path}; run "
-                f"'python scripts/init_history_db.py' once, then retry"
+                f"'python -m dpl.ops.one_time.init_history_db' once, then retry"
             ) from exc
         raise
     finally:

@@ -20,7 +20,6 @@ honest, robust way to test a script.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import sys
 import tempfile
@@ -90,14 +89,15 @@ def init_once(db: Path) -> None:
 
 
 def load_cli_main() -> Callable[..., int]:
-    """Load scripts/init_history_db.py by file location, return its main()."""
-    project_root = Path(__file__).resolve().parents[3]
-    script = project_root / "scripts" / "init_history_db.py"
-    spec = importlib.util.spec_from_file_location("init_history_db_cli", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.main
+    """Return dpl.ops.one_time.init_history_db's main() (regular import).
+
+    The former scripts/ file-location loader (and its depth-relative
+    parents[N] anchor — the CR-002 defect class) is obsolete: the module
+    is a proper package member since T-002 B-008.
+    """
+    from dpl.ops.one_time import init_history_db
+
+    return init_history_db.main
 
 
 @contextmanager

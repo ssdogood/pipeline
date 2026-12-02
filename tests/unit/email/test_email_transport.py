@@ -17,7 +17,7 @@ classified BEFORE the generic OSError fallback can call it transient.
 
 Helper loading: pyrefly's import root is src/, and tests/ is not a
 package, so `from tests.unit...` is unresolvable to static checkers
-(same finding as scripts/init_history_db in stage 2). Solution per
+(same finding as the former scripts/init_history_db in stage 2). Solution per
 the stage-2 precedent: load the compose test kit BY FILE PATH via
 importlib - runtime and static checking both stay happy.
 

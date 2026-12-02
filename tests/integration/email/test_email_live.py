@@ -28,7 +28,7 @@ Design decisions (ratified 2026-11-11):
         unfinished - that is a config fault, and FAILS loudly.
 
 The send is recorded in the REAL history DB under run_id 'SMTP-DRILL'
-(the table exists via scripts/init_history_db.py); the test asserts
+(the table exists via dpl.ops.one_time.init_history_db); the test asserts
 the row before passing, so the drill proves the full chain: config ->
 facade -> composer -> real TLS -> relay -> history.
 
@@ -183,7 +183,7 @@ def test_live_smtp_drill(monkeypatch: pytest.MonkeyPatch) -> None:
         conn.close()
     assert row is not None, (
         "no history row for a SUCCESSFUL live send - was "
-        "scripts/init_history_db.py run against this DB?"
+        "dpl.ops.one_time.init_history_db run against this DB?"
     )
     assert row[0] == "sent" and row[1] == "none" and row[2] is not None
 

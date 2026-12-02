@@ -1,4 +1,4 @@
-"""Smoke tests for the vault operations tool (scripts/vault_ops.py).
+"""Smoke tests for the vault operations tool (dpl.ops.operational.vault_ops).
 
 These test the OPERATOR TOOL, not the library - the library has its
 own 67-test suite. Offline doctrine applies: everything runs in temp
@@ -14,10 +14,8 @@ Run:   pytest tests/unit/test_vault_ops.py -v
 """
 # tests/unit/<this file> -> parents[2] is the project root
 
-import importlib.util
 import json
 import os
-import sys
 import time
 from pathlib import Path
 from typing import ClassVar
@@ -26,18 +24,12 @@ import pytest
 import yaml
 from cryptography.fernet import Fernet
 
-# Import vault_ops from the scripts directory (it is NOT a package).
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
-_spec = importlib.util.spec_from_file_location(
-    "vault_ops", SCRIPTS_DIR / "vault_ops.py")
-assert _spec is not None and _spec.loader is not None, \
-    "vault_ops.py not found - scripts/ layout changed?"
-vault_ops = importlib.util.module_from_spec(_spec)
-sys.modules["vault_ops"] = vault_ops
-_spec.loader.exec_module(vault_ops)
-
+# vault_ops is a proper package member since T-002 B-008 — direct import
+# replaces the former scripts/-by-file-location loader (CR-002 class).
+from dpl.ops.operational import vault_ops
 
 # --------------------------------------------------------------- fixtures ---
+
 
 @pytest.fixture
 def tmp_project(tmp_path, monkeypatch):
@@ -56,10 +48,8 @@ def tmp_project(tmp_path, monkeypatch):
     env_dir = pr / "config" / "development"
     (env_dir / "extractors").mkdir(parents=True, exist_ok=True)
     (env_dir / "smtp").mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(vault_ops, "_extractors_dir",
-                        lambda: env_dir / "extractors")
-    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir",
-                        lambda: env_dir / "smtp")
+    monkeypatch.setattr(vault_ops, "_extractors_dir", lambda: env_dir / "extractors")
+    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "smtp")
     monkeypatch.setattr(vault_ops, "SECRETS_DIR", pr / "secrets")
     monkeypatch.setattr(vault_ops, "BACKUP_DIR", pr / "secrets" / "backups")
     monkeypatch.setattr(vault_ops, "LOG_FILE", pr / "secrets" / "logs" / "x.log")
@@ -78,14 +68,16 @@ def write_pass_cfg(tmp_project, env: str, secrets: list) -> None:
     """PT-040 4a: the config lives at <env-folder>/pass_mgr.yaml."""
     p = tmp_project / "config" / env / "pass_mgr.yaml"
     p.parent.mkdir(parents=True, exist_ok=True)
-    body = ("# header comment - must survive\n"
-            "version: 1\n"
-            "default_method: sops\n"
-            "methods:\n"
-            "  sops:\n"
-            "    binary: bin/sops-x\n"
-            "    age_key_file: ~/.dpl/keys/x\n"
-            "    encrypted_file: secrets/secrets.sops.yaml\n")
+    body = (
+        "# header comment - must survive\n"
+        "version: 1\n"
+        "default_method: sops\n"
+        "methods:\n"
+        "  sops:\n"
+        "    binary: bin/sops-x\n"
+        "    age_key_file: ~/.dpl/keys/x\n"
+        "    encrypted_file: secrets/secrets.sops.yaml\n"
+    )
     body += "secrets:\n" + "".join(f'  "{n}": {{}}\n' for n in secrets)
     p.write_text(body, encoding="utf-8")
 
@@ -96,6 +88,7 @@ def _env_dir(tmp_project, env: str) -> "Path":
 
 
 # ------------------------------------------------------------ arg parsing ---
+
 
 class TestArgumentParsing:
     """PT-040 4a contract: NO environment argument exists. The active
@@ -109,10 +102,8 @@ class TestArgumentParsing:
         # PT-046: fixed vocabulary only - scratch names must be legal
         env_dir = tmp_project / "config" / "development"
         env_dir.mkdir(parents=True, exist_ok=True)
-        (env_dir / "pass_mgr.yaml").write_text(
-            "version: 1\n", encoding="utf-8")
-        monkeypatch.setattr(vault_ops, "find_active_env_dir",
-                            lambda _cfg_dir: env_dir)
+        (env_dir / "pass_mgr.yaml").write_text("version: 1\n", encoding="utf-8")
+        monkeypatch.setattr(vault_ops, "find_active_env_dir", lambda _cfg_dir: env_dir)
 
     def _run(self, *args):
         return vault_ops.main(["vault.sh", *args])
@@ -139,9 +130,13 @@ class TestArgumentParsing:
 
     def test_flag_order_is_free(self, tmp_project, monkeypatch, capsys):
         seen = {}
-        monkeypatch.setattr(vault_ops, "cmd_scan",
-                            lambda env_dir, dry_run=False:
-                            seen.update(env_dir=env_dir, dry_run=dry_run))
+        monkeypatch.setattr(
+            vault_ops,
+            "cmd_scan",
+            lambda env_dir, dry_run=False: seen.update(
+                env_dir=env_dir, dry_run=dry_run
+            ),
+        )
         rc = self._run("--dry-run", "scan")
         assert rc == 0
         assert seen["dry_run"] is True
@@ -155,6 +150,7 @@ class TestArgumentParsing:
 
 
 # ------------------------------------------------------------ tree logic ----
+
 
 class TestTreeUtils:
     def test_flatten_nested(self):
@@ -179,9 +175,7 @@ class TestTreeUtils:
         assert vault_ops.merge_tree(base, extra)["ns"]["keep"] == "same"
 
     def test_prune_removes_empty_parents_recursively(self):
-        tree = {"live": "v",
-                "dead": {"child": {}},
-                "keeper": {"inner": "v"}}
+        tree = {"live": "v", "dead": {"child": {}}, "keeper": {"inner": "v"}}
         removed = vault_ops.prune_empty_namespaces(tree)
         assert "dead" in removed and "child" in removed
         assert "keeper" in tree and "dead" not in tree
@@ -194,33 +188,57 @@ class TestTreeUtils:
 
 # --------------------------------------------------------- credential refs --
 
+
 class TestDiscovery:
     def test_finds_refs_across_files(self, tmp_project):
-        write_extractor(tmp_project, "one.yaml", {
-            "ora_db": {"users": {"u1": {"credential_ref": "ora_db.u1.pw"}}}})
-        write_extractor(tmp_project, "two.yaml", {
-            "ad_x": {"users": {"u2": {"credential_ref": "ad_x.u2.pw"}}}})
+        write_extractor(
+            tmp_project,
+            "one.yaml",
+            {"ora_db": {"users": {"u1": {"credential_ref": "ora_db.u1.pw"}}}},
+        )
+        write_extractor(
+            tmp_project,
+            "two.yaml",
+            {"ad_x": {"users": {"u2": {"credential_ref": "ad_x.u2.pw"}}}},
+        )
         refs = vault_ops.discover_credential_refs()
         assert {r[0] for r in refs} == {"ora_db.u1.pw", "ad_x.u2.pw"}
 
     def test_user_without_ref_is_ignored(self, tmp_project):
-        write_extractor(tmp_project, "one.yaml", {
-            "ora_db": {"users": {"no_cred": {"role": "reader"}}}})
+        write_extractor(
+            tmp_project,
+            "one.yaml",
+            {"ora_db": {"users": {"no_cred": {"role": "reader"}}}},
+        )
         assert vault_ops.discover_credential_refs() == []
 
     def test_backslash_in_username_survives(self, tmp_project):
         # Real-world case: AD users like subd\support
-        write_extractor(tmp_project, "ad.yaml", {
-            "ad_atm": {"users": {"subd\\support":
-                          {"credential_ref": "ad_atm.subd_support.password"}}}})
+        write_extractor(
+            tmp_project,
+            "ad.yaml",
+            {
+                "ad_atm": {
+                    "users": {
+                        "subd\\support": {
+                            "credential_ref": "ad_atm.subd_support.password"
+                        }
+                    }
+                }
+            },
+        )
         refs = vault_ops.discover_credential_refs()
         assert refs[0][0] == "ad_atm.subd_support.password"
 
     def test_malformed_yaml_skips_file_without_crashing(self, tmp_project):
-        (tmp_project / "config" / "extractors" / "broken.yaml") \
-            .write_text("{ not: valid: yaml :", encoding="utf-8")
-        write_extractor(tmp_project, "good.yaml", {
-            "c": {"users": {"u": {"credential_ref": "c.u.pw"}}}})
+        (tmp_project / "config" / "extractors" / "broken.yaml").write_text(
+            "{ not: valid: yaml :", encoding="utf-8"
+        )
+        write_extractor(
+            tmp_project,
+            "good.yaml",
+            {"c": {"users": {"u": {"credential_ref": "c.u.pw"}}}},
+        )
         refs = vault_ops.discover_credential_refs()
         assert len(refs) == 1
 
@@ -231,23 +249,29 @@ class TestDiscovery:
 
 # ----------------------------------------------------------- cross-check ----
 
+
 class TestSecretMappingSync:
     """The three-place-consistency gap, closed and pinned by tests."""
 
     def test_sync_adds_missing_and_removes_stale(self, tmp_project, monkeypatch):
         write_pass_cfg(tmp_project, "development", ["ghost.secret"])
         monkeypatch.setattr("builtins.input", lambda _: "y")
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False
+        )
 
         cfg = yaml.safe_load(
-            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text())
+            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        )
         assert set(cfg["secrets"].keys()) == {"a.b.password"}
         # ghost.secret removed, a.b.password added
 
     def test_sync_preserves_content_above_sections(self, tmp_project, monkeypatch):
         write_pass_cfg(tmp_project, "development", [])
         monkeypatch.setattr("builtins.input", lambda _: "y")
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"n.v"}, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"n.v"}, dry_run=False
+        )
 
         text = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
         assert "# header comment - must survive" in text
@@ -258,29 +282,38 @@ class TestSecretMappingSync:
         write_pass_cfg(tmp_project, "development", ["ghost.secret"])
         before = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
         monkeypatch.setattr("builtins.input", lambda _: "n")
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False
+        )
         after = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
         assert before == after
 
     def test_sync_dry_run_touches_nothing(self, tmp_project):
         write_pass_cfg(tmp_project, "development", ["ghost.secret"])
         before = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=True)
-        assert (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text() \
-            == before
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=True
+        )
+        assert (
+            tmp_project / "config" / "development" / "pass_mgr.yaml"
+        ).read_text() == before
 
     def test_sync_silent_when_already_canonical(self, tmp_project, capsys):
         write_pass_cfg(tmp_project, "development", ["a.b.password"])
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False
+        )
         out = capsys.readouterr().out
         assert "CROSS-CHECK" not in out  # no noise when nothing to do
 
     def test_sync_appends_mapping_when_none_exists(self, tmp_project, monkeypatch):
         p = tmp_project / "config" / "development" / "pass_mgr.yaml"
-        p.parent.mkdir(parents=True, exist_ok=True)   # env folder must exist first
+        p.parent.mkdir(parents=True, exist_ok=True)  # env folder must exist first
         p.write_text("version: 1\ndefault_method: sops\n", encoding="utf-8")
         monkeypatch.setattr("builtins.input", lambda _: "y")
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), {"x.y"}, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), {"x.y"}, dry_run=False
+        )
         cfg = yaml.safe_load(p.read_text())
         assert set(cfg["secrets"].keys()) == {"x.y"}
 
@@ -289,13 +322,17 @@ class TestSecretMappingSync:
         write_pass_cfg(tmp_project, "development", [])
         monkeypatch.setattr("builtins.input", lambda _: "y")
         weird = {"ad.subd-support.password", "a'b.password"}
-        vault_ops.sync_secret_mapping(_env_dir(tmp_project, "development"), weird, dry_run=False)
+        vault_ops.sync_secret_mapping(
+            _env_dir(tmp_project, "development"), weird, dry_run=False
+        )
         cfg = yaml.safe_load(
-            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text())
+            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        )
         assert set(cfg["secrets"].keys()) == weird
 
 
 # -------------------------------------------------------------- regression --
+
 
 class TestRegressions:
     """One test per bug found live during this project. If one fails,
@@ -307,23 +344,23 @@ class TestRegressions:
         # value routed through the additions loop must be real. Here we
         # assert the API contract: unflatten inserts exactly what it is
         # given - so callers must only ever feed it prompted values.
-        assert vault_ops.unflatten({"a.b": "typed-value"})["a"]["b"] \
-            == "typed-value"
+        assert vault_ops.unflatten({"a.b": "typed-value"})["a"]["b"] == "typed-value"
 
     def test_fingerprint_is_stable_and_short(self):
         fp1 = vault_ops.fingerprint("name", "value")
         fp2 = vault_ops.fingerprint("name", "value")
         fp3 = vault_ops.fingerprint("name", "other")
         fp4 = vault_ops.fingerprint("other-name", "value")
-        assert fp1 == fp2                 # deterministic
-        assert len(fp1) == 16            # truncated by design
-        assert fp1 != fp3                 # value-sensitive
-        assert fp1 != fp4                 # name-salted
+        assert fp1 == fp2  # deterministic
+        assert len(fp1) == 16  # truncated by design
+        assert fp1 != fp3  # value-sensitive
+        assert fp1 != fp4  # name-salted
 
     def test_vault_header_has_do_not_edit_and_timestamp(self):
         for header in (vault_ops.fernet_header(), vault_ops.sops_header()):
             assert "DO NOT EDIT" in header
             assert "Last synced:" in header
+
 
 """Sync-behavior smoke tests for the fernet-canonical vault_ops.
 
@@ -339,6 +376,7 @@ Covers the five sync guarantees plus a full tool-side round trip:
 """
 
 # --------------------------------------------------------------- scaffolding --
+
 
 def install_project(monkeypatch, tmp_path):
     """Point every vault_ops path constant at a throwaway tree.
@@ -362,10 +400,8 @@ def install_project(monkeypatch, tmp_path):
         else:
             path.mkdir(parents=True, exist_ok=True)
     env_dir = root / "config" / "development"
-    monkeypatch.setattr(vault_ops, "_extractors_dir",
-                        lambda: env_dir / "extractors")
-    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir",
-                        lambda: env_dir / "smtp")
+    monkeypatch.setattr(vault_ops, "_extractors_dir", lambda: env_dir / "extractors")
+    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "smtp")
     (env_dir / "extractors").mkdir(parents=True, exist_ok=True)
     (env_dir / "smtp").mkdir(parents=True, exist_ok=True)
     return root
@@ -392,17 +428,22 @@ def fake_sops_cfg(root, *, binary_exists=True, vault_exists=False):
 
 # ------------------------------------------------------------------- tests ----
 
+
 class TestSopsMirrorSkipping:
     """Guarantee 1 & 2: missing sops prerequisites NEVER crash the flow."""
 
     def test_skip_when_binary_missing(self, monkeypatch, tmp_path, capsys):
         root = install_project(monkeypatch, tmp_path)
         _binary, key, _vault = fake_sops_cfg(root, binary_exists=False)
-        cfg = {"methods": {"sops": {
-            "binary": "secrets/sops",               # resolved via PROJECT_ROOT
-            "age_key_file": str(key),               # resolved via expanduser
-            "encrypted_file": "secrets/secrets.sops.yaml",
-        }}}
+        cfg = {
+            "methods": {
+                "sops": {
+                    "binary": "secrets/sops",  # resolved via PROJECT_ROOT
+                    "age_key_file": str(key),  # resolved via expanduser
+                    "encrypted_file": "secrets/secrets.sops.yaml",
+                }
+            }
+        }
         assert vault_ops.optional_sops_settings(cfg) is None
         out = capsys.readouterr().out
         assert "SYNC_SKIP" in out and "sops binary not present" in out
@@ -415,11 +456,15 @@ class TestSopsMirrorSkipping:
     def test_provisioned_when_all_present(self, monkeypatch, tmp_path, capsys):
         root = install_project(monkeypatch, tmp_path)
         _binary, key, _vault = fake_sops_cfg(root, vault_exists=True)
-        cfg = {"methods": {"sops": {
-            "binary": "secrets/sops",
-            "age_key_file": str(key),
-            "encrypted_file": "secrets/secrets.sops.yaml",
-        }}}
+        cfg = {
+            "methods": {
+                "sops": {
+                    "binary": "secrets/sops",
+                    "age_key_file": str(key),
+                    "encrypted_file": "secrets/secrets.sops.yaml",
+                }
+            }
+        }
         assert vault_ops.optional_sops_settings(cfg) is not None
         assert "SYNC_SKIP" not in capsys.readouterr().out
 
@@ -435,10 +480,14 @@ class TestCanonicalFernetPrerequisites:
 
     def test_missing_fernet_key_is_fatal(self, monkeypatch, tmp_path, capsys):
         install_project(monkeypatch, tmp_path)
-        cfg = {"methods": {"fernet": {
-            "key_file": "secrets/fernet.key",       # never written
-            "encrypted_file": "secrets/secrets.fernet.bin",
-        }}}
+        cfg = {
+            "methods": {
+                "fernet": {
+                    "key_file": "secrets/fernet.key",  # never written
+                    "encrypted_file": "secrets/secrets.fernet.bin",
+                }
+            }
+        }
         with pytest.raises(SystemExit):
             vault_ops.fernet_settings(cfg)
         assert "fernet key file missing" in capsys.readouterr().err
@@ -460,21 +509,28 @@ class TestMirrorDriftDetection:
 
         def boom(*a, **kw):
             raise SystemExit(1)  # simulate decrypt failure in sops_mirror_needed
+
         monkeypatch.setattr(vault_ops, "decrypt_sops_tree", boom)
         assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is True
 
     def test_drifted_mirror_needs_refresh(self, monkeypatch, tmp_path):
         root = install_project(monkeypatch, tmp_path)
         sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=True)
-        monkeypatch.setattr(vault_ops, "decrypt_sops_tree",
-                            lambda *a, **kw: {"oracle": {"scott": {"password": "OLD"}}})
+        monkeypatch.setattr(
+            vault_ops,
+            "decrypt_sops_tree",
+            lambda *a, **kw: {"oracle": {"scott": {"password": "OLD"}}},
+        )
         assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is True
 
     def test_in_sync_mirror_is_left_alone(self, monkeypatch, tmp_path):
         root = install_project(monkeypatch, tmp_path)
         sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=True)
-        monkeypatch.setattr(vault_ops, "decrypt_sops_tree",
-                            lambda *a, **kw: {"oracle": {"scott": {"password": "pw-one"}}})
+        monkeypatch.setattr(
+            vault_ops,
+            "decrypt_sops_tree",
+            lambda *a, **kw: {"oracle": {"scott": {"password": "pw-one"}}},
+        )
         assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is False
 
 
@@ -488,14 +544,16 @@ class TestSealIntegrity:
         with pytest.raises(SystemExit):
             vault_ops.seal_fernet_and_verify(key_file, target, {})
         assert "refusing to seal an empty" in capsys.readouterr().err
-        assert not target.exists()          # nothing was written
+        assert not target.exists()  # nothing was written
 
     def test_seal_then_decrypt_roundtrip_with_header(self, monkeypatch, tmp_path):
         root = install_project(monkeypatch, tmp_path)
         key_file = write_fernet_key(root)
         target = root / "secrets" / "secrets.fernet.bin"
-        tree = {"oracle": {"scott": {"password": "pw-one"}},
-                "ad_atm": {"subd_support": {"password": "pw-two"}}}
+        tree = {
+            "oracle": {"scott": {"password": "pw-one"}},
+            "ad_atm": {"subd_support": {"password": "pw-two"}},
+        }
 
         vault_ops.seal_fernet_and_verify(key_file, target, tree)
 
@@ -514,6 +572,7 @@ class TestSealIntegrity:
         envelope = json.loads(Fernet(key).decrypt(token_lines[0].encode()))
         assert envelope["version"] == vault_ops.FERNET_ENVELOPE_VERSION
         assert envelope["entries"] == vault_ops.flatten(tree)
+
 
 class TestSealEncoding:
     """Regression (2026-11-04): on Windows, text writes without an explicit
@@ -542,15 +601,17 @@ class TestCorruptAgeIdentity:
     produce a named, actionable refusal - not a raw UnicodeDecodeError
     buried in a traceback (office crash 2026-11-30)."""
 
-    def test_binary_age_key_fails_with_named_remedy(self, monkeypatch, tmp_path, capsys):
+    def test_binary_age_key_fails_with_named_remedy(
+        self, monkeypatch, tmp_path, capsys
+    ):
         install_project(monkeypatch, tmp_path)
         bad = tmp_path / "pipeline" / "secrets" / "age.key"
-        bad.write_bytes(b"AB\x90garbage\xff")          # byte 0x90 kills utf-8
+        bad.write_bytes(b"AB\x90garbage\xff")  # byte 0x90 kills utf-8
         with pytest.raises(SystemExit):
             vault_ops.recipient_from_identity(bad)
         out = capsys.readouterr().err
         assert "age.key" in out
-        assert "egenerate" in out                      # Re-/regenerate
+        assert "egenerate" in out  # Re-/regenerate
 
     def test_valid_identity_without_public_key_line_still_fails_cleanly(
         self, monkeypatch, tmp_path, capsys
@@ -565,7 +626,9 @@ class TestCorruptAgeIdentity:
     def test_valid_identity_yields_recipient(self, monkeypatch, tmp_path):
         install_project(monkeypatch, tmp_path)
         k = tmp_path / "pipeline" / "secrets" / "age.key"
-        k.write_text("# public key: age1zQ9test\nAGE-SECRET-KEY-1zz\n", encoding="ascii")
+        k.write_text(
+            "# public key: age1zQ9test\nAGE-SECRET-KEY-1zz\n", encoding="ascii"
+        )
         assert vault_ops.recipient_from_identity(k) == "age1zQ9test"
 
 
@@ -584,16 +647,18 @@ class TestTmpUnlinkNeverMasks:
             return real_unlink(self, *a, **k)
 
         monkeypatch.setattr(Path, "unlink", always_locked)
-        vault_ops._safe_unlink(victim)          # must NOT raise
+        vault_ops._safe_unlink(victim)  # must NOT raise
         # and the real failure path must still surface the primary error
         # (BLE001: the production teardown really does catch BaseException;
         # the test exercises that same contract, noqa scoped to this line)
         with pytest.raises(SystemExit):
             try:
                 raise RuntimeError("primary problem")
-            except BaseException:                       # noqa: BLE001
+            except BaseException:  # noqa: BLE001
                 vault_ops._safe_unlink(victim)
-                vault_ops.fail("failed while sealing; old vault left untouched: primary problem")
+                vault_ops.fail(
+                    "failed while sealing; old vault left untouched: primary problem"
+                )
         assert "primary problem" in capsys.readouterr().err
 
 
@@ -629,7 +694,7 @@ class TestStaleTmpSweep:
         corpses = [
             secrets / ".fernet-old.tmp",
             secrets / ".vault-old.sops.tmp",
-            secrets / ".vault-plain-old.yaml",   # plaintext leak class!
+            secrets / ".vault-plain-old.yaml",  # plaintext leak class!
         ]
         for c in corpses:
             self._aged(c, vault_ops.TMP_STALE_SECONDS + 60)
@@ -639,7 +704,7 @@ class TestStaleTmpSweep:
     def test_recent_tmp_files_are_never_touched(self, monkeypatch, tmp_path):
         secrets = self._install(monkeypatch, tmp_path)
         fresh = secrets / ".vault-live.sops.tmp"
-        self._aged(fresh, 1)     # just written - a live seal could own it
+        self._aged(fresh, 1)  # just written - a live seal could own it
         assert vault_ops._sweep_stale_tmp() == 0
         assert fresh.exists()
 
@@ -663,8 +728,8 @@ class TestStaleTmpSweep:
             return real_unlink(self, *a, **k)
 
         monkeypatch.setattr(Path, "unlink", always_locked)
-        assert vault_ops._sweep_stale_tmp() == 0   # swallowed, no raise
-        assert locked.exists()                      # next run retries
+        assert vault_ops._sweep_stale_tmp() == 0  # swallowed, no raise
+        assert locked.exists()  # next run retries
 
     def test_unrelated_files_are_ignored(self, monkeypatch, tmp_path):
         secrets = self._install(monkeypatch, tmp_path)

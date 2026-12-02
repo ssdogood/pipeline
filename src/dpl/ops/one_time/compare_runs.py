@@ -2,7 +2,7 @@
 """Compare two extraction-manifest folders for equivalence.
 
 Usage (from the pipeline root):
-    python scripts/compare_runs.py <baseline_dir> <candidate_dir>
+    python -m dpl.ops.one_time.compare_runs <baseline_dir> <candidate_dir>
 
     baseline_dir   manifest folder captured BEFORE the change
     candidate_dir  manifest folder produced by the NEW code, same day
@@ -12,12 +12,13 @@ Exit codes:
     1  fatal differences found
     2  usage or file error
 """
+
 from __future__ import annotations
 
 import json
 import sys
 
-from dpl.lib.manifest_compare import collect_manifests, compare
+from dpl.ops.one_time.manifest_compare import collect_manifests, compare
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,11 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     print()
 
     if fatal:
-        print(f"VERDICT: DIFFERENCES FOUND "
-              f"({len(fatal)} fatal, {len(notes)} note(s))")
+        print(f"VERDICT: DIFFERENCES FOUND ({len(fatal)} fatal, {len(notes)} note(s))")
         return 1
-    print(f"VERDICT: MATCH - manifests equivalent "
-          f"({len(notes)} note(s))")
+    print(f"VERDICT: MATCH - manifests equivalent ({len(notes)} note(s))")
     return 0
 
 

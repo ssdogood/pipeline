@@ -4,7 +4,7 @@ One-time-per-machine (and safe to re-run anytime) schema step, per the
 approved architecture design (FR-18): table creation does NOT happen on
 first open; it happens here, idempotently:
 
-    python scripts/init_history_db.py [--db PATH] [--settings FILE]
+    python -m dpl.ops.one_time.init_history_db [--db PATH] [--settings FILE]
 
   - Fresh machine: creates runs, table_runs, email_sends + WAL mode.
   - Deployed database: adds any missing tables (email_sends) without
@@ -25,7 +25,7 @@ from dpl.history.history_db import DbError, init_db, resolve_db_path
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python scripts/init_history_db.py",
+        prog="python -m dpl.ops.one_time.init_history_db",
         description="Create/upgrade the dpl history DB schema "
         "(idempotent; safe on fresh and deployed databases)",
     )

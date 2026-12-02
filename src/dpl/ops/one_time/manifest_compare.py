@@ -63,8 +63,7 @@ ENVELOPE_VOLATILE = ("run_id", "started_at", "finished_at")
 # table keys that can never match (or are new and absent in baselines)
 TABLE_VOLATILE = ("duration_sec", "attempts")
 # Part B summary counts - compared only when both sides have them
-SUMMARY_KEYS = ("tables_total", "tables_extracted", "tables_skipped",
-                "tables_failed")
+SUMMARY_KEYS = ("tables_total", "tables_extracted", "tables_skipped", "tables_failed")
 
 
 def _newest(folder: Path) -> Path | None:
@@ -110,8 +109,9 @@ def _norm_path(value: object) -> str | None:
     return str(value).replace("\\", "/")
 
 
-def compare(baseline: dict[str, dict],
-            candidate: dict[str, dict]) -> tuple[list[str], list[str]]:
+def compare(
+    baseline: dict[str, dict], candidate: dict[str, dict]
+) -> tuple[list[str], list[str]]:
     """Diff two {folder: envelope} mappings.
 
     Returns (fatal, notes). fatal empty <=> manifests equivalent.
@@ -131,61 +131,78 @@ def compare(baseline: dict[str, dict],
         # envelope substance
         for key in ("profile", "status", "load_date"):
             if b.get(key) != c.get(key):
-                fatal.append(f"[{folder}] envelope '{key}': "
-                             f"baseline={b.get(key)!r} "
-                             f"candidate={c.get(key)!r}")
+                fatal.append(
+                    f"[{folder}] envelope '{key}': "
+                    f"baseline={b.get(key)!r} "
+                    f"candidate={c.get(key)!r}"
+                )
         bpend = sorted(b.get("pending_tables") or [])
         cpend = sorted(c.get("pending_tables") or [])
         if bpend != cpend:
-            fatal.append(f"[{folder}] pending_tables differ: "
-                         f"baseline={bpend} candidate={cpend}")
+            fatal.append(
+                f"[{folder}] pending_tables differ: baseline={bpend} candidate={cpend}"
+            )
         bwrap = b.get("wrapper") or {}
         cwrap = c.get("wrapper") or {}
         if bwrap.get("exit_code") != cwrap.get("exit_code"):
-            fatal.append(f"[{folder}] wrapper exit_code: "
-                         f"baseline={bwrap.get('exit_code')!r} "
-                         f"candidate={cwrap.get('exit_code')!r}")
+            fatal.append(
+                f"[{folder}] wrapper exit_code: "
+                f"baseline={bwrap.get('exit_code')!r} "
+                f"candidate={cwrap.get('exit_code')!r}"
+            )
         for k in SUMMARY_KEYS:
             if k in b and k in c and b[k] != c[k]:
-                fatal.append(f"[{folder}] summary '{k}': "
-                             f"baseline={b[k]!r} candidate={c[k]!r}")
+                fatal.append(
+                    f"[{folder}] summary '{k}': baseline={b[k]!r} candidate={c[k]!r}"
+                )
 
         # table-level substance
         bt = {t.get("name"): t for t in b.get("tables") or []}
         ct = {t.get("name"): t for t in c.get("tables") or []}
         for name in sorted(set(bt) - set(ct)):
-            fatal.append(f"[{folder}] table '{name}' in baseline but "
-                         "MISSING in candidate")
+            fatal.append(
+                f"[{folder}] table '{name}' in baseline but MISSING in candidate"
+            )
         for name in sorted(set(ct) - set(bt)):
-            fatal.append(f"[{folder}] table '{name}' in candidate but "
-                         "ABSENT in baseline")
+            fatal.append(
+                f"[{folder}] table '{name}' in candidate but ABSENT in baseline"
+            )
 
         for name in sorted(set(bt) & set(ct)):
             tb, tc = bt[name], ct[name]
             for key in ("connection", "schema", "status"):
                 if tb.get(key) != tc.get(key):
-                    fatal.append(f"[{folder}] table '{name}': '{key}' "
-                                 f"differs: {tb.get(key)!r} vs "
-                                 f"{tc.get(key)!r}")
+                    fatal.append(
+                        f"[{folder}] table '{name}': '{key}' "
+                        f"differs: {tb.get(key)!r} vs "
+                        f"{tc.get(key)!r}"
+                    )
             berr, cerr = tb.get("error"), tc.get("error")
             if (berr is None) != (cerr is None):
-                fatal.append(f"[{folder}] table '{name}': error presence "
-                             f"differs: {berr!r} vs {cerr!r}")
+                fatal.append(
+                    f"[{folder}] table '{name}': error presence "
+                    f"differs: {berr!r} vs {cerr!r}"
+                )
             elif berr is not None and berr != cerr:
-                notes.append(f"[{folder}] table '{name}': error texts "
-                             "differ (both non-null)")
+                notes.append(
+                    f"[{folder}] table '{name}': error texts differ (both non-null)"
+                )
             for key in ("rows_read", "rows_written"):
                 bv, cv = tb.get(key), tc.get(key)
                 if bv != cv:
                     delta = ""
                     if isinstance(bv, int) and isinstance(cv, int):
                         delta = f" (delta {cv - bv:+d})"
-                    notes.append(f"[{folder}] table '{name}': {key} "
-                                 f"baseline={bv!r} candidate={cv!r}{delta}")
+                    notes.append(
+                        f"[{folder}] table '{name}': {key} "
+                        f"baseline={bv!r} candidate={cv!r}{delta}"
+                    )
             bp = _norm_path(tb.get("output_path"))
             cp = _norm_path(tc.get("output_path"))
             if bp != cp:
-                notes.append(f"[{folder}] table '{name}': output_path "
-                             f"differs after normalization: {bp!r} vs {cp!r}")
+                notes.append(
+                    f"[{folder}] table '{name}': output_path "
+                    f"differs after normalization: {bp!r} vs {cp!r}"
+                )
 
     return fatal, notes

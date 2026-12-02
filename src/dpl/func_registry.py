@@ -23,7 +23,7 @@ MODULES = (
     "common/pause.py",
     "common/pause_digest.py",
     "history/history_db.py",
-    "lib/manifest_compare.py",
+    "ops/one_time/manifest_compare.py",
     "stg/lib/session_pool.py",
     "stg/lib/write_parquet.py",
     "stg/lib/extraction_config.py",

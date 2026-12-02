@@ -33,7 +33,7 @@ counts, with 'paused' its own bucket at last.
 OWNERSHIP SPLIT (stage 3 refactor, 2026-11-10): dpl.history.history_db is
 the ONLY module touching sqlite3. This module KEEPS its ingest SQL and
 CLI; connections and pragmas come from open_db() there. Schema is
-installed by scripts/init_history_db.py (v2: includes one-time legacy
+installed by dpl.ops.one_time.init_history_db (v2: includes one-time legacy
 rename).
 """
 
@@ -302,7 +302,7 @@ def update_history(
             if "no such table" in str(exc):
                 raise RuntimeError(
                     f"history schema is not installed in {db_path}; run "
-                    f"'python scripts/init_history_db.py' once, then "
+                    f"'python -m dpl.ops.one_time.init_history_db' once, then "
                     f"retry"
                 ) from exc
             raise
