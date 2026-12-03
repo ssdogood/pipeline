@@ -242,6 +242,24 @@ class TestDiscovery:
         refs = vault_ops.discover_credential_refs()
         assert len(refs) == 1
 
+    def test_smtp_credentials_discovered_from_email_dir_flat(self, tmp_project):
+        # B-011b (CR-004): the scanner reads config/<env>/email/ FLAT
+        # (glob "*.yaml", no subfolders). Pin the contract: an smtp.yaml
+        # placed exactly where _templates/email/smtp.yaml now lives must
+        # be discovered. The B-011 nested smtp/smtp.yaml layout would
+        # have been invisible here.
+        (tmp_project / "config" / "development" / "email" / "smtp.yaml").write_text(
+            "connections:\n"
+            "  smtp:\n"
+            "    type: smtp\n"
+            "    users:\n"
+            "      relay:\n"
+            "        credential_ref: smtp.relay.password\n",
+            encoding="utf-8",
+        )
+        refs = vault_ops.discover_credential_refs()
+        assert refs == [("smtp.relay.password", "smtp.yaml", "smtp", "relay")]
+
     def test_missing_stg_dir(self, tmp_project):
         (tmp_project / "config" / "development" / "stg").rmdir()
         assert vault_ops.discover_credential_refs() == []
