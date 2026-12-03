@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# vault.sh - in-memory vault operations for pass_mgr.
+# vault.sh - in-memory vault operations for pass_mgr (Fernet-only, B-012).
 #
 # Usage (PT-040 4a - NO environment argument; discovery reads
 #        config/environment.yaml):
@@ -10,7 +10,8 @@
 # Policies enforced:
 #   - decrypted plaintext exists only in memory, never written to disk
 #   - values are never echoed, printed, or logged
-#   - atomic replacement of the vault file
+#   - atomic replacement of the vault file (Fernet is the sole vault
+#     mechanism since T-002 B-012; J-039 retired SOPS+Age)
 #   - verification round-trip before the old vault is replaced
 
 set -euo pipefail
@@ -43,4 +44,8 @@ if [ -z "$PYTHON_BIN" ]; then
     exit 1
 fi
 
-exec "$PYTHON_BIN" "$SCRIPT_DIR/scripts/vault_ops.py" "$@"
+# T-002 B-008 moved vault_ops into the dpl package; the shell hands
+# off to the module by path (PYTHONPATH includes src/ so the package
+# imports resolve exactly as the tests see them).
+export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PYTHON_BIN" "$SCRIPT_DIR/src/dpl/ops/operational/vault_ops.py" "$@"

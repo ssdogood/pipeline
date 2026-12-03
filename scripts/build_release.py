@@ -82,7 +82,7 @@ ROOT_FILE_ALLOWLIST = (
 SRC_PACKAGE_PREFIX = ("src", "dpl")
 
 #: bin/ ships exactly one file: the checksum manifest.
-BIN_MANIFEST_PATH = "bin/sops_manifest.txt"
+
 
 #: Test-kit contents: everything under tests/, plus the green scripts.
 KIT_WHOLE_DIR = "tests"
@@ -136,11 +136,10 @@ WHAT IS DELIBERATELY NOT IN THIS DIRECTORY
 1. TESTS. Test code never ships to production. That is a design rule
    of this project, not an omission.
 
-2. SOPS and age EXECUTABLES. bin/ contains only sops_manifest.txt -
+2. SOPS and age EXECUTABLES were RETIRED (J-039; T-002 B-012); bin/
+   ships empty.
    the SHA-256 checksums and official download URLs of the pinned
    tools. Fernet (pure Python) is the default encryption engine, so
-   this tree is fully usable without them. If you want SOPS support,
-   download the tools exactly as described in bin/sops_manifest.txt
    and let the checksum verify them.
 
 3. secrets/ and logs/ CONTENTS. These directories exist but are empty
@@ -236,7 +235,7 @@ environment (but NOT DPL_HOME).
        run_offline_tests.bat             (Windows)
 
 6. EXPECT THIS RESULT - GREEN, labelled (FERNET-ONLY):
-   every suite passes; the SOPS/Age-dependent tests are SKIPPED,
+   every suite passes; the vault tests are Fernet-only now,
    visibly listed, because the executables are not shipped.
    Two deviations mean different things:
      - a full-strength GREEN (no FERNET-ONLY label) means someone
@@ -261,6 +260,7 @@ helper scripts at the top level (vault.sh, setup_secrets.sh).
 # ---------------------------------------------------------------------------
 # Version stamp
 # ---------------------------------------------------------------------------
+
 
 def read_project_meta(project_root: Path) -> tuple[str, str]:
     """Return (name, version) from pyproject.toml.
@@ -288,6 +288,7 @@ def read_project_meta(project_root: Path) -> tuple[str, str]:
 # Classification engine - the heart of default-deny
 # ---------------------------------------------------------------------------
 
+
 def _hygiene_deny(parts: tuple[str, ...], suffix: str) -> bool:
     return "__pycache__" in parts or suffix in (".pyc", ".pyo")
 
@@ -309,9 +310,10 @@ def classify(rel: Path) -> tuple[bool, str]:
             return True, "src/dpl/ (package code)"
         return False, "src/ outside dpl/ (default-deny)"
     if top == "bin":
-        if rel.as_posix() == BIN_MANIFEST_PATH:
-            return True, "bin/sops_manifest.txt (executables never ship)"
-        return False, "bin/ executable (never bundled)"
+        # bin/ is EMPTY since the SOPS/Age retirement (J-039; T-002
+        # B-012) - no executables ship, nothing to bundle, but the
+        # directory itself stays legal in the tree.
+        return True, "bin/ (empty since SOPS retirement, B-012)"
     if rel.as_posix() in ROOT_FILE_ALLOWLIST:
         return True, "root file allowlist"
     return False, "default-deny"
@@ -348,9 +350,7 @@ def walk_classified(
         at_root = not rel_dir.parts
         if at_root:
             dirnames[:] = sorted(d for d in dirnames if d not in WALK_PRUNE_TOP)
-        dirnames[:] = sorted(
-            d for d in dirnames if d != "__pycache__"
-        )
+        dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
         for fname in sorted(filenames):
             rel = rel_dir / fname if not at_root else Path(fname)
             included, reason = classifier(rel)
@@ -363,6 +363,7 @@ def walk_classified(
 # Source-tree validation - fail before building, not after shipping
 # ---------------------------------------------------------------------------
 
+
 def validate_source_tree(project_root: Path) -> None:
     """Every allowlist entry (bundle AND kit) MUST exist in the repo."""
     missing: list[str] = []
@@ -371,7 +372,7 @@ def validate_source_tree(project_root: Path) -> None:
             missing.append(f"{entry}/")
     if not (project_root.joinpath(*SRC_PACKAGE_PREFIX)).is_dir():
         missing.append("src/dpl/")
-    for entry in (*ROOT_FILE_ALLOWLIST, BIN_MANIFEST_PATH):
+    for entry in ROOT_FILE_ALLOWLIST:
         if not (project_root / entry).is_file():
             missing.append(entry)
     if not (project_root / KIT_WHOLE_DIR).is_dir():
@@ -381,8 +382,7 @@ def validate_source_tree(project_root: Path) -> None:
             missing.append(entry)
     if missing:
         sys.exit(
-            "FATAL: allowlist entries missing from the repo:\n  "
-            + "\n  ".join(missing)
+            "FATAL: allowlist entries missing from the repo:\n  " + "\n  ".join(missing)
         )
 
 
@@ -390,9 +390,8 @@ def validate_source_tree(project_root: Path) -> None:
 # Staging (shared machinery)
 # ---------------------------------------------------------------------------
 
-def _copy_classified(
-    project_root: Path, staging_root: Path, classifier
-) -> list[Path]:
+
+def _copy_classified(project_root: Path, staging_root: Path, classifier) -> list[Path]:
     shipped_rel: list[Path] = []
     for rel, included, _reason in walk_classified(project_root, classifier):
         if not included:
@@ -479,6 +478,7 @@ def sha256_of(path: Path) -> str:
 # Archiving
 # ---------------------------------------------------------------------------
 
+
 def _sorted_staged_entries(staging_root: Path) -> list[tuple[Path, str]]:
     entries = []
     for p in staging_root.rglob("*"):
@@ -499,9 +499,11 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def build_tar_gz(staging_root: Path, out_path: Path, prefix: str) -> None:
-    with (out_path.open("wb") as raw,
-          gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz,
-          tarfile.open(fileobj=gz, mode="w|") as tf):
+    with (
+        out_path.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz,
+        tarfile.open(fileobj=gz, mode="w|") as tf,
+    ):
         for path, rel in _sorted_staged_entries(staging_root):
             tf.add(
                 str(path),
@@ -565,14 +567,14 @@ def _verify_archive_members(
         if name not in names_and_digests:
             problems.append(f"staged file missing from {label}: {name}")
     if problems:
-        sys.exit(
-            f"FATAL: {label} verification failed:\n  " + "\n  ".join(problems)
-        )
+        sys.exit(f"FATAL: {label} verification failed:\n  " + "\n  ".join(problems))
     return len(names_and_digests)
 
 
 def verify_tar_gz(
-    tar_path: Path, snapshot: dict[str, str], prefix: str,
+    tar_path: Path,
+    snapshot: dict[str, str],
+    prefix: str,
     scaffold_check: bool = True,
 ) -> int:
     with tarfile.open(tar_path, "r:gz") as tf:
@@ -589,14 +591,15 @@ def verify_tar_gz(
         # scaffold dirs, and demanding them there was a false FATAL
         # (2026-11-06). Default True = fail-closed for future callers.
         required = (
-            [f"{prefix}/{d}" for d in RUNTIME_SCAFFOLD_DIRS]
-            if scaffold_check else []
+            [f"{prefix}/{d}" for d in RUNTIME_SCAFFOLD_DIRS] if scaffold_check else []
         )
         return _verify_archive_members(seen, snapshot, required, "tar.gz", dirs)
 
 
 def verify_zip(
-    zip_path: Path, snapshot: dict[str, str], prefix: str,
+    zip_path: Path,
+    snapshot: dict[str, str],
+    prefix: str,
     scaffold_check: bool = True,
 ) -> int:
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -608,8 +611,7 @@ def verify_zip(
             else:
                 seen[name] = hashlib.sha256(zf.read(name)).hexdigest()
         required = (
-            [f"{prefix}/{d}/" for d in RUNTIME_SCAFFOLD_DIRS]
-            if scaffold_check else []
+            [f"{prefix}/{d}/" for d in RUNTIME_SCAFFOLD_DIRS] if scaffold_check else []
         )
         count = _verify_archive_members(seen, snapshot, required, "zip", dirs)
         green_arc = f"{prefix}/run_offline_tests.sh"
@@ -618,9 +620,7 @@ def verify_zip(
         if green_arc in seen:
             mode = (zf.getinfo(green_arc).external_attr >> 16) & 0o777
             if not mode & 0o111:
-                sys.exit(
-                    f"FATAL: {green_arc} lost its executable bit in zip"
-                )
+                sys.exit(f"FATAL: {green_arc} lost its executable bit in zip")
         return count
 
 
@@ -655,9 +655,7 @@ def _unpack_tar(tar_path: Path, dest: Path) -> None:
             tf.extractall(dest)
 
 
-def run_cleanroom(
-    room: Path, prefix: str, tar_path: Path, kit_tar_path: Path
-) -> str:
+def run_cleanroom(room: Path, prefix: str, tar_path: Path, kit_tar_path: Path) -> str:
     """Unpack bundle + kit overlays, certify with the kit's own script.
 
     Returns the pass/skip summary parsed from the transcript.
@@ -678,18 +676,27 @@ def run_cleanroom(
     #    AS dpl, else the clean room would certify the wrong tree.
     pre = subprocess.run(
         [sys.executable, "-c", PREFLIGHT_SNIPPET, str(bundle_dir / "src")],
-        capture_output=True, text=True, env=env, cwd=bundle_dir, timeout=120, check=False
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=bundle_dir,
+        timeout=120,
+        check=False,
     )
     if pre.returncode != 0:
         sys.exit("FATAL: clean-room preflight failed:\n" + (pre.stdout + pre.stderr))
     print(f"  clean   : preflight {pre.stdout.strip().splitlines()[-1]}")
 
-    # 2. The overlay's own green script. 600s slack: the sops-free tree
+    # 2. The overlay's own green script. 600s slack: the Fernet-only tree
     #    cannot hang on a binary, but Gatekeeper-class noise is free.
     proc = subprocess.run(
         [str(bundle_dir / "run_offline_tests.sh")],
-        check=False, capture_output=True, text=True, env=env,
-        cwd=bundle_dir, timeout=600,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=bundle_dir,
+        timeout=600,
     )
     transcript = proc.stdout + proc.stderr
 
@@ -703,8 +710,10 @@ def run_cleanroom(
     #    outcome. A bundle-shipped binary would flip this to
     #    full-strength GREEN - which here means a doctrine breach.
     if "GREEN" not in transcript:
-        sys.exit("FATAL: clean room passed but printed no GREEN banner:\n"
-                 + "\n".join(transcript.splitlines()[-20:]))
+        sys.exit(
+            "FATAL: clean room passed but printed no GREEN banner:\n"
+            + "\n".join(transcript.splitlines()[-20:])
+        )
     if "FERNET-ONLY" not in transcript:
         sys.exit(
             "FATAL: clean room was FULL-STRENGTH green, not FERNET-ONLY. "
@@ -719,6 +728,7 @@ def run_cleanroom(
 # ---------------------------------------------------------------------------
 # Reports
 # ---------------------------------------------------------------------------
+
 
 def dry_run(project_root: Path, verbose: bool) -> None:
     name, version = read_project_meta(project_root)
@@ -764,7 +774,8 @@ def stage_mode(project_root: Path, verbose: bool) -> int:
     kit_root = Path(tempfile.mkdtemp(prefix=f"dpl-{version}-kit-stage-"))
     shipped = build_staging(project_root, staging_root, version)
     _verify_staged(
-        staging_root, classify,
+        staging_root,
+        classify,
         allowed_fabricated={README_FIRST_NAME: "receiver instructions"},
         scaffold_dirs=RUNTIME_SCAFFOLD_DIRS,
     )
@@ -776,9 +787,11 @@ def stage_mode(project_root: Path, verbose: bool) -> int:
     print(f"  project : {name}")
     print(f"  version : {version}  (stamped from pyproject.toml)")
     print(f"  bundle  : {staging_root}")
-    print(f"    {len(shipped)} shipped files + {README_FIRST_NAME} "
-          f"+ {len(RUNTIME_SCAFFOLD_DIRS)} scaffold dirs w/ .gitkeep"
-          f"  ({payload:,} bytes shipped)")
+    print(
+        f"    {len(shipped)} shipped files + {README_FIRST_NAME} "
+        f"+ {len(RUNTIME_SCAFFOLD_DIRS)} scaffold dirs w/ .gitkeep"
+        f"  ({payload:,} bytes shipped)"
+    )
     print(f"  kit     : {kit_root}")
     print(f"    {kit_count} staged files (tests + green scripts)")
     print("  verify  : both staged trees re-checked against doctrine - OK")
@@ -800,6 +813,7 @@ def stage_mode(project_root: Path, verbose: bool) -> int:
 # Build mode (Phases 3+4)
 # ---------------------------------------------------------------------------
 
+
 def build_mode(project_root: Path, verbose: bool) -> int:
     name, version = read_project_meta(project_root)
     prefix = f"{name}-{version}"
@@ -812,7 +826,8 @@ def build_mode(project_root: Path, verbose: bool) -> int:
         # ---- stage & verify both trees -------------------------------
         shipped = build_staging(project_root, staging_root, version)
         _verify_staged(
-            staging_root, classify,
+            staging_root,
+            classify,
             allowed_fabricated={README_FIRST_NAME: "receiver instructions"},
             scaffold_dirs=RUNTIME_SCAFFOLD_DIRS,
         )
@@ -845,19 +860,15 @@ def build_mode(project_root: Path, verbose: bool) -> int:
         # false FATAL, 2026-11-06).
         verify_tar_gz(targets["tar"], bundle_snap, prefix)
         verify_zip(targets["zip"], bundle_snap, prefix)
-        verify_tar_gz(targets["kit_tar"], kit_snap, kit_prefix,
-                      scaffold_check=False)
-        verify_zip(targets["kit_zip"], kit_snap, kit_prefix,
-                   scaffold_check=False)
+        verify_tar_gz(targets["kit_tar"], kit_snap, kit_prefix, scaffold_check=False)
+        verify_zip(targets["kit_zip"], kit_snap, kit_prefix, scaffold_check=False)
 
         # ---- clean room: unpack, overlay, certify ----------------------
         counts = run_cleanroom(room, prefix, targets["tar"], targets["kit_tar"])
 
         # ---- SHA256SUMS over all four artifacts -----------------------
         sums_path = dist_dir / "SHA256SUMS"
-        lines = [
-            f"{sha256_of(p)}  {p.name}" for p in targets.values()
-        ]
+        lines = [f"{sha256_of(p)}  {p.name}" for p in targets.values()]
         sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     finally:
         shutil.rmtree(staging_root, ignore_errors=True)
@@ -867,8 +878,10 @@ def build_mode(project_root: Path, verbose: bool) -> int:
     print("dpl release bundle - BUILD COMPLETE & SELF-CERTIFIED")
     print(f"  project : {name}")
     print(f"  version : {version}  (stamped from pyproject.toml)")
-    print(f"  bundle  : {len(shipped)} shipped + {README_FIRST_NAME} + "
-          f"{len(RUNTIME_SCAFFOLD_DIRS)} scaffold dirs")
+    print(
+        f"  bundle  : {len(shipped)} shipped + {README_FIRST_NAME} + "
+        f"{len(RUNTIME_SCAFFOLD_DIRS)} scaffold dirs"
+    )
     print(f"  kit     : {len(kit_snap)} files (tests + green scripts)")
     print("  verify  : 4 archives reopened; every member hash-matched")
     print("  clean   : bundle unpacked + kit overlaid in a throwaway dir;")
@@ -877,8 +890,10 @@ def build_mode(project_root: Path, verbose: bool) -> int:
     print()
     print("Artifacts in dist/:")
     for p in targets.values():
-        print(f"  {p.name:<{len(prefix) + 13}} {p.stat().st_size:>10,} bytes  "
-              f"sha256 {sha256_of(p)[:16]}...")
+        print(
+            f"  {p.name:<{len(prefix) + 13}} {p.stat().st_size:>10,} bytes  "
+            f"sha256 {sha256_of(p)[:16]}..."
+        )
     print(f"  SHA256SUMS ({sums_path.stat().st_size} bytes)")
     print()
     print("Receiver-side check:  cd dist && shasum -a 256 -c SHA256SUMS")
@@ -892,6 +907,7 @@ def build_mode(project_root: Path, verbose: bool) -> int:
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="build_release.py",
@@ -900,14 +916,20 @@ def main(argv: list[str] | None = None) -> int:
             "clean-room self-certify. Phase 4: complete."
         ),
     )
-    parser.add_argument("--dry-run", action="store_true",
-                        help="inventory both artifacts, then exit")
-    parser.add_argument("--stage", action="store_true",
-                        help="stage and verify both trees, leave them for inspection")
-    parser.add_argument("--build", action="store_true",
-                        help="full build + clean-room self-certification")
-    parser.add_argument("-v", "--verbose", action="store_true",
-                        help="list every file")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="inventory both artifacts, then exit"
+    )
+    parser.add_argument(
+        "--stage",
+        action="store_true",
+        help="stage and verify both trees, leave them for inspection",
+    )
+    parser.add_argument(
+        "--build",
+        action="store_true",
+        help="full build + clean-room self-certification",
+    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="list every file")
     args = parser.parse_args(argv)
 
     validate_source_tree(PROJECT_ROOT)

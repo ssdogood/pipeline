@@ -1,3 +1,12 @@
+> **⚠ RETIRED SUBSYSTEM NOTICE (T-002 B-012, 2026-12-03):** SOPS + Age
+> are fully decommissioned (J-039). There are NO sops binaries, NO age
+> keys, NO sops mirror. Fernet is the whole and sole vault mechanism.
+> Sections below describing the sops mirror, `bin/` binaries, and
+> mixed-method configs are historical. A full rewrite lands with T-002
+> B-015. Operational truth today: `default_method: fernet`, one
+> `secrets/secrets.fernet.bin` vault per environment, `vault_ops scan`
+> maintains it.
+
 # pass_mgr Operations Guide
 
 **Audience:** New joiners, security reviewers, and anyone restoring the tooling on a fresh machine.  

@@ -39,13 +39,11 @@ from typing import Any
 
 from ._config import PassMgrConfig, load_config
 from ._errors import (
-    PassMgrBinaryMissingError,
     PassMgrConfigError,
     PassMgrDecryptError,
     PassMgrKeyFileMissingError,
     PassMgrProductionPolicyError,
     PassMgrSecretNotFoundError,
-    PassMgrVersionMismatchError,
 )
 from ._providers import PROVIDER_TYPES
 
@@ -69,11 +67,9 @@ __all__ = [
     "PassMgrError",
     "PassMgrConfigError",
     "PassMgrDecryptError",
-    "PassMgrBinaryMissingError",
     "PassMgrKeyFileMissingError",
     "PassMgrProductionPolicyError",
     "PassMgrSecretNotFoundError",
-    "PassMgrVersionMismatchError",
 ]
 # PassMgrError is re-exported too; keep the linters happy:
 from ._errors import PassMgrError
@@ -182,8 +178,7 @@ def get_secret(name: str) -> str:
         PassMgrConfigError / ProductionPolicyError: init() was skipped,
             or late config discovery - normally impossible after a
             successful init().
-        PassMgrBinaryMissingError / VersionMismatchError /
-            KeyFileMissingError / DecryptError: the deferred-cost failure
+        KeyFileMissingError / DecryptError: the deferred-cost failure
             modes, surfacing on FIRST access (lazy decryption).
     """
     if _dispatcher is None:

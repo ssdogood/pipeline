@@ -59,7 +59,7 @@ INSECURE_METHODS = frozenset({"plain"})
 #: is checked explicitly - do not infer from name suffixes (see the
 #: fernet.key_file incident: `.key_file` failed an `_key_file` suffix
 #: check and the tilde branch silently never fired).
-KEY_PATH_LABELS = frozenset({"sops.age_key_file", "fernet.key_file"})
+KEY_PATH_LABELS = frozenset({"fernet.key_file"})
 
 # --------------------------------------------------------------------------
 # Validated config object
@@ -303,7 +303,7 @@ def _validate(
             f"pass_mgr: insecure method(s) {sorted(insecure_referenced)} "
             f"referenced in the PRODUCTION config {config_path.name}. "
             f"This is refused at load time by design - production secrets "
-            f"must use sops (or fernet as fallback)."
+            f"must use fernet (the sole supported method)."
         )
 
     return PassMgrConfig(
@@ -327,7 +327,7 @@ def _validate(
 def _expand_tilde_for_keys(raw_value: str, what: str) -> str:
     """Expand leading ~ to the user's home directory.
 
-    Called ONLY for key-file paths (age_key_file, key_file).
+    Called ONLY for key-file paths (fernet.key_file).
     Returns the input unchanged if it doesn't start with ~.
     """
     if not isinstance(raw_value, str):
@@ -345,10 +345,9 @@ def _expand_tilde_for_keys(raw_value: str, what: str) -> str:
 def resolve_relative_path(raw_value: Any, what: str, base_dir: Path) -> Path:
     """Resolve a config-supplied path.
 
-    Key-file paths (age_key_file, key_file) may use ~/... - expanded to
-    the user's home, but the result must stay INSIDE home. Everything
-    else (binaries, vaults, manifest) must be relative and stay inside
-    the project tree, as before.
+    Key-file paths (fernet.key_file) may use ~/... - expanded to the
+    user's home, but the result must stay INSIDE home. Everything else
+    (vault files) must be relative and stay inside the project tree.
     """
     if not isinstance(raw_value, str) or not raw_value.strip():
         raise PassMgrConfigError(

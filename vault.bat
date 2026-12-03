@@ -7,7 +7,7 @@ rem  Usage:
 rem    vault list  <env>               print secret names (never values)
 rem    vault scan  <env> [--dry-run]    sync vaults to match config files
 rem
-rem  Policies enforced (inherited from scripts\vault_ops.py):
+rem  Policies enforced (inherited from dpl.ops.operational.vault_ops):
 rem    - decrypted plaintext exists only in memory, never written to disk
 rem    - values are never echoed, printed, or logged
 rem    - atomic replacement of the vault file
@@ -18,7 +18,7 @@ setlocal EnableExtensions
 
 set "SCRIPT_DIR=%~dp0"
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
-set "OPS_PY=%SCRIPT_DIR%\scripts\vault_ops.py"
+set "OPS_PY=%SCRIPT_DIR%\src\dpl\ops\operational\vault_ops.py"
 
 rem -------------------------------------------------------------------
 rem  Find a Python that has PyYAML. Same preference order as the other
@@ -65,6 +65,7 @@ rem  Hand over with ALL arguments unchanged (vault_ops.py owns parsing,
 rem  usage text, and exit codes). 'cmd /c wait' is implicit in a bat:
 rem  the child's exit code flows to the caller automatically because it
 rem  is the last command executed here.
+set "PYTHONPATH=%SCRIPT_DIR%\src;%PYTHONPATH%"
 "%PY%" %PYARGS% "%OPS_PY%" %*
 exit /b %errorlevel%
 
@@ -83,7 +84,7 @@ exit /b 1
 
 :no_script
 echo.
-echo VAULT ERROR: scripts\vault_ops.py not found at:
+echo VAULT ERROR: src\dpl\ops\operational\vault_ops.py not found at:
 echo   %OPS_PY%
 echo Your tree is incomplete - restore the scripts\ directory from git.
 echo.

@@ -5,7 +5,7 @@ own 67-test suite. Offline doctrine applies: everything runs in temp
 directories against fixture configs; no network; no real secrets.
 
 What is deliberately NOT tested here: anything that requires the
-real sops binary, the real age key, or the real vault - the library
+real key or the real vault - the library
 suite already covers the crypto round-trip. These tests cover the
 logic that burned us live: argument parsing, categorization, tree
 merging, pruning, and the config cross-check.
@@ -18,7 +18,6 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import ClassVar
 
 import pytest
 import yaml
@@ -71,12 +70,11 @@ def write_pass_cfg(tmp_project, env: str, secrets: list) -> None:
     body = (
         "# header comment - must survive\n"
         "version: 1\n"
-        "default_method: sops\n"
+        "default_method: fernet\n"
         "methods:\n"
-        "  sops:\n"
-        "    binary: bin/sops-x\n"
-        "    age_key_file: ~/.dpl/keys/x\n"
-        "    encrypted_file: secrets/secrets.sops.yaml\n"
+        "  fernet:\n"
+        "    key_file: secrets/fernet.key\n"
+        "    encrypted_file: secrets/secrets.fernet.bin\n"
     )
     body += "secrets:\n" + "".join(f'  "{n}": {{}}\n' for n in secrets)
     p.write_text(body, encoding="utf-8")
@@ -281,7 +279,7 @@ class TestSecretMappingSync:
             tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
         ).read_text()
         assert "# header comment - must survive" in text
-        assert "default_method: sops" in text
+        assert "default_method: fernet" in text
         assert "methods:" in text
 
     def test_sync_declined_leaves_file_untouched(self, tmp_project, monkeypatch):
@@ -321,7 +319,7 @@ class TestSecretMappingSync:
     def test_sync_appends_mapping_when_none_exists(self, tmp_project, monkeypatch):
         p = tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
         p.parent.mkdir(parents=True, exist_ok=True)  # env folder must exist first
-        p.write_text("version: 1\ndefault_method: sops\n", encoding="utf-8")
+        p.write_text("version: 1\ndefault_method: fernet\n", encoding="utf-8")
         monkeypatch.setattr("builtins.input", lambda _: "y")
         vault_ops.sync_secret_mapping(
             _env_dir(tmp_project, "development"), {"x.y"}, dry_run=False
@@ -371,21 +369,18 @@ class TestRegressions:
         assert fp1 != fp4  # name-salted
 
     def test_vault_header_has_do_not_edit_and_timestamp(self):
-        for header in (vault_ops.fernet_header(), vault_ops.sops_header()):
+        for header in (vault_ops.fernet_header(),):
             assert "DO NOT EDIT" in header
             assert "Last synced:" in header
 
 
 """Sync-behavior smoke tests for the fernet-canonical vault_ops.
 
-Covers the five sync guarantees plus a full tool-side round trip:
-  1. sops mirror skipped QUIETLY (SYNC_SKIP logged) when binary missing
-  2. sops mirror skipped when no sops config section exists
-  3. missing fernet section is a HARD failure (canonical, not optional)
-  4. mirror absent / unreadable / drifted  -> refresh needed
-  5. mirror already in sync -> not rewritten
-  6. seal refuses an empty tree (anti-wipe guard)
-  7. seal -> decrypt round trip through the real envelope format,
+Covers the sync guarantees plus a full tool-side round trip
+(Fernet-only since B-012; J-039 retired SOPS+Age):
+  1. missing fernet section is a HARD failure (canonical, not optional)
+  2. seal refuses an empty tree (anti-wipe guard)
+  3. seal -> decrypt round trip through the real envelope format,
      including the DO-NOT-EDIT header
 """
 
@@ -428,59 +423,7 @@ def write_fernet_key(root):
     return key_file
 
 
-def fake_sops_cfg(root, *, binary_exists=True, vault_exists=False):
-    binary = root / "secrets" / "sops"
-    if binary_exists:
-        binary.write_text("#!/bin/sh\nexit 0\n")
-    key = root / "secrets" / "age.key"
-    key.write_text("# public key: age1abc\nAGE-SECRET-KEY-xyz\n")
-    vault = root / "secrets" / "secrets.sops.yaml"
-    if vault_exists:
-        vault.write_text("# stub sops vault\n")
-    return binary, key, vault
-
-
 # ------------------------------------------------------------------- tests ----
-
-
-class TestSopsMirrorSkipping:
-    """Guarantee 1 & 2: missing sops prerequisites NEVER crash the flow."""
-
-    def test_skip_when_binary_missing(self, monkeypatch, tmp_path, capsys):
-        root = install_project(monkeypatch, tmp_path)
-        _binary, key, _vault = fake_sops_cfg(root, binary_exists=False)
-        cfg = {
-            "methods": {
-                "sops": {
-                    "binary": "secrets/sops",  # resolved via PROJECT_ROOT
-                    "age_key_file": str(key),  # resolved via expanduser
-                    "encrypted_file": "secrets/secrets.sops.yaml",
-                }
-            }
-        }
-        assert vault_ops.optional_sops_settings(cfg) is None
-        out = capsys.readouterr().out
-        assert "SYNC_SKIP" in out and "sops binary not present" in out
-
-    def test_skip_when_no_sops_section(self, monkeypatch, tmp_path, capsys):
-        install_project(monkeypatch, tmp_path)
-        assert vault_ops.optional_sops_settings({"methods": {}}) is None
-        assert "SYNC_SKIP" in capsys.readouterr().out
-
-    def test_provisioned_when_all_present(self, monkeypatch, tmp_path, capsys):
-        root = install_project(monkeypatch, tmp_path)
-        _binary, key, _vault = fake_sops_cfg(root, vault_exists=True)
-        cfg = {
-            "methods": {
-                "sops": {
-                    "binary": "secrets/sops",
-                    "age_key_file": str(key),
-                    "encrypted_file": "secrets/secrets.sops.yaml",
-                }
-            }
-        }
-        assert vault_ops.optional_sops_settings(cfg) is not None
-        assert "SYNC_SKIP" not in capsys.readouterr().out
 
 
 class TestCanonicalFernetPrerequisites:
@@ -505,47 +448,6 @@ class TestCanonicalFernetPrerequisites:
         with pytest.raises(SystemExit):
             vault_ops.fernet_settings(cfg)
         assert "fernet key file missing" in capsys.readouterr().err
-
-
-class TestMirrorDriftDetection:
-    """Guarantees 4 & 5: drift -> refresh; in sync -> leave alone."""
-
-    ENTRIES: ClassVar[dict] = {"oracle.scott.password": "pw-one"}
-
-    def test_absent_mirror_needs_refresh(self, monkeypatch, tmp_path):
-        root = install_project(monkeypatch, tmp_path)
-        sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=False)
-        assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is True
-
-    def test_unreadable_mirror_needs_refresh(self, monkeypatch, tmp_path):
-        root = install_project(monkeypatch, tmp_path)
-        sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=True)
-
-        def boom(*a, **kw):
-            raise SystemExit(1)  # simulate decrypt failure in sops_mirror_needed
-
-        monkeypatch.setattr(vault_ops, "decrypt_sops_tree", boom)
-        assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is True
-
-    def test_drifted_mirror_needs_refresh(self, monkeypatch, tmp_path):
-        root = install_project(monkeypatch, tmp_path)
-        sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=True)
-        monkeypatch.setattr(
-            vault_ops,
-            "decrypt_sops_tree",
-            lambda *a, **kw: {"oracle": {"scott": {"password": "OLD"}}},
-        )
-        assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is True
-
-    def test_in_sync_mirror_is_left_alone(self, monkeypatch, tmp_path):
-        root = install_project(monkeypatch, tmp_path)
-        sops_cfg = fake_sops_cfg(root, binary_exists=True, vault_exists=True)
-        monkeypatch.setattr(
-            vault_ops,
-            "decrypt_sops_tree",
-            lambda *a, **kw: {"oracle": {"scott": {"password": "pw-one"}}},
-        )
-        assert vault_ops.sops_mirror_needed(sops_cfg, self.ENTRIES) is False
 
 
 class TestSealIntegrity:
@@ -610,48 +512,12 @@ class TestSealEncoding:
 # ---------------------------------------------------------------------------
 
 
-class TestCorruptAgeIdentity:
-    """A non-UTF-8 age.key (binary garbage / wrong file over it) must
-    produce a named, actionable refusal - not a raw UnicodeDecodeError
-    buried in a traceback (office crash 2026-11-30)."""
-
-    def test_binary_age_key_fails_with_named_remedy(
-        self, monkeypatch, tmp_path, capsys
-    ):
-        install_project(monkeypatch, tmp_path)
-        bad = tmp_path / "pipeline" / "secrets" / "age.key"
-        bad.write_bytes(b"AB\x90garbage\xff")  # byte 0x90 kills utf-8
-        with pytest.raises(SystemExit):
-            vault_ops.recipient_from_identity(bad)
-        out = capsys.readouterr().err
-        assert "age.key" in out
-        assert "egenerate" in out  # Re-/regenerate
-
-    def test_valid_identity_without_public_key_line_still_fails_cleanly(
-        self, monkeypatch, tmp_path, capsys
-    ):
-        install_project(monkeypatch, tmp_path)
-        k = tmp_path / "pipeline" / "secrets" / "age.key"
-        k.write_text("AGE-SECRET-KEY-1abcdef\n", encoding="ascii")
-        with pytest.raises(SystemExit):
-            vault_ops.recipient_from_identity(k)
-        assert "public key" in capsys.readouterr().err
-
-    def test_valid_identity_yields_recipient(self, monkeypatch, tmp_path):
-        install_project(monkeypatch, tmp_path)
-        k = tmp_path / "pipeline" / "secrets" / "age.key"
-        k.write_text(
-            "# public key: age1zQ9test\nAGE-SECRET-KEY-1zz\n", encoding="ascii"
-        )
-        assert vault_ops.recipient_from_identity(k) == "age1zQ9test"
-
-
 class TestTmpUnlinkNeverMasks:
     """A locked tmp file during teardown must never replace the primary
     failure with PermissionError (office crash 2026-11-30)."""
 
     def test_locked_tmp_is_survived_silently(self, monkeypatch, tmp_path, capsys):
-        victim = tmp_path / "victim.sops.tmp"
+        victim = tmp_path / "victim.fernet.tmp"
         victim.write_text("x")
         real_unlink = Path.unlink
 
@@ -707,17 +573,16 @@ class TestStaleTmpSweep:
         secrets = self._install(monkeypatch, tmp_path)
         corpses = [
             secrets / ".fernet-old.tmp",
-            secrets / ".vault-old.sops.tmp",
             secrets / ".vault-plain-old.yaml",  # plaintext leak class!
         ]
         for c in corpses:
             self._aged(c, vault_ops.TMP_STALE_SECONDS + 60)
-        assert vault_ops._sweep_stale_tmp() == 3
+        assert vault_ops._sweep_stale_tmp() == 2
         assert not any(c.exists() for c in corpses)
 
     def test_recent_tmp_files_are_never_touched(self, monkeypatch, tmp_path):
         secrets = self._install(monkeypatch, tmp_path)
-        fresh = secrets / ".vault-live.sops.tmp"
+        fresh = secrets / ".fernet-live.tmp"
         self._aged(fresh, 1)  # just written - a live seal could own it
         assert vault_ops._sweep_stale_tmp() == 0
         assert fresh.exists()
@@ -732,7 +597,7 @@ class TestStaleTmpSweep:
 
     def test_locked_corpse_is_survived_and_left(self, monkeypatch, tmp_path):
         secrets = self._install(monkeypatch, tmp_path)
-        locked = secrets / ".vault-stuck.sops.tmp"
+        locked = secrets / ".fernet-stuck.tmp"
         self._aged(locked, vault_ops.TMP_STALE_SECONDS + 60)
         real_unlink = Path.unlink
 

@@ -13,7 +13,7 @@ import fnmatch
 
 from dpl.env.loader import SECRET_DIR
 
-ALLOWED_SECRET_FILES = frozenset({"secrets.fernet.bin", "secrets.sops.yaml"})
+ALLOWED_SECRET_FILES = frozenset({"secrets.fernet.bin"})
 ALLOWED_SECRET_FILES_PATTERN = "stg_keys-*.bin"
 ALLOWED_SECRET_DIRS = frozenset({"backups", "logs"})
 
@@ -43,7 +43,7 @@ def validate_secrets_layout() -> None:
     if offenders:
         raise ValueError(
             f"secrets/ contains unexpected entries: {offenders}. Only the "
-            f"vault files (secrets.fernet.bin, secrets.sops.yaml), the "
+            f"vault file (secrets.fernet.bin), the "
             f"staging key bin (stg_keys-<env>.bin, PT-048), and the "
             f"machine-managed dirs (backups/, logs/) may exist there. "
             f"Passwords now live in the vault - add or rotate them with: "

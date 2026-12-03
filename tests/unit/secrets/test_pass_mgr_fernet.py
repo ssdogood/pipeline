@@ -4,7 +4,7 @@ T6 - Fernet provider tests: round-trip, validation, and failure modes.
 WHAT THESE TESTS PROVE
 ======================
 The Fernet backup provider (certified fallback if the security team
-rejects SOPS) correctly decrypts its envelope, enforces the envelope
+Fernet-only since B-012) correctly decrypts its envelope, enforces the envelope
 format (version reserved for v2 rotation), refuses wrong keys and
 corrupted data with TYPED errors, and plays nicely with the dispatcher
 cache. Mirrors the SOPS failure-mode taxonomy exactly (design §5.2):
@@ -14,7 +14,7 @@ RUNS WITH NO BINARIES
 ======================
 Fernet is pure Python (the `cryptography` package, already installed in
 your dpl environment). So this file uses the `project_nobin` fixture -
-no sops, no age-keygen, no bin/ population required. This suite is
+no bin/ population required (binaries retired B-012). This suite is
 green-able on any machine at any bootstrap stage, exactly like the
 config suite.
 
@@ -58,7 +58,7 @@ def write_fernet_config(project, environment: str = "laptop", secrets=None) -> P
     """A config whose ONLY method is fernet - the fallback-alone shape.
 
     This is the exact config that would ship if the security team
-    rejects SOPS: nothing else is needed on the machine.
+    sole mechanism since B-012.
     """
     secrets = secrets or {
         "oracle.stg_pass": {},
@@ -175,7 +175,7 @@ class TestFailureModes:
     def test_wrong_key_raises_decrypt_error(self, project_nobin, flat_sample_entries):
         # THE canonical 'wrong master key' failure: a key minted AFTER
         # the envelope was sealed can never open it. Must surface as
-        # PassMgrDecryptError, exactly like SOPS would - the taxonomy is
+        # PassMgrDecryptError, matching the shared taxonomy - the taxonomy is
         # symmetric by design (§5.2).
         project_nobin.add_fernet_envelope(flat_sample_entries)
         write_fernet_config(project_nobin)
@@ -397,7 +397,7 @@ class TestCacheBehaviour:
 
 
 # ---------------------------------------------------------------------------
-# Provider-constructor validation (mirrors the SOPS section checks)
+# Provider-constructor validation (section checks formerly sharedcks)
 # ---------------------------------------------------------------------------
 
 

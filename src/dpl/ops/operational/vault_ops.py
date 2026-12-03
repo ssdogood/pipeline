@@ -14,31 +14,23 @@ ARCHITECTURE (fernet-canonical):
     - The FERNET vault is canonical. scan maintains it unconditionally.
       Fernet has no external dependencies (baked into the Python
       environment), so secret maintenance works on any machine with
-      Python + `cryptography`.
-    - The SOPS vault is an opportunistic MIRROR. It is refreshed only
-      when the sops binary and age identity are present on this machine.
-      Any missing prerequisite -> quiet skip, logged as SYNC_SKIP.
-      Sync is one-way: fernet -> sops, always. sops presence is never
-      required for the primary flow.
-    - default_method in config decides which vault the PIPELINE reads
-      at runtime; scan always treats fernet as the source of truth.
+      Python + `cryptography`. Fernet is the sole vault mechanism
+      (J-039; SOPS+Age retired in T-002 B-012).
+    - default_method in config names the vault the PIPELINE reads at
+      runtime; scan always treats fernet as the source of truth.
 
 POLICY (enforced by design):
     - There is NO fragment file. No human ever authors a plaintext
       secret file. Passwords enter only through the masked prompt
-      (getpass) and are held in memory.
-    - The ONLY plaintext ever written to disk is the short-lived
-      internal temp file sops requires (sops v3.13.3 cannot read
-      stdin). It is created at 0600 inside secrets/ (gitignored),
-      overwritten with garbage and unlinked immediately after
-      encryption - lifetime is sub-second, same process.
+      (getpass) and are held in memory. Nothing plaintext is ever
+      written to disk.
     - Candidate vaults are verified before the old file is replaced
-      (atomic os.replace after verification), for BOTH methods.
+      (atomic os.replace after verification).
     - Values are never printed or logged. Logs contain names,
       actions, timestamps, and one-way fingerprints only.
-    - Both vault files carry the machine-generated DO-NOT-EDIT header,
-      re-applied on every seal/sync.
-    - Backups (encrypted copies) keep the last 3 versions of EACH
+    - The vault file carries the machine-generated DO-NOT-EDIT
+      header, re-applied on every seal.
+    - Backups (encrypted copies) keep the last 3 versions of the
       vault under secrets/backups/.
     - The `secrets:` mapping in <env-folder>/pass_mgr.yaml is
       machine-managed (see sync_secret_mapping).
@@ -53,7 +45,6 @@ import os
 import re
 import secrets
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -87,7 +78,6 @@ SECRETS_DIR = PROJECT_ROOT / "secrets"
 BACKUP_DIR = SECRETS_DIR / "backups"
 LOG_FILE = SECRETS_DIR / "logs" / "dpl_pass_mgr.log"
 
-SOPS_TIMEOUT_SECONDS = 10
 MAX_BACKUPS = 3
 
 # Must match FERNET_ENVELOPE_VERSION in src/dpl/secrets/_providers.py.
@@ -169,8 +159,7 @@ def _sweep_stale_tmp() -> int:
     now = time.time()
     swept = 0
     targets = [
-        (SECRETS_DIR, pat)
-        for pat in (".fernet-*.tmp", ".vault-*.sops.tmp", ".vault-plain-*.yaml")
+        (SECRETS_DIR, pat) for pat in (".fernet-*.tmp", ".vault-plain-*.yaml")
     ] + [(CONFIG_DIR, "*.yaml.tmp"), (CONFIG_DIR, "*.tmp")]
     for folder, pattern in targets:
         if not folder.is_dir():
@@ -270,68 +259,6 @@ def fernet_settings(cfg: dict):
 
     encrypted_file = PROJECT_ROOT / fernet["encrypted_file"]
     return key_file, encrypted_file
-
-
-def optional_sops_settings(cfg: dict):
-    """MIRROR vault settings, or None when sops is not provisioned on
-    this machine. Never crashes the flow: every missing prerequisite is
-    a quiet skip, logged as SYNC_SKIP so drift is visible in the audit
-    trail."""
-    sops = (cfg.get("methods") or {}).get("sops")
-    if not isinstance(sops, dict):
-        log_action(
-            "SYNC_SKIP", "no sops method section in config - sops mirror not maintained"
-        )
-        return None
-
-    binary = PROJECT_ROOT / sops["binary"]
-    key_file = Path(sops["age_key_file"]).expanduser()
-    encrypted_file = PROJECT_ROOT / sops["encrypted_file"]
-
-    if not binary.is_file():
-        log_action(
-            "SYNC_SKIP",
-            f"sops binary not present at {binary} - sops mirror not maintained",
-        )
-        return None
-    if not key_file.is_file():
-        log_action(
-            "SYNC_SKIP",
-            f"age identity not present at {key_file} - sops mirror not maintained",
-        )
-        return None
-
-    return binary, key_file, encrypted_file
-
-
-def recipient_from_identity(key_file: Path) -> str:
-    """Extract the public key (age1...) from an age identity file."""
-    # An age identity is ASCII. Bytes 0x80-0xFF here mean the file is
-    # NOT an identity at all (binary garbage, wrong file copied over
-    # it, or corruption) - a UnicodeDecodeError buried in a traceback
-    # is useless to an operator; name the file and the remedy instead.
-    try:
-        text = key_file.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        fail(
-            f"age identity file {key_file} is not valid UTF-8 text - it is "
-            f"corrupted or not an age key at all. Regenerate it with "
-            f"setup_secrets.sh (create a NEW identity, then re-share "
-            f"secrets encrypted to the new recipient)"
-        )
-    for line in text.splitlines():
-        lowered = line.lower()
-        if lowered.startswith("#") and "public key:" in lowered:
-            for token in line.replace(":", " ").split():
-                if token.startswith("age1"):
-                    return token
-    fail(
-        f"could not find a public key (age1...) inside {key_file}; "
-        f"regenerate with ./setup_secrets.sh"
-    )
-
-
-# ------------------------------------------------------------- tree utils ---
 
 
 def flatten(tree: dict, prefix: str = "") -> dict:
@@ -651,174 +578,6 @@ def seal_fernet_and_verify(key_file: Path, target: Path, tree: dict) -> Path:
         )
 
 
-# ------------------------------------------------------------- sops I/O ------
-
-
-def run_sops(binary: Path, args, *, env_extra=None, stdin_data=None) -> str:
-    env = os.environ.copy()
-    if env_extra:
-        env.update(env_extra)
-    try:
-        proc = subprocess.run(
-            [str(binary), *args],
-            input=stdin_data,
-            capture_output=True,
-            text=True,
-            timeout=SOPS_TIMEOUT_SECONDS,
-            env=env,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        fail(
-            f"sops did not respond within {SOPS_TIMEOUT_SECONDS}s - "
-            f"verify the binary per the guide, then retry"
-        )
-    if proc.returncode != 0:
-        detail = proc.stderr.strip() or proc.stdout.strip() or "(no output)"
-        fail(f"sops exited with status {proc.returncode}: {detail}")
-    return proc.stdout
-
-
-def encrypt_tree(binary: Path, recipient: str, tree: dict) -> str:
-    """Encrypt a nested secret tree for the sops MIRROR.
-
-    sops v3.13.3 cannot read plaintext from stdin ('-' is treated as a
-    literal filename), so plaintext must pass through a short-lived temp
-    file. Mitigations: created inside secrets/ (already gitignored),
-    0600 permissions, .yaml suffix for mode sniffing, overwritten with
-    garbage and unlinked immediately after encryption - all within the
-    same process invocation.
-    """
-    plaintext_yaml = yaml.safe_dump(tree, sort_keys=True, default_flow_style=False)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=SECRETS_DIR, prefix=".vault-plain-", suffix=".yaml"
-    )
-    os.close(fd)  # close raw descriptor; file is reopened by path below
-    plaintext_file = Path(tmp_name)
-    try:
-        with open(plaintext_file, "w", encoding="utf-8") as fh:
-            fh.write(plaintext_yaml)
-        os.chmod(plaintext_file, 0o600)
-        return run_sops(
-            binary,
-            [
-                "--encrypt",
-                "--age",
-                recipient,
-                "--input-type",
-                "yaml",
-                str(plaintext_file),
-            ],
-        )
-    finally:
-        try:
-            with open(plaintext_file, "w") as fh:
-                fh.write("x" * 64)
-            plaintext_file.unlink()
-        except OSError:
-            pass
-
-
-def sops_header() -> str:
-    """The human-readable warning prepended to every sops mirror vault."""
-    stamped = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    return (
-        "# ============================================================================\n"
-        "# AUTO-CREATED SECRET VAULT (SOPS) - DO NOT EDIT MANUALLY\n"
-        "# ============================================================================\n"
-        "# This file is machine-managed and DERIVED: every value here is a\n"
-        "# copy of the canonical Fernet vault. Manage secrets ONLY via:\n"
-        "#     ./vault.sh scan         (add / rotate / delete secrets)\n"
-        "#     ./vault.sh list         (see which secret names exist)\n"
-        "# Manual edits will be overwritten by the next scan and may\n"
-        "# corrupt the vault. The contents below are ciphertext; values\n"
-        "# cannot be recovered without the age identity file.\n"
-        f"# Last synced: {stamped}\n"
-        "# ============================================================================\n"
-    )
-
-
-def decrypt_sops_tree(binary: Path, key_file: Path, vault_file: Path) -> dict:
-    """Decrypt the sops mirror into a nested tree, in memory."""
-    if not vault_file.is_file():
-        return {}
-    text = run_sops(
-        binary,
-        ["--decrypt", "--input-type", "yaml", "--output-type", "yaml", str(vault_file)],
-        env_extra={"SOPS_AGE_KEY_FILE": str(key_file)},
-    )
-    return yaml.safe_load(text) or {}
-
-
-def seal_sops_and_verify(
-    binary: Path, key_file: Path, target: Path, tree: dict
-) -> Path:
-    """Encrypt tree for the sops mirror, verify the candidate decrypts
-    correctly, back up the old vault, THEN atomically replace it."""
-    expected_entries = flatten(tree)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=target.parent, prefix=".vault-", suffix=".sops.tmp"
-    )
-    candidate = Path(tmp_name)
-    try:
-        ciphertext = encrypt_tree(binary, recipient_from_identity(key_file), tree)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(sops_header())
-            fh.write(ciphertext)
-
-        reopened = run_sops(
-            binary,
-            [
-                "--decrypt",
-                "--input-type",
-                "yaml",
-                "--output-type",
-                "yaml",
-                str(candidate),
-            ],
-            env_extra={"SOPS_AGE_KEY_FILE": str(key_file)},
-        )
-        reopened_entries = flatten(yaml.safe_load(reopened) or {})
-        if reopened_entries != expected_entries:
-            raise RuntimeError(
-                f"verification mismatch: expected {sorted(expected_entries)}, "
-                f"got {sorted(reopened_entries)}"
-            )
-
-        if target.is_file():
-            create_backup(target)
-
-        os.replace(candidate, target)
-        log_action("WRITE", f"sops mirror updated: {target}")
-        return target
-    except SystemExit:
-        _safe_unlink(candidate)
-        raise
-    except BaseException:  # noqa: BLE001 - same teardown contract as fernet seal
-        _safe_unlink(candidate)
-        fail(
-            f"failed while sealing the sops mirror; old vault left "
-            f"untouched: {sys.exc_info()[1]}"
-        )
-
-
-def sops_mirror_needed(sops_cfg, flat_entries: dict) -> bool:
-    """True when the sops mirror is absent, unreadable, or differs from
-    the canonical entries (name OR value). An unreadable mirror is
-    refreshed wholesale - the canonical vault is always trusted."""
-    _, _, sops_vault_file = sops_cfg
-    if not sops_vault_file.is_file():
-        return True
-    try:
-        existing = flatten(decrypt_sops_tree(*sops_cfg))
-    except SystemExit:
-        return True  # unreadable / wrong key / corrupt -> re-seal fresh
-    return existing != flat_entries
-
-
-# --------------------------------------------------------------- backups -----
-
-
 def prune_backups(basename: str) -> None:
     """Keep only the newest MAX_BACKUPS copies of ONE vault file."""
     backups = sorted(BACKUP_DIR.glob(f"{basename}.*"))
@@ -862,19 +621,16 @@ def cmd_list(env_dir) -> None:
 
 def cmd_scan(env_dir, dry_run: bool = False) -> None:
     """Declarative sync: extractor configs are the source of truth; the
-    fernet vault (canonical) and the sops vault (mirror) are
-    implementations. Flow: cross-check config mapping -> discover ->
-    categorize -> prompt -> confirm -> backup -> write fernet -> mirror
-    to sops when provisioned. Nothing is written until the final
-    confirmation, so Ctrl-C during password entry is a clean abort."""
+    fernet vault is the sole implementation (J-039; SOPS+Age retired
+    in T-002 B-012). Flow: cross-check config mapping -> discover ->
+    categorize -> prompt -> confirm -> backup -> write fernet. Nothing
+    is written until the final confirmation, so Ctrl-C during
+    password entry is a clean abort."""
     log_action("SCAN_START", f"env_dir={env_dir}, dry_run={dry_run}")
     cfg = load_env_config(env_dir)
 
     # Canonical vault - hard prerequisites, no skipping.
     fernet_key, fernet_vault = fernet_settings(cfg)
-
-    # Mirror vault - every missing prerequisite is a quiet skip.
-    sops_cfg = optional_sops_settings(cfg)
 
     refs = discover_credential_refs()
     required_paths = {r[0] for r in refs}
@@ -915,10 +671,6 @@ def cmd_scan(env_dir, dry_run: bool = False) -> None:
     print(f"{'=' * 60}")
     print(f"\nDiscovered {len(required_paths)} credential_ref(s) in config")
     print(f"Fernet vault (canonical) holds {len(existing_paths)} secret(s)")
-    if sops_cfg:
-        print("SOPS mirror: provisioned - will be refreshed if it drifts")
-    else:
-        print("SOPS mirror: not provisioned on this machine (skipped, logged)")
 
     if new_paths:
         print(f"\n--- NEW SECRETS TO ADD ({len(new_paths)}) ---")
@@ -1039,27 +791,17 @@ def cmd_scan(env_dir, dry_run: bool = False) -> None:
             create_backup(fernet_vault)
             fernet_vault.unlink()
             log_action("RETIRED", f"fernet vault removed: {fernet_vault}")
-        mirror_file = sops_cfg[2] if sops_cfg else None
-        if mirror_file and mirror_file.is_file():
-            create_backup(mirror_file)
-            mirror_file.unlink()
-            log_action("RETIRED", f"sops mirror removed: {mirror_file}")
         print("\nVault retired. Backups retained in secrets/backups/.")
         log_action("SCAN_COMPLETE", "vault retired - all secrets removed")
         return
 
-    mirror_needed = sops_mirror_needed(sops_cfg, flat_final) if sops_cfg else False
-
     # Summary and final confirmation
     fernet_changed = bool(additions or updates or deletions or cleaned)
-    if not fernet_changed and not mirror_needed:
+    if not fernet_changed:
         print(f"\n{'=' * 60}")
         print("NO CHANGES REQUIRED")
         print(f"{'=' * 60}")
-        print(
-            "Fernet vault matches the config declarations, and the sops "
-            "mirror is in sync."
-        )
+        print("Fernet vault matches the config declarations.")
         return
 
     print(f"\n{'=' * 60}")
@@ -1071,12 +813,6 @@ def cmd_scan(env_dir, dry_run: bool = False) -> None:
     print(f"Cleanup:    {len(cleaned)} empty namespace(s) removed")
     print(f"Unchanged:  {len(existing_and_needed) - len(updates)}")
     print(f"Fernet vault:  {'will be rewritten' if fernet_changed else 'unchanged'}")
-    if sops_cfg:
-        print(
-            f"SOPS mirror:   {'will be refreshed' if mirror_needed else 'already in sync'}"
-        )
-    else:
-        print("SOPS mirror:   skipped on this machine (see SYNC_SKIP in log)")
 
     print(
         f"\nReady to write. A backup of each rewritten vault will be "
@@ -1093,10 +829,6 @@ def cmd_scan(env_dir, dry_run: bool = False) -> None:
     else:
         log_action("SKIP_WRITE", "fernet vault unchanged - not rewritten")
 
-    if sops_cfg and mirror_needed:
-        seal_sops_and_verify(sops_cfg[0], sops_cfg[1], sops_cfg[2], final_tree)
-        log_action("SYNC_SOPS", "sops mirror refreshed from canonical vault")
-
     for path in deletions:
         log_action("DELETE", f"removed from vault: {path}")
 
@@ -1109,8 +841,7 @@ def cmd_scan(env_dir, dry_run: bool = False) -> None:
         "SCAN_COMPLETE",
         f"added={len(additions)}, updated={len(updates)}, "
         f"deleted={len(deletions)}, cleaned={len(cleaned)}, "
-        f"final_count={len(final_names)}, "
-        f"sops_mirror={'refreshed' if (sops_cfg and mirror_needed) else ('in_sync' if sops_cfg else 'skipped')}",
+        f"final_count={len(final_names)}",
     )
 
 

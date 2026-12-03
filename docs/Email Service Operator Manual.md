@@ -380,7 +380,7 @@ plus run-notify and timestamp-verifier tests — the service cannot ship
 with a regression its suite catches. Integration tests (live drill, LDAP,
 Oracle) are deselected by default (`pytest` runs `-m 'not integration'`);
 the current precondition is **351 passed, 7 deselected**. The receiver's
-test kit runs the same suites minus SOPS-binary-dependent ones: GREEN
+test kit runs the same suites (Fernet-only vault, SOPS retired B-012) ones: GREEN
 (FERNET-ONLY), 326 passed, 25 skipped.
 
 Known, accepted imperfections: the package docstring's quick-start

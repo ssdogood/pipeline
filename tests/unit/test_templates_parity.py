@@ -255,17 +255,16 @@ def test_example_wrapper_config_valid_shape():
 def test_example_pass_mgr_structure_valid():
     raw = _yaml_sections(EXAMPLE_DIR / "secrets" / "pass_mgr.yaml")
     assert raw["version"] == 1
-    assert raw["default_method"] in ("fernet", "sops")
-    assert set(raw["methods"]) == {"fernet", "sops"}
-    for m in ("fernet", "sops"):
-        assert raw["methods"][m], f"methods.{m} must not be empty"
+    assert raw["default_method"] == "fernet"
+    assert set(raw["methods"]) == {"fernet"}
+    assert raw["methods"]["fernet"], "methods.fernet must not be empty"
 
 
 def test_template_pass_mgr_structure_valid():
     raw = _yaml_sections(TEMPLATES_DIR / "secrets" / "pass_mgr.yaml")
     assert raw["version"] == 1
-    assert raw["default_method"] == "REPLACE_ME_FERNET_OR_SOPS"
-    assert set(raw["methods"]) == {"fernet", "sops"}
+    assert raw["default_method"] == "REPLACE_ME_FERNET"
+    assert set(raw["methods"]) == {"fernet"}
 
 
 def test_template_pipe_skeleton_has_both_connection_families():

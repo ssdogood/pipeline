@@ -173,9 +173,9 @@ def test_example_settings_spans_all_sections():
 
 def test_example_pass_mgr_structurally_valid_without_real_values():
     pm = _load(CONFIG / "_example" / "secrets" / "pass_mgr.yaml")
-    assert pm["default_method"] in ("fernet", "sops")
+    assert pm["default_method"] == "fernet"
     methods = pm["methods"]
-    assert {"fernet", "sops"} <= set(methods)
+    assert {"fernet"} <= set(methods)
     assert all(isinstance(v, dict) for v in methods.values())
 
 

@@ -25,14 +25,6 @@ class PassMgrSecretNotFoundError(PassMgrError):
     """Requested secret name does not exist in the loaded vault."""
 
 
-class PassMgrBinaryMissingError(PassMgrError):
-    """Required external binary (sops) not found at configured path."""
-
-
-class PassMgrVersionMismatchError(PassMgrError):
-    """External binary version does not match pinned version in manifest."""
-
-
 class PassMgrKeyFileMissingError(PassMgrError):
     """Required key/identity file not found at configured path."""
 
