@@ -59,7 +59,7 @@ from dpl.email.result import (
     SendResult,
 )
 from dpl.email.transport import _write_history, deliver_email
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 log = get_run_logger("dpl.email.api")
 

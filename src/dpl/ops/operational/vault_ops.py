@@ -1130,6 +1130,12 @@ Options:
 
 
 def main(argv) -> int:
+    # T-002 B-010: unified ops stream — non-run activity logs
+    # to logs/ops/ops.log in addition to console/errors.
+    from dpl.logging import attach_ops_stream
+
+    attach_ops_stream()
+
     args = argv[1:]
     flags = [a for a in args if a.startswith("-")]
     positional = [a for a in args if not a.startswith("-")]

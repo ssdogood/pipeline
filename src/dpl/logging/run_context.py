@@ -1,0 +1,125 @@
+"""dpl.logging.run_context — the per-run and ops log layers (T-002 B-010).
+
+NEW code (not a move): implements the owner-approved log layout
+(scratchpad A-13/A-14):
+
+    logs/runs/<run_id>/run.log        master (every record, chronological)
+    logs/runs/<run_id>/wrapper.log    "dpl.wrapper*" only
+    logs/runs/<run_id>/stg.log        "dpl.stg*" only
+    logs/runs/<run_id>/(trf|dwh).log  when those stages emit
+    logs/ops/ops.log                  unified non-run activity
+    logs/dpl_errors.log               error-level from everything (base config)
+
+attach_run_context(run_id) must be called AFTER setup_logging() and AFTER
+the run ID exists (both wrapper flow and manual extractor CLIs create the
+run id post-startup — hence a function, not dictConfig). Handlers attach
+to the ROOT "dpl" logger so every child's propagated record lands in all
+run files; per-area handlers keep only their area's records via filter.
+
+File handlers open LAZILY (first emit), so a stage that never runs never
+materializes a file — lazy-creation, consistent with the email-composer
+doctrine.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from dpl.logging.core import LOG_DIR
+
+# Areas that get their own per-run file today. trf/dwh join this tuple
+# when they first emit records (add here at T-001 time).
+RUN_AREA_PREFIXES = ("wrapper", "stg", "trf", "dwh")
+
+OPS_LOG_PATH = LOG_DIR / "ops" / "ops.log"
+
+
+class _AreaFilter(logging.Filter):
+    """Keep only records whose logger name starts with the area prefix."""
+
+    def __init__(self, prefix: str) -> None:
+        super().__init__()
+        self._prefix = f"dpl.{prefix}"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.name == self._prefix or record.name.startswith(self._prefix + ".")
+
+
+def _make_run_file_handler(
+    run_dir: Path, name: str, *, area: str | None = None, level: int = logging.DEBUG
+) -> logging.Handler:
+    # delay=True: the file materializes only when the area first EMITS a
+    # record — a stage that never runs leaves no empty file behind.
+    handler = logging.FileHandler(run_dir / f"{name}.log", encoding="utf-8", delay=True)
+    handler.setLevel(level)
+    if area is not None:
+        handler.addFilter(_AreaFilter(area))
+    return handler
+
+
+def attach_run_context(run_id: str) -> Path:
+    """Create logs/runs/<run_id>/ and attach run-scoped handlers.
+
+    Returns the run directory. Idempotent per run_id: re-attaching for the
+    same run (e.g. re-invocation) does not duplicate handlers.
+    """
+    root = logging.getLogger("dpl")
+    run_dir = LOG_DIR / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    already = any(getattr(h, "_dpl_run_id", None) == run_id for h in root.handlers)
+    if already:
+        return run_dir
+
+    master = _make_run_file_handler(run_dir, "run")
+    master._dpl_run_id = run_id  # type: ignore[attr-defined]
+    root.addHandler(master)
+
+    for area in RUN_AREA_PREFIXES:
+        h = _make_run_file_handler(run_dir, area, area=area)
+        h._dpl_run_id = run_id  # type: ignore[attr-defined]
+        root.addHandler(h)
+
+    return run_dir
+
+
+def teardown_run_context(run_id: str) -> None:
+    """Detach and close this run's handlers (call at run end for tidy shutdown)."""
+    root = logging.getLogger("dpl")
+    keep: list[logging.Handler] = []
+    for h in root.handlers:
+        if getattr(h, "_dpl_run_id", None) == run_id:
+            h.close()
+        else:
+            keep.append(h)
+    root.handlers = keep
+
+
+def attach_ops_stream() -> Path:
+    """Attach the unified ops stream (non-run activity).
+
+    Attached at ops-module import time? No — explicitly, by ops CLIs
+    (vault_ops, check_timestamps, one_time tools) at process start, after
+    setup_logging(). Console handler still exists from base config; ops
+    records ALSO land in dpl_errors.log at ERROR+ via the base errors
+    handler.
+    """
+    OPS_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    root = logging.getLogger("dpl")
+    if any(
+        isinstance(h, logging.FileHandler) and h.baseFilename == str(OPS_LOG_PATH)
+        for h in root.handlers
+    ):
+        return OPS_LOG_PATH
+    handler = logging.FileHandler(OPS_LOG_PATH, encoding="utf-8", delay=True)
+    handler.setLevel(logging.INFO)
+    handler.addFilter(_AreaFilter("ops"))
+    root.addHandler(handler)
+    return OPS_LOG_PATH
+
+
+# Public names per the package __init__ (compat aliases for the DD's
+# vocabulary; configure_* spellings used by callers)
+configure_run_context = attach_run_context
+configure_ops_logging = attach_ops_stream

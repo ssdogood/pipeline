@@ -34,7 +34,7 @@ Guarantees:
     - `_stage_seq` never appears in published parquet
     - Multi-part tables read back globally sorted when sort is active
 
-Logging: lib/logger.py - "dpl.writer" under the central dpl tree.
+Logging: dpl/logging - "dpl.writer" under the central dpl tree.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ import duckdb
 import polars as pl
 
 from dpl.common.contract import landing_dir, parse_dedup_spec
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 from dpl.secrets import stg_keys
 
 __func_msg__ = {

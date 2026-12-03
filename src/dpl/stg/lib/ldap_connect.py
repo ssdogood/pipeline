@@ -20,7 +20,7 @@ from schema import And, Forbidden, Optional, Schema
 
 from dpl import secrets as pass_mgr
 from dpl.common.pause import pause_block_ok
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 __func_msg__ = {
     "name": "ldap connection",

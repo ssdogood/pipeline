@@ -48,7 +48,7 @@ from dpl import secrets as pass_mgr
 from dpl.common.pause import PAUSED, state_for
 from dpl.env.environment import resolve_environment
 from dpl.env.loader import load_config, load_settings
-from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import schema_dispatch
 from dpl.stg.lib.connectors import CONNECTORS

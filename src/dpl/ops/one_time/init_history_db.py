@@ -24,6 +24,12 @@ from dpl.history.history_db import DbError, init_db, resolve_db_path
 
 
 def main(argv: list[str] | None = None) -> int:
+    # T-002 B-010: unified ops stream — non-run activity logs
+    # to logs/ops/ops.log in addition to console/errors.
+    from dpl.logging import attach_ops_stream
+
+    attach_ops_stream()
+
     parser = argparse.ArgumentParser(
         prog="python -m dpl.ops.one_time.init_history_db",
         description="Create/upgrade the dpl history DB schema "

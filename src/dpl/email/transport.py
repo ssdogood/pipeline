@@ -74,7 +74,7 @@ from dpl.email.result import (
     SendResult,
 )
 from dpl.history.history_db import record_email_send
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 log = get_run_logger("dpl.email.transport")
 

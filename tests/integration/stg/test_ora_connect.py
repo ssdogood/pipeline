@@ -26,7 +26,7 @@ import polars as pl
 import pytest
 
 from dpl.env.loader import load_config, load_settings
-from dpl.lib.logger import setup_logging
+from dpl.logging import setup_logging
 from dpl.stg.lib.ora_connect import (
     ORACLE_CONFIG_SCHEMA,
     DTypeLike,

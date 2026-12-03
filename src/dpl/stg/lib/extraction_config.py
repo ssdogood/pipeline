@@ -38,7 +38,7 @@ import datetime as dt
 import math
 import re
 
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 __func_msg__ = {
     "name": "extraction config",

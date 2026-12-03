@@ -32,7 +32,7 @@ AD-specific conventions (differ from Oracle deliberately):
     - LDAP omits empty attributes from entries entirely; absent
     attributes are filled with None so the declared schema holds.
 
-Logging: dpl/lib/logger.py - "dpl.ad_to_stg". Every per-table line carries run_id= and table= context, so one table's story can be isolated with grep.
+Logging: dpl.logging - "dpl.ad_to_stg". Every per-table line carries run_id= and table= context, so one table's story can be isolated with grep.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ from dpl.common.pause import (
 )
 from dpl.env.environment import resolve_environment
 from dpl.env.loader import load_config, load_settings
-from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import missed_days
 from dpl.stg.lib.layout import write_manifest

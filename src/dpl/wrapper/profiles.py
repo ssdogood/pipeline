@@ -49,7 +49,7 @@ def load_wrapper_config(path: str) -> dict | None:
     import yaml
     from schema import SchemaError
 
-    from dpl.lib.logger import get_run_logger
+    from dpl.logging import get_run_logger
 
     log = get_run_logger("dpl.wrapper")
     try:

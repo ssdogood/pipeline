@@ -51,7 +51,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 __func_msg__ = {
     "name": "stg_keys",

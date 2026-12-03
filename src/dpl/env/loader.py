@@ -17,7 +17,7 @@ import yaml
 from schema import And, Optional, Schema, SchemaError
 
 from dpl.common.paths import get_project_root
-from dpl.lib.logger import get_run_logger  # moves to dpl.logging at B-010
+from dpl.logging import get_run_logger  # moves to dpl.logging at B-010
 
 log = get_run_logger()
 

@@ -65,7 +65,7 @@ from pathlib import Path
 import yaml
 
 from dpl.common.paths import get_project_root
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 log = get_run_logger("dpl.email.config")
 

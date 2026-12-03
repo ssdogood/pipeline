@@ -1,17 +1,20 @@
-# dpl/lib/logger.py
+# dpl/logging/core.py
 """
 Centralized logging for the data pipeline (dpl), configured via dictConfig.
 
-Location: PROJECT_ROOT/src/dpl/lib/logger.py
+Location: PROJECT_ROOT/src/dpl/logging/core.py (moved from dpl/lib/logger.py at T-002 B-010, verbatim core)
 Logs:      PROJECT_ROOT/logs/ (override with DPL_LOG_DIR env var)
 
 Logger tree (children inherit handlers automatically via propagation):
     dpl              <- configured here: console + rotating file + error file
-      dpl.ora        <- lib/ora_connect.py
-      dpl.writer     <- lib/write_parquet.py
-      dpl.schema     <- lib/generate_schemas.py
-      dpl.oracle_to_stg  <- extractors/oracle_to_stg.py
-    (lib/common.py uses the root "dpl" name itself)
+      dpl.wrapper    <- wrapper/run.py, update_history.py, profiles.py
+      dpl.stg...     <- extractors, connectors, writers (stg areas)
+      dpl.secrets    <- vault/stg_keys
+      dpl.history    <- history_db
+      dpl.email      <- email service
+      dpl.ops...     <- operational/one_time scripts
+    Run-context handlers (run.log + per-area files under logs/runs/<id>/)
+    attach DYNAMICALLY per run via dpl.logging.run_context.
 
 Run-context fields: every log line carries %(run_id)s and %(table)s.
 Formatter defaults render them as '-' for plain loggers; the extractor
@@ -20,7 +23,7 @@ injects the real values, so `grep` on table/run_id isolates one table's
 story across a fault-tolerant run.
 
 Usage:
-    from dpl.lib.logger import setup_logging, get_run_logger
+    from dpl.logging import setup_logging, get_run_logger
 
     setup_logging()                          # once, at process start
     log = get_run_logger("dpl.schema")       # component adapter
@@ -82,7 +85,7 @@ def _default_config() -> dict:
         "disable_existing_loggers": False,
         "formatters": {
             "standard": {
-                "()": "dpl.lib.logger.UtcFormatter",
+                "()": "dpl.logging.core.UtcFormatter",
                 "format": "%(asctime)s | tid=%(thread)d | %(name)s | "
                 "%(funcName)s | %(levelname)-8s | "
                 "run_id=%(run_id)s | table=%(table)s | "

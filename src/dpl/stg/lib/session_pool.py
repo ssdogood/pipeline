@@ -48,7 +48,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Self
 
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 from dpl.stg.lib.write_parquet import StgVerificationError  # PT-048 B2
 
 __func_msg__ = {

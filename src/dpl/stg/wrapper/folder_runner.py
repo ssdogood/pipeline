@@ -40,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 from typing import Any
 
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 
 __func_msg__ = {
     "name": "folder runner",

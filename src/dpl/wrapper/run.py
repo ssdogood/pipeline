@@ -49,7 +49,7 @@ from dpl.common.contract import make_run_id, runs_dir
 from dpl.common.schedule import validate_ignore_schedule_pairing
 from dpl.env.environment import format_banner, resolve_environment
 from dpl.env.loader import load_config, load_settings
-from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.facade import (
     CONNECTORS,
@@ -591,6 +591,11 @@ def main(argv: list[str] | None = None) -> int:
     # ------------------------------------------------------------------
     rid = wcfg["run_id"]
     run_id = make_run_id(prefix=rid["prefix"], ts_format=rid["ts_format"])
+    # T-002 B-010: per-run log folder — master + per-area files under
+    # logs/runs/<run_id>/; attached dynamically (run id exists only now).
+    from dpl.logging import attach_run_context
+
+    attach_run_context(run_id)
     log = get_run_logger("dpl.wrapper", run_id=run_id)
 
     only_tables = [t.strip() for t in args.tables.split(",")] if args.tables else None

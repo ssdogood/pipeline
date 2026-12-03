@@ -22,6 +22,12 @@ from dpl.ops.one_time.manifest_compare import collect_manifests, compare
 
 
 def main(argv: list[str] | None = None) -> int:
+    # T-002 B-010: unified ops stream — non-run activity logs
+    # to logs/ops/ops.log in addition to console/errors.
+    from dpl.logging import attach_ops_stream
+
+    attach_ops_stream()
+
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 2:
         print(__doc__)

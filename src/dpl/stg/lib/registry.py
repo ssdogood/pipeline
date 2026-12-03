@@ -18,7 +18,7 @@ from schema import SchemaError
 
 from dpl.common.contract import CELL_SEPARATOR, parse_dedup_spec, parse_sort_spec
 from dpl.env.loader import CONFIG_DIR
-from dpl.lib.logger import get_run_logger  # moves to dpl.logging at B-010
+from dpl.logging import get_run_logger  # moves to dpl.logging at B-010
 
 log = get_run_logger()
 

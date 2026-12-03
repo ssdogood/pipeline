@@ -52,7 +52,7 @@ from dpl.history.history_db import (
     open_db,
     validate_db_path,
 )
-from dpl.lib.logger import get_run_logger
+from dpl.logging import get_run_logger
 from dpl.stg.facade import missed_days_json
 
 __func_msg__ = {

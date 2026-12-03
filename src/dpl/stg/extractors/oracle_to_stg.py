@@ -21,7 +21,7 @@ Declared schema (M3/M5):
     dtypes instead of inferring them from the data (which mis-types all-null
     columns and blows up later in the writer).
 
-Logging: dpl/lib/logger.py - "dpl.oracle_to_stg" under the central dpl tree.
+Logging: dpl.logging - "dpl.oracle_to_stg" under the central dpl tree.
 Every log line in the per-table scope carries run_id= and table= context
 (injected via get_run_logger), so one table's story across retries and
 interleaved output can be isolated with grep.
@@ -50,7 +50,7 @@ from dpl.common.pause import (
 )
 from dpl.env.environment import resolve_environment
 from dpl.env.loader import load_config, load_settings
-from dpl.lib.logger import get_run_logger, setup_logging
+from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import missed_days
 from dpl.stg.lib.layout import write_manifest
