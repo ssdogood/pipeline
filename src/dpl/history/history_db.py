@@ -99,6 +99,8 @@ log = get_run_logger("dpl.history")
 DbError = sqlite3.Error
 #: uniqueness/constraint violations (e.g. duplicate send_id)
 IntegrityError = sqlite3.IntegrityError
+#: open_db's return type - so callers can annotate without importing sqlite3
+HistoryConnection = sqlite3.Connection
 
 _BUSY_TIMEOUT_MS = 5000
 
@@ -642,6 +644,7 @@ __all__ = [
     "DbError",
     "EMAIL_SEND_ROW_KEYS",
     "IntegrityError",
+    "HistoryConnection",
     "init_db",
     "open_db",
     "default_db_path",

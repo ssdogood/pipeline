@@ -36,11 +36,10 @@ from __future__ import annotations
 
 import argparse
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
-from dpl.history.history_db import open_db
+from dpl.history.history_db import DbError, HistoryConnection, open_db
 
 CANONICAL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -53,7 +52,7 @@ TARGETS: tuple[tuple[str, str], ...] = (
 
 
 def check_conformance(
-    conn: sqlite3.Connection,
+    conn: HistoryConnection,
     targets: tuple[tuple[str, str], ...] = TARGETS,
 ) -> tuple[list[str], list[tuple[str, str, str, str]]]:
     """Scan targets; return (skipped_tables, faults).
@@ -112,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     try:
         conn = open_db(path)
-    except sqlite3.Error as exc:
+    except DbError as exc:
         print(f"TIMESTAMP CHECK: DB unreadable: {exc}", file=sys.stderr)
         return 3
 
