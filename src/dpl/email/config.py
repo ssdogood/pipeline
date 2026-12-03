@@ -15,7 +15,7 @@ validated and every fault in the file surfaces in a single report.
 Validation happens ONLY here, at load time; nothing downstream may
 discover a config fault at send time.
 
-Config file shape (default: config/email_service.yaml):
+Config file shape (default: config/<env>/email/email_service.yaml):
 
     email:                              # Layer A - server (rarely touched)
       host: smtp.example.org
@@ -78,7 +78,7 @@ PROJECT_ROOT = get_project_root()
 def _default_email_config_path() -> Path:
     from dpl.env.environment import resolve_environment
 
-    return resolve_environment().folder / "email_service.yaml"
+    return resolve_environment().folder / "email/email_service.yaml"
 
 
 DEFAULT_CONFIG_PATH = _default_email_config_path()

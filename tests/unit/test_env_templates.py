@@ -138,7 +138,7 @@ def test_templates_run_registry_skeleton_shape():
 
 
 def test_templates_pipe_skeleton_is_yaml_with_connections():
-    skel = _load(CONFIG / "_templates" / "extractors" / "pipe_skeleton.yaml")
+    skel = _load(CONFIG / "_templates" / "stg" / "pipe_skeleton.yaml")
     assert isinstance(skel, dict) and skel
     first = next(iter(skel.values()))
     assert "connections" in first
@@ -172,7 +172,7 @@ def test_example_settings_spans_all_sections():
 
 
 def test_example_pass_mgr_structurally_valid_without_real_values():
-    pm = _load(CONFIG / "_example" / "pass_mgr.yaml")
+    pm = _load(CONFIG / "_example" / "secrets" / "pass_mgr.yaml")
     assert pm["default_method"] in ("fernet", "sops")
     methods = pm["methods"]
     assert {"fernet", "sops"} <= set(methods)

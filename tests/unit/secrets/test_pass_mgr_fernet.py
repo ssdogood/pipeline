@@ -26,7 +26,7 @@ secrets/secrets.fernet.bin  a Fernet-encrypted JSON envelope:
 One key decrypts the WHOLE envelope once per process; names are looked
 up in the cached dict. 'version' is reserved for v2 key rotation.
 
-Run with:  pytest tests/unit/test_pass_mgr_fernet.py -v
+Run with:  pytest tests/unit/secrets/test_pass_mgr_fernet.py -v
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ class TestRoundTrip:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
@@ -107,7 +107,7 @@ class TestRoundTrip:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         a = get_secret("oracle.stg_pass")
@@ -147,7 +147,7 @@ class TestFailureModes:
         (project_nobin.secrets_dir / "fernet.key").unlink()
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrKeyFileMissingError, match="fernet.key"):
@@ -166,7 +166,7 @@ class TestFailureModes:
         # no envelope created
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrConfigError, match="secrets.fernet.bin"):
@@ -187,7 +187,7 @@ class TestFailureModes:
         )
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError, match="wrong key or corrupted"):
@@ -210,7 +210,7 @@ class TestFailureModes:
         blob_path.write_bytes(bytes(token))
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError):
@@ -229,7 +229,7 @@ class TestFailureModes:
         )
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises((PassMgrConfigError, PassMgrDecryptError)):
@@ -249,7 +249,7 @@ class TestFailureModes:
         )
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError):
@@ -286,7 +286,7 @@ class TestEnvelopeFormat:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError, match="version"):
@@ -302,7 +302,7 @@ class TestEnvelopeFormat:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError, match="entries"):
@@ -323,7 +323,7 @@ class TestEnvelopeFormat:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError, match="string"):
@@ -336,7 +336,7 @@ class TestEnvelopeFormat:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrDecryptError, match="JSON object"):
@@ -361,7 +361,7 @@ class TestCacheBehaviour:
         write_fernet_config(project_nobin)
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         first = get_secret("oracle.stg_pass")
@@ -389,7 +389,7 @@ class TestCacheBehaviour:
         )
 
         init(
-            project_nobin.root / "config" / "laptop" / "pass_mgr.yaml",
+            project_nobin.root / "config" / "laptop" / "secrets" / "pass_mgr.yaml",
             project_root=project_nobin.root,
         )
         with pytest.raises(PassMgrSecretNotFoundError, match="hpc.api_token"):

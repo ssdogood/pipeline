@@ -35,21 +35,21 @@ from dpl.ops.operational import vault_ops
 def tmp_project(tmp_path, monkeypatch):
     """Redirect all vault_ops filesystem roots into a temp directory."""
     pr = tmp_path
-    (pr / "config" / "extractors").mkdir(parents=True)
+    (pr / "config" / "development" / "stg").mkdir(parents=True)
     (pr / "secrets").mkdir(parents=True)
     (pr / "secrets" / "logs").mkdir()
     (pr / "secrets" / "backups").mkdir()
 
     monkeypatch.setattr(vault_ops, "PROJECT_ROOT", pr)
     monkeypatch.setattr(vault_ops, "CONFIG_DIR", pr / "config")
-    # PT-040 4e: extractor + smtp dirs are resolver-driven FUNCTIONS now
+    # T-002 B-011: stg + email dirs are resolver-driven FUNCTIONS now
     # (lazy, local imports) - patch the functions directly; each returns
     # its scratch env-folder subdir.
     env_dir = pr / "config" / "development"
-    (env_dir / "extractors").mkdir(parents=True, exist_ok=True)
-    (env_dir / "smtp").mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(vault_ops, "_extractors_dir", lambda: env_dir / "extractors")
-    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "smtp")
+    (env_dir / "stg").mkdir(parents=True, exist_ok=True)
+    (env_dir / "email").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(vault_ops, "_stg_dir", lambda: env_dir / "stg")
+    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "email")
     monkeypatch.setattr(vault_ops, "SECRETS_DIR", pr / "secrets")
     monkeypatch.setattr(vault_ops, "BACKUP_DIR", pr / "secrets" / "backups")
     monkeypatch.setattr(vault_ops, "LOG_FILE", pr / "secrets" / "logs" / "x.log")
@@ -57,16 +57,16 @@ def tmp_project(tmp_path, monkeypatch):
 
 
 def write_extractor(tmp_project, filename, connections: dict) -> None:
-    # PT-040 4e: extractors live in the ENV FOLDER - same location the
-    # patched _extractors_dir() reads from.
-    p = tmp_project / "config" / "development" / "extractors" / filename
+    # PT-040 4e: pipe yamls live in the ENV FOLDER stg/ area - same location the
+    # patched _stg_dir() reads from.
+    p = tmp_project / "config" / "development" / "stg" / filename
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(yaml.safe_dump({"connections": connections}), encoding="utf-8")
 
 
 def write_pass_cfg(tmp_project, env: str, secrets: list) -> None:
-    """PT-040 4a: the config lives at <env-folder>/pass_mgr.yaml."""
-    p = tmp_project / "config" / env / "pass_mgr.yaml"
+    """T-002 B-011: the config lives at <env-folder>/secrets/pass_mgr.yaml."""
+    p = tmp_project / "config" / env / "secrets" / "pass_mgr.yaml"
     p.parent.mkdir(parents=True, exist_ok=True)
     body = (
         "# header comment - must survive\n"
@@ -101,8 +101,10 @@ class TestArgumentParsing:
         """Give the scratch tree a discoverable active env folder."""
         # PT-046: fixed vocabulary only - scratch names must be legal
         env_dir = tmp_project / "config" / "development"
-        env_dir.mkdir(parents=True, exist_ok=True)
-        (env_dir / "pass_mgr.yaml").write_text("version: 1\n", encoding="utf-8")
+        (env_dir / "secrets").mkdir(parents=True, exist_ok=True)
+        (env_dir / "secrets" / "pass_mgr.yaml").write_text(
+            "version: 1\n", encoding="utf-8"
+        )
         monkeypatch.setattr(vault_ops, "find_active_env_dir", lambda _cfg_dir: env_dir)
 
     def _run(self, *args):
@@ -231,7 +233,7 @@ class TestDiscovery:
         assert refs[0][0] == "ad_atm.subd_support.password"
 
     def test_malformed_yaml_skips_file_without_crashing(self, tmp_project):
-        (tmp_project / "config" / "extractors" / "broken.yaml").write_text(
+        (tmp_project / "config" / "development" / "stg" / "broken.yaml").write_text(
             "{ not: valid: yaml :", encoding="utf-8"
         )
         write_extractor(
@@ -242,8 +244,8 @@ class TestDiscovery:
         refs = vault_ops.discover_credential_refs()
         assert len(refs) == 1
 
-    def test_missing_extractors_dir(self, tmp_project):
-        (tmp_project / "config" / "development" / "extractors").rmdir()
+    def test_missing_stg_dir(self, tmp_project):
+        (tmp_project / "config" / "development" / "stg").rmdir()
         assert vault_ops.discover_credential_refs() == []
 
 
@@ -261,7 +263,9 @@ class TestSecretMappingSync:
         )
 
         cfg = yaml.safe_load(
-            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+            (
+                tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+            ).read_text()
         )
         assert set(cfg["secrets"].keys()) == {"a.b.password"}
         # ghost.secret removed, a.b.password added
@@ -273,29 +277,37 @@ class TestSecretMappingSync:
             _env_dir(tmp_project, "development"), {"n.v"}, dry_run=False
         )
 
-        text = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        text = (
+            tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+        ).read_text()
         assert "# header comment - must survive" in text
         assert "default_method: sops" in text
         assert "methods:" in text
 
     def test_sync_declined_leaves_file_untouched(self, tmp_project, monkeypatch):
         write_pass_cfg(tmp_project, "development", ["ghost.secret"])
-        before = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        before = (
+            tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+        ).read_text()
         monkeypatch.setattr("builtins.input", lambda _: "n")
         vault_ops.sync_secret_mapping(
             _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=False
         )
-        after = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        after = (
+            tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+        ).read_text()
         assert before == after
 
     def test_sync_dry_run_touches_nothing(self, tmp_project):
         write_pass_cfg(tmp_project, "development", ["ghost.secret"])
-        before = (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+        before = (
+            tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+        ).read_text()
         vault_ops.sync_secret_mapping(
             _env_dir(tmp_project, "development"), {"a.b.password"}, dry_run=True
         )
         assert (
-            tmp_project / "config" / "development" / "pass_mgr.yaml"
+            tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
         ).read_text() == before
 
     def test_sync_silent_when_already_canonical(self, tmp_project, capsys):
@@ -307,7 +319,7 @@ class TestSecretMappingSync:
         assert "CROSS-CHECK" not in out  # no noise when nothing to do
 
     def test_sync_appends_mapping_when_none_exists(self, tmp_project, monkeypatch):
-        p = tmp_project / "config" / "development" / "pass_mgr.yaml"
+        p = tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
         p.parent.mkdir(parents=True, exist_ok=True)  # env folder must exist first
         p.write_text("version: 1\ndefault_method: sops\n", encoding="utf-8")
         monkeypatch.setattr("builtins.input", lambda _: "y")
@@ -326,7 +338,9 @@ class TestSecretMappingSync:
             _env_dir(tmp_project, "development"), weird, dry_run=False
         )
         cfg = yaml.safe_load(
-            (tmp_project / "config" / "development" / "pass_mgr.yaml").read_text()
+            (
+                tmp_project / "config" / "development" / "secrets" / "pass_mgr.yaml"
+            ).read_text()
         )
         assert set(cfg["secrets"].keys()) == weird
 
@@ -400,10 +414,10 @@ def install_project(monkeypatch, tmp_path):
         else:
             path.mkdir(parents=True, exist_ok=True)
     env_dir = root / "config" / "development"
-    monkeypatch.setattr(vault_ops, "_extractors_dir", lambda: env_dir / "extractors")
-    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "smtp")
-    (env_dir / "extractors").mkdir(parents=True, exist_ok=True)
-    (env_dir / "smtp").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(vault_ops, "_stg_dir", lambda: env_dir / "stg")
+    monkeypatch.setattr(vault_ops, "_smtp_credentials_dir", lambda: env_dir / "email")
+    (env_dir / "stg").mkdir(parents=True, exist_ok=True)
+    (env_dir / "email").mkdir(parents=True, exist_ok=True)
     return root
 
 

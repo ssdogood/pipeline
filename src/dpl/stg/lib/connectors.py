@@ -6,7 +6,7 @@ routed through HERE by its connections' shared 'type'. All per-connector
 knowledge lives with the connectors:
 
     Add a PIPE (existing connector, e.g. another Oracle source):
-        drop <env-folder>/extractors/<name>.yaml and register <name> in
+        drop <env-folder>/stg/<name>.yaml and register <name> in
         <env-folder>/run.yaml -> done. Nothing else changes anywhere.
         (env-folder = the ACTIVE environment folder, resolved from
         config/environment.yaml - the one and only declaration.)
@@ -22,7 +22,7 @@ knowledge lives with the connectors:
         explicit error - never a silent skip.
 
 Naming conventions (derived by run.py, never configured per pipe):
-    <env-folder>/extractors/<name>.yaml  ->  <env-folder>/extractors/schema_master_<name>.csv
+    <env-folder>/stg/<name>.yaml  ->  <env-folder>/stg/schema_master_<name>.csv
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ __func_msg__ = {
 }
 
 CONNECTORS: dict[str, dict] = {
-    # schema    : validates <env-folder>/extractors/<name>.yaml at load time
+    # schema    : validates <env-folder>/stg/<name>.yaml at load time
     # extractor : module exporting extract_all(); run.py imports it
     # generator : module exporting generate_schemas() for the
     #             generate_schemas step; None = master is curated by

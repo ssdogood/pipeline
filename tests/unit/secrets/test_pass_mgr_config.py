@@ -62,8 +62,8 @@ def write_config(root: Path, environment: str, config: dict) -> Path:
     by the folder being literally named 'production'.
     """
     env_dir = root / "config" / environment
-    env_dir.mkdir(parents=True, exist_ok=True)
-    path = env_dir / "pass_mgr.yaml"
+    (env_dir / "secrets").mkdir(parents=True, exist_ok=True)
+    path = env_dir / "secrets" / "pass_mgr.yaml"
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     return path
 
@@ -158,7 +158,8 @@ class TestEnvironmentErrors:
         # Nothing written at all - the error must name the exact path it
         # looked for, so the operator knows what to create.
         with pytest.raises(
-            PassMgrConfigError, match=r"config[/\\]production[/\\]pass_mgr\.yaml"
+            PassMgrConfigError,
+            match=r"config[/\\]production[/\\]secrets[/\\]pass_mgr\.yaml",
         ):
             load_config(tmp_path / "config" / "production", project_root=tmp_path)
 
@@ -173,8 +174,10 @@ class TestStructuralValidation:
         # Broken YAML (unclosed bracket). The error must carry the
         # underlying YAML diagnostic, not swallow it.
         bad = tmp_path / "config" / "laptop"
-        bad.mkdir(parents=True)
-        (bad / "pass_mgr.yaml").write_text("{ version: 1, methods:", encoding="utf-8")
+        (bad / "secrets").mkdir(parents=True)
+        (bad / "secrets" / "pass_mgr.yaml").write_text(
+            "{ version: 1, methods:", encoding="utf-8"
+        )
 
         with pytest.raises(PassMgrConfigError, match="YAML syntax error"):
             load_config(bad, project_root=tmp_path)

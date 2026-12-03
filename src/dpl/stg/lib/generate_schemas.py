@@ -71,9 +71,9 @@ log = get_run_logger("dpl.schema")
 # PT-040 4b: legacy manual-CLI defaults - kept ONLY as historical
 # docstrings for the manual workflow; the resolved defaults come from
 # the ACTIVE ENV FOLDER at runtime (see main()).
-CONFIG_FILE = "<env-folder>/extractors/oracle_to_stg.yaml"
+CONFIG_FILE = "<env-folder>/stg/oracle_to_stg.yaml"
 SETTINGS_FILE = "<env-folder>/settings.yaml"
-OUTPUT_FILE = "<env-folder>/extractors/schema_master_oracle_to_stg.csv"
+OUTPUT_FILE = "<env-folder>/stg/schema_master_oracle_to_stg.csv"
 BACKUP_KEEP = 30
 
 
@@ -386,7 +386,7 @@ def generate_schemas(
         return 1
     validate_secrets_layout()
     # PT-040 4a: the vault config comes from the ACTIVE environment folder.
-    pass_mgr.init(resolve_environment().folder / "pass_mgr.yaml")
+    pass_mgr.init(resolve_environment().folder / "secrets" / "pass_mgr.yaml")
 
     connect_fn = intro["connect"]
     dtype_mapper = intro["dtype_mapper"]
@@ -633,8 +633,8 @@ def main() -> int:
         description="Bootstrap schema master CSV from configured sources"
     )
     env = resolve_environment()
-    default_config = str(env.folder / "extractors" / "oracle_to_stg.yaml")
-    default_out = str(env.folder / "extractors" / "schema_master_oracle_to_stg.csv")
+    default_config = str(env.folder / "stg" / "oracle_to_stg.yaml")
+    default_out = str(env.folder / "stg" / "schema_master_oracle_to_stg.csv")
     parser.add_argument(
         "--config",
         default=default_config,

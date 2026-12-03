@@ -82,7 +82,7 @@ class TestRoundTrip:
         build_working_sops_setup(project, sample_entries)
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
@@ -94,7 +94,7 @@ class TestRoundTrip:
         build_working_sops_setup(project, sample_entries)
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         vault_keys = {"oracle.stg_pass", "ldap.service_pass"}
@@ -110,7 +110,7 @@ class TestRoundTrip:
         )
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         assert get_secret("app.subsystem.deep_pass") == "d33p-v4lue"
@@ -125,7 +125,7 @@ class TestRoundTrip:
         )
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrDecryptError, match="string"):
@@ -162,13 +162,13 @@ class TestFailureModes:
 
         # break the one knob: point the config at a nonexistent binary
         real_binary = project.binary_path("sops")
-        cfg_path = project.root / "config" / "development" / "pass_mgr.yaml"
+        cfg_path = project.root / "config" / "development" / "secrets" / "pass_mgr.yaml"
         cfg_text = cfg_path.read_text(encoding="utf-8")
         cfg_text = cfg_text.replace(real_binary, "bin/sops-v0.0.0.absent")
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrBinaryMissingError, match="sops-v0.0.0.absent"):
@@ -181,7 +181,7 @@ class TestFailureModes:
         (project.secrets_dir / "age.key").unlink()
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrKeyFileMissingError, match="age.key"):
@@ -195,7 +195,7 @@ class TestFailureModes:
         # no vault created; key exists so probes pass until the vault
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrConfigError, match="secrets.sops.yaml"):
@@ -212,7 +212,7 @@ class TestFailureModes:
         project.add_age_identity()
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrDecryptError, match="failed to decrypt"):
@@ -232,7 +232,7 @@ class TestFailureModes:
         vault.write_text(flipped, encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrDecryptError):
@@ -268,7 +268,7 @@ class TestFailureModes:
         monkeypatch_holder.setattr(_providers, "SOPS_TIMEOUT_SECONDS", 0.5)
         try:
             init(
-                project.root / "config" / "development" / "pass_mgr.yaml",
+                project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
                 project_root=project.root,
             )
             with pytest.raises(PassMgrDecryptError, match="timed out"):
@@ -279,7 +279,7 @@ class TestFailureModes:
     def test_secret_in_config_but_missing_from_vault(self, project, sample_entries):
         # Layer-2 not-found: config lists a name the vault never held.
         build_working_sops_setup(project, sample_entries)
-        cfg_path = project.root / "config" / "development" / "pass_mgr.yaml"
+        cfg_path = project.root / "config" / "development" / "secrets" / "pass_mgr.yaml"
         cfg_text = cfg_path.read_text(encoding="utf-8")
         cfg_text = cfg_text.replace(
             "ldap.service_pass: {}", "ldap.service_pass: {}\n  hpc.api_token: {}"
@@ -287,7 +287,7 @@ class TestFailureModes:
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrSecretNotFoundError, match="hpc.api_token"):
@@ -321,7 +321,7 @@ class TestVersionPinning:
         manifest.write_text(text, encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrVersionMismatchError, match="9.9.9"):
@@ -335,7 +335,7 @@ class TestVersionPinning:
         # one.
         build_working_sops_setup(project, sample_entries)
 
-        cfg_path = project.root / "config" / "development" / "pass_mgr.yaml"
+        cfg_path = project.root / "config" / "development" / "secrets" / "pass_mgr.yaml"
         cfg_text = cfg_path.read_text(encoding="utf-8")
         cfg_text = cfg_text.replace(
             f"binary: {project.binary_path('sops')}",
@@ -344,7 +344,7 @@ class TestVersionPinning:
         cfg_path.write_text(cfg_text, encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrVersionMismatchError):
@@ -356,7 +356,7 @@ class TestVersionPinning:
         # version pin - but decryption still works. Degrade, don't die.
         build_working_sops_setup(project, sample_entries)
 
-        cfg_path = project.root / "config" / "development" / "pass_mgr.yaml"
+        cfg_path = project.root / "config" / "development" / "secrets" / "pass_mgr.yaml"
         cfg_text = cfg_path.read_text(encoding="utf-8")
         lines = [
             ln for ln in cfg_text.splitlines() if not ln.strip().startswith("manifest:")
@@ -364,7 +364,7 @@ class TestVersionPinning:
         cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         assert get_secret("oracle.stg_pass") == "0ra-stg-pw-7f3"
@@ -382,7 +382,7 @@ class TestVersionPinning:
         manifest.write_text(text + "\n", encoding="utf-8")
 
         init(
-            project.root / "config" / "development" / "pass_mgr.yaml",
+            project.root / "config" / "development" / "secrets" / "pass_mgr.yaml",
             project_root=project.root,
         )
         with pytest.raises(PassMgrConfigError, match="manifest"):

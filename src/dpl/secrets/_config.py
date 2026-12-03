@@ -5,7 +5,7 @@ environment's vault config.
 PT-040 4a: the environment word is retired from the vault's API and
 filenames. The active environment folder (resolved once by
 dpl.env.environment at startup) supplies the path:
-<env-folder>/pass_mgr.yaml. The file carries no environment in its
+<env-folder>/secrets/pass_mgr.yaml. The file carries no environment in its
 name - its environment comes from WHERE it sits, never its name.
 
 Exactly one pass_mgr config exists per environment, and exactly one
@@ -95,7 +95,7 @@ class PassMgrConfig:
         except KeyError:
             raise PassMgrConfigError(
                 f"pass_mgr: secret '{secret_name}' is not defined in "
-                f"{self.env_folder / PASS_MGR_FILENAME}. Check the "
+                f"{self.env_folder / 'secrets' / PASS_MGR_FILENAME}. Check the "
                 f"`secrets` mapping."
             ) from None
 
@@ -115,7 +115,7 @@ def load_config(
 
     PT-040 4a: the environment word is gone from the API. Callers pass
     the resolved environment FOLDER; the config file is
-    <env_folder>/pass_mgr.yaml - its environment comes from where it
+    <env_folder>/secrets/pass_mgr.yaml - its environment comes from where it
     sits, never its name.
 
     Args:
@@ -158,7 +158,9 @@ def load_config(
             f"ResolvedEnvironment.folder from dpl.env.environment."
         )
 
-    config_path = folder / PASS_MGR_FILENAME
+    # T-002 B-011: area-owned config — pass_mgr.yaml lives in the
+    # <env>/secrets/ subfolder of the environment (C-03a).
+    config_path = folder / "secrets" / PASS_MGR_FILENAME
 
     if is_production is None:
         is_production = folder.name == "production"
@@ -305,7 +307,10 @@ def _validate(
         )
 
     return PassMgrConfig(
-        env_folder=config_path.parent,
+        # T-002 B-011: config lives at <env>/secrets/pass_mgr.yaml;
+        # the config's ENV identity remains the environment folder
+        # (config_path.parent.parent), NOT the secrets/ subdir.
+        env_folder=config_path.parent.parent,
         is_production=is_production,
         default_method=default_method,
         method_sections=dict(methods),

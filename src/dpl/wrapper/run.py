@@ -6,7 +6,7 @@ module). No args -> profile 'inc'.
 
 WHICH PIPES RUN is configured, never discovered-from-disk:
     <env-folder>/run.yaml lists the pipes (yaml stems in
-    <env-folder>/extractors/)
+    <env-folder>/stg/)
     that the wrapper executes, in that order. Unregistered yamls in the
     extractor folder are ignored (and logged as such). A registered name
     whose yaml is missing, a name registered twice, or a yaml whose
@@ -493,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     # PT-040 4c: every per-run config derives from the env folder.
     # --settings / DPL_SETTINGS remain explicit operator overrides
     # (documented escape hatch); everything else follows the resolver.
-    extractor_dir = env.folder / "extractors"
+    extractor_dir = env.folder / "stg"
     run_registry = env.folder / "run.yaml"
     wrapcfg_path = str(env.folder / "wrapper.yaml")
     settings_path = (
@@ -579,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
         validate_secrets_layout()
         from dpl import secrets as pass_mgr
 
-        pass_mgr.init(env.folder / "pass_mgr.yaml")
+        pass_mgr.init(env.folder / "secrets/pass_mgr.yaml")
     except (ValueError, FileNotFoundError) as e:
         log.error("vault unavailable - aborting: %s", e)
         return EXIT_CONFIG

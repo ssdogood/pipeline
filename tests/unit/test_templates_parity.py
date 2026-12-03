@@ -48,7 +48,11 @@ def _example_settings() -> dict:
 
 
 def test_template_files_exist():
-    for rel in ("settings.yaml", "pass_mgr.yaml", "extractors/pipe_skeleton.yaml"):
+    for rel in (
+        "settings.yaml",
+        "secrets/pass_mgr.yaml",
+        "stg/pipe_skeleton.yaml",
+    ):
         assert (TEMPLATES_DIR / rel).is_file(), f"_templates/{rel} missing"
     assert (TEMPLATES_DIR / "run.yaml").is_file(), (
         "_templates/run.yaml missing (commit separately if pending)"
@@ -56,7 +60,12 @@ def test_template_files_exist():
 
 
 def test_example_files_exist():
-    for rel in ("settings.yaml", "pass_mgr.yaml", "run.yaml", "wrapper.yaml"):
+    for rel in (
+        "settings.yaml",
+        "secrets/pass_mgr.yaml",
+        "run.yaml",
+        "wrapper.yaml",
+    ):
         assert (EXAMPLE_DIR / rel).is_file(), f"_example/{rel} missing"
 
 
@@ -244,7 +253,7 @@ def test_example_wrapper_config_valid_shape():
 
 
 def test_example_pass_mgr_structure_valid():
-    raw = _yaml_sections(EXAMPLE_DIR / "pass_mgr.yaml")
+    raw = _yaml_sections(EXAMPLE_DIR / "secrets" / "pass_mgr.yaml")
     assert raw["version"] == 1
     assert raw["default_method"] in ("fernet", "sops")
     assert set(raw["methods"]) == {"fernet", "sops"}
@@ -253,14 +262,14 @@ def test_example_pass_mgr_structure_valid():
 
 
 def test_template_pass_mgr_structure_valid():
-    raw = _yaml_sections(TEMPLATES_DIR / "pass_mgr.yaml")
+    raw = _yaml_sections(TEMPLATES_DIR / "secrets" / "pass_mgr.yaml")
     assert raw["version"] == 1
     assert raw["default_method"] == "REPLACE_ME_FERNET_OR_SOPS"
     assert set(raw["methods"]) == {"fernet", "sops"}
 
 
 def test_template_pipe_skeleton_has_both_connection_families():
-    raw = _yaml_sections(TEMPLATES_DIR / "extractors" / "pipe_skeleton.yaml")
+    raw = _yaml_sections(TEMPLATES_DIR / "stg" / "pipe_skeleton.yaml")
     assert "oracle_example" in raw and "ldap_example" in raw
     # both documented connection types present
     types = {c["type"] for c in raw["oracle_example"]["connections"].values()}

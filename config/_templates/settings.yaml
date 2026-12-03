@@ -53,7 +53,7 @@ paths:
 #               pages to scratch_root (graceful, not a crash). Leave ~50%
 #               of machine RAM for OS/other processes.
 # threads     : DuckDB scan/agg/write parallelism. Omit -> all cores.
-#               Cap (e.g. 4) when concurrent extractors run.
+#               Cap (e.g. 4) when concurrent stg pipes run.
 duckdb:
   memory_limit: REPLACE_ME_E_G_16GB
   threads: 4

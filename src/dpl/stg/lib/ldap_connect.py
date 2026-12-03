@@ -37,7 +37,7 @@ log = get_run_logger("dpl.ldap")
 
 # PT-040 4b: manual-CLI hint path - values live in the ACTIVE env
 # folder (config/<env>/extractors/).
-CONFIG_FILE = "<env-folder>/extractors/ad_to_stg.yaml"
+CONFIG_FILE = "<env-folder>/stg/ad_to_stg.yaml"
 PAGE_SIZE_DEFAULT = 500
 # PT-046 C3: Literal-typed so static checkers can verify the mapping
 # covers theldap3 SDK's accepted authentication literals exactly.

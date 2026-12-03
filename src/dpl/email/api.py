@@ -130,7 +130,7 @@ def send_email(
     """Send (or deliberately not send) one email as one caller.
 
     Args:
-      caller:       configured caller name (config/email_service.yaml)
+      caller:       configured caller name (config/<env>/email/email_service.yaml)
       data:         template values; merged over the caller's static
                     'data'; send-call values win
       run_id:       pipeline run identifier recorded in history

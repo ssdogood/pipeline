@@ -104,7 +104,7 @@ class _Dispatcher:
             if section is None:
                 raise PassMgrConfigError(
                     f"pass_mgr: method '{method_id}' has no config "
-                    f"section in {self.config.env_folder / 'pass_mgr.yaml'}."
+                    f"section in {self.config.env_folder / 'secrets' / 'pass_mgr.yaml'}."
                 )
             self._providers[method_id] = provider_cls(section, self.config)
         return self._providers[method_id]
@@ -146,7 +146,7 @@ def init(pass_mgr_yaml: Path, project_root: Path | None = None) -> None:
 
     PT-040 4a: the environment word is retired from this API. Callers
     pass the resolved environment's pass_mgr.yaml path (typically
-    <ResolvedEnvironment.folder>/pass_mgr.yaml from dpl.env.environment).
+    <ResolvedEnvironment.folder>/secrets/pass_mgr.yaml from dpl.env.environment).
 
     Idempotent: calling init() again with the same config file is a
     no-op; calling it with a DIFFERENT path resets the cache
@@ -156,10 +156,15 @@ def init(pass_mgr_yaml: Path, project_root: Path | None = None) -> None:
     global _dispatcher
 
     yaml_path = Path(pass_mgr_yaml)
-    if _dispatcher is not None and _dispatcher.config.env_folder == yaml_path.parent:
+    if (
+        _dispatcher is not None
+        and _dispatcher.config.env_folder == yaml_path.parent.parent
+    ):
         return
 
-    config = load_config(yaml_path.parent, project_root=project_root)
+    # T-002 B-011: init() takes the CONFIG PATH (<env>/secrets/pass_mgr.yaml);
+    # the ENV folder (load_config's argument) is its parent's parent.
+    config = load_config(yaml_path.parent.parent, project_root=project_root)
     _dispatcher = _Dispatcher(config)
 
 

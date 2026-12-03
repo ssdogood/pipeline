@@ -14,7 +14,7 @@ fields (run_id, profile, times, status, pending_tables) so history can
 be rebuilt from files alone.
 
 Declared schema (M3/M5):
-    The master CSV (config/extractors/schema_master_oracle_to_stg.csv) is
+    The master CSV (config/<env>/stg/schema_master_oracle_to_stg.csv) is
     the SINGLE source of truth for column names, order and dtypes. It is
     loaded once per run, cross-checkedagainst config.yaml, and handed to
     iter_batches() so every batch DataFrame is CONSTRUCTED with the declared
@@ -85,7 +85,7 @@ log = get_run_logger("dpl.oracle_to_stg")
 # PT-040 4f: manual-CLI hint paths - real values live in the ACTIVE
 # env folder (<env>/extractors/, <env>/settings.yaml), resolved from
 # config/environment.yaml (the one and only declaration).
-CONFIG_FILE = "<env-folder>/extractors/oracle_to_stg.yaml"
+CONFIG_FILE = "<env-folder>/stg/oracle_to_stg.yaml"
 SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # Registry files for THIS extractor, one set per extractor:
@@ -94,8 +94,8 @@ SETTINGS_FILE = "<env-folder>/settings.yaml"
 # any other extractor's registries.
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
-MASTER_AUTO = "<env-folder>/extractors/schema_master_oracle_to_stg.csv"
-RULES_CSV = "<env-folder>/extractors/table_rules_oracle_to_stg.csv"
+MASTER_AUTO = "<env-folder>/stg/schema_master_oracle_to_stg.csv"
+RULES_CSV = "<env-folder>/stg/table_rules_oracle_to_stg.csv"
 
 
 def _master_auto() -> str:
@@ -981,8 +981,8 @@ def main(run_id: str = "-") -> int:
     parser.add_argument(
         "-c",
         "--config",
-        default=str(_env.folder / "extractors" / "oracle_to_stg.yaml"),
-        help="pipe yaml (default: <env-folder>/extractors/oracle_to_stg.yaml)",
+        default=str(_env.folder / "stg" / "oracle_to_stg.yaml"),
+        help="pipe yaml (default: <env-folder>/stg/oracle_to_stg.yaml)",
     )
     parser.add_argument(
         "--settings",

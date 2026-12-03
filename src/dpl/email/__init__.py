@@ -8,7 +8,7 @@ them to this root sender (BR R-007).
 Public API: send_email(caller, data=..., attachments=...) -> SendResult.
 Never raises; failure isolation per FR-17.
 
-Stage 4a: config.py - parsing/validating config/email_service.yaml,
+Stage 4a: config.py - parsing/validating config/<env>/email/email_service.yaml,
 collect-all-errors, capability gates, vault-only auth refs.
 
 Stage 4b: mask.py - deterministic recipient masking for logs/history.
