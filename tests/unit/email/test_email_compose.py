@@ -596,9 +596,12 @@ def test_schedule_missed_repo_templates_render(tmp: Path) -> None:
     with the wrapper's exact payload keys (missed_count, missed_folders,
     missed_lines, run_id) - txt via use_html=False, html via use_html=True.
     Dry-run server: nothing leaves the machine."""
+    from dpl.common.paths import get_project_root
     from dpl.email.result import OUTCOME_DRY_RUN
 
-    repo_tpl = Path(__file__).resolve().parents[3] / "config" / "email_templates"
+    # CR-002 (T-002 B-013): marker-based root instead of the brittle
+    # parents[3] depth anchor - immune to test-file moves.
+    repo_tpl = get_project_root() / "config" / "email_templates"
     payload = {
         "subject": "[dpl] missed schedule report",
         "run_id": "R-B8-SMOKE",

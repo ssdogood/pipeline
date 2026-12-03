@@ -68,6 +68,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -552,6 +553,43 @@ def resolve_db_path(
 # ---------------------------------------------------------------------------
 
 
+def fetch_last_success_by_folder(db_path: Path) -> dict[str, date]:
+    """Tolerant READ-ONLY scan: {folder: last SUCCESSFUL load_date}.
+
+    ARCH-D1 seam (T-002 B-013 / CR-001): the ONLY sanctioned way for
+    callers to learn last-success dates. Missed-days detection uses it;
+    no other module may import sqlite3 for this. Behavior contract is
+    missed_days' legacy one, preserved verbatim: NEVER raises - a
+    missing DB, a missing table (fresh machine, init not yet run), or
+    a locked file means detection has no baseline; the caller applies
+    first-run grace. Extraction must never depend on history being
+    present; only the miss REPORT does. One bounded scan: folder_runs
+    is one row per manifest per day, so the retention window caps it.
+    """
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return {}
+    try:
+        raw = conn.execute(
+            "SELECT folder, load_date FROM folder_runs WHERE status = 'success'"
+        ).fetchall()
+    except sqlite3.Error:
+        return {}  # no DB / no table yet: first-run grace
+    finally:
+        conn.close()
+
+    out: dict[str, date] = {}
+    for folder_raw, loaded_raw in raw:
+        if not isinstance(loaded_raw, str):
+            continue  # NULL or non-string load_date: no baseline for this folder
+        try:
+            out[str(folder_raw)] = date.fromisoformat(loaded_raw)
+        except ValueError:
+            continue  # malformed row: skip rather than poison detection
+    return out
+
+
 def record_email_send(row: dict, *, db_path: Path | str | None = None) -> None:
     """Persist ONE resolved email send as a single email_sends row.
 
@@ -610,4 +648,5 @@ __all__ = [
     "validate_db_path",
     "resolve_db_path",
     "record_email_send",
+    "fetch_last_success_by_folder",
 ]

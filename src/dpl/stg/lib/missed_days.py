@@ -24,12 +24,12 @@ cap exists so a long-dead connection cannot flood a manifest.
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 from typing import cast
 
 from dpl.common.schedule import is_due_connection
+from dpl.history.history_db import fetch_last_success_by_folder
 
 __func_msg__ = {
     "name": "missed days",
@@ -123,32 +123,15 @@ def missed_days_for_connection(
 
 
 def fetch_last_success(db_path: Path) -> dict[str, date]:
-    """Thin READ-ONLY history query: {folder: last SUCCESSFUL load_date}.
+    """Thin delegation to the sealed history seam (ARCH-D1; T-002 B-013).
 
-    One bounded scan (folder_runs is one row per manifest per day, so
-    the retention window caps it). NEVER raises: a missing DB, a
-    missing table (fresh machine, init not yet run) or a locked file
-    means detection has no baseline - the first-run grace applies and
-    the run proceeds. Extraction must never depend on history being
+    The tolerant read lives in dpl.history.history_db now - the ONLY
+    module allowed to touch sqlite3. Behavior preserved verbatim: never
+    raises; a missing DB/table/locked file means no baseline and the
+    first-run grace applies. Extraction never depends on history being
     present; only the miss REPORT does.
     """
-    try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return {}
-    try:
-        raw = conn.execute(
-            "SELECT folder, load_date FROM folder_runs WHERE status = 'success'"
-        ).fetchall()
-    except sqlite3.Error:
-        return {}  # no DB / no table yet: first-run grace
-    finally:
-        conn.close()
-    rows: list[tuple[str, str | None]] = []
-    for r in raw:
-        loaded = r[1] if isinstance(r[1], str) else None
-        rows.append((str(r[0]), loaded))
-    return last_success_by_folder(rows)
+    return fetch_last_success_by_folder(db_path)
 
 
 def missed_day_payload(

@@ -22,6 +22,9 @@ partial DBs are legitimate states).
 
 Usage:
   python -m dpl.ops.operational.check_timestamps --db path/to/history.db
+  (CR-002/T-002 B-013: the scripts/-era sys.path bootstrap was removed -
+  dead since B-008 moved this module into the package; normal import
+  resolution applies)
 
 Exit codes (email_acceptance.py convention):
   0  all values conform (missing tables permitted)
@@ -36,8 +39,6 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dpl.history.history_db import open_db
 

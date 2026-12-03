@@ -42,7 +42,11 @@ import yaml
 # --- make the real pass_mgr importable -------------------------------------
 # The module lives at src/dpl/secrets/. For the module name to be
 # 'pass_mgr', the directory DIRECTLY CONTAINING it must be on sys.path.
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Marker-based root (CR-002, T-002 B-013): depth anchors broke at every
+# move; get_project_root() walks up for pyproject.toml + config/.
+from dpl.common.paths import get_project_root
+
+PROJECT_ROOT = get_project_root()
 
 from dpl.secrets import reset as _reset_pass_mgr
 

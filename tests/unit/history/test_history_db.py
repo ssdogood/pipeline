@@ -26,6 +26,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ from dpl.history.history_db import (
     EMAIL_SEND_ROW_KEYS,
     IntegrityError,
     default_db_path,
+    fetch_last_success_by_folder,
     init_db,
     open_db,
     record_email_send,
@@ -316,6 +318,66 @@ def test_init_cli_exit_codes(tmp_path: Path) -> None:
     # config error: nonexistent settings file, no --db override
     rc = cli_main(["--settings", "config/does_not_exist.yaml"])
     assert rc == 3, "config problems must exit 3 (wrapper contract)"
+
+
+# ------------------------------------------ CR-001 seam (T-002 B-013) -------
+
+
+def test_fetch_last_success_missing_db_returns_empty(tmp_path: Path) -> None:
+    # Tolerant contract, pinned: a missing DB (fresh machine, init not
+    # yet run) means NO baseline - {} and never an exception.
+    assert fetch_last_success_by_folder(tmp_path / "nope.db") == {}
+
+
+def test_fetch_last_success_reads_success_dates(tmp_path: Path) -> None:
+    db = tmp_path / "hist.db"
+    init_once(db)
+    conn = open_db(db)
+    try:
+        conn.executescript(
+            "INSERT INTO runs (run_id, profile, started_at, status)"
+            " VALUES ('R1', 'p', '2026-11-28T01:00:00Z', 'success');"
+            " INSERT INTO runs (run_id, profile, started_at, status)"
+            " VALUES ('R2', 'p', '2026-11-30T01:00:00Z', 'failed');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R1', 'daily_a', '2026-11-28', 'success');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R2', 'daily_a', '2026-11-30', 'failed');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R1', 'daily_b', '2026-11-29', 'success');"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    out = fetch_last_success_by_folder(db)
+    assert out == {
+        "daily_a": date(2026, 11, 28),
+        "daily_b": date(2026, 11, 29),
+    }
+
+
+def test_medicine_rows_do_not_poison_detection(tmp_path: Path) -> None:
+    # Malformed or NULL load_date rows are skipped, not fatal - the
+    # scan must survive imperfect history and report the rest.
+    db = tmp_path / "hist.db"
+    init_once(db)
+    conn = open_db(db)
+    try:
+        conn.executescript(
+            "INSERT INTO runs (run_id, profile, started_at, status)"
+            " VALUES ('R1', 'p', '2026-11-28T01:00:00Z', 'success');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R1', 'good', '2026-11-28', 'success');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R1', 'bad_null', NULL, 'success');"
+            " INSERT INTO folder_runs (run_id, folder, load_date, status)"
+            " VALUES ('R1', 'bad_str', 'not-a-date', 'success');"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    out = fetch_last_success_by_folder(db)
+    assert out == {"good": date(2026, 11, 28)}
 
 
 # ------------------------------------------------------ standalone runner ----

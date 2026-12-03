@@ -1,8 +1,8 @@
 # ==============================================================================
 # PIPE EXTRACTOR CONFIG - BLANK SKELETON (_templates/)
 # ------------------------------------------------------------------------------
-# One file per pipe in config/_templates/extractors/. In a REAL environment
-# folder, pipe yamls live in config/<environment>/extractors/ and are
+# One file per pipe in config/_templates/stg/. In a REAL environment
+# folder, pipe yamls live in config/<environment>/stg/ and are
 # registered in config/<environment>/run.yaml (names, in execution order).
 #
 # This skeleton shows BOTH connection families' shapes. Keep only the
