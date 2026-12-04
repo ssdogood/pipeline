@@ -55,6 +55,7 @@ from dpl.stg.lib.connectors import CONNECTORS
 from dpl.stg.lib.ora_connect import connect as oracle_connect
 from dpl.stg.lib.registry import SCHEMA_MASTER_COLUMNS, _read_registry_csv
 from dpl.stg.lib.session_pool import run_folder_tables
+from dpl.stg.lib.write_parquet import classify_session_error
 
 __func_msg__ = {
     "name": "generate-schemas",
@@ -478,6 +479,7 @@ def generate_schemas(
             table_concurrency=1,  # metadata calls: parallelism buys nothing
             retries=retries,
             backoff_seconds=backoff,
+            classify=classify_session_error,
         )
 
         for t, oc in zip(conn_tables, outcomes):

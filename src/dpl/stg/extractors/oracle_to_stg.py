@@ -71,7 +71,7 @@ from dpl.stg.lib.registry import (
     validate_rules_references,
 )
 from dpl.stg.lib.session_pool import run_folder_tables
-from dpl.stg.lib.write_parquet import ParquetWriter
+from dpl.stg.lib.write_parquet import ParquetWriter, classify_session_error
 
 __func_msg__ = {
     "name": "oracle extractor",
@@ -773,6 +773,7 @@ def extract_folder(
         table_concurrency=table_conc,
         retries=retries,
         backoff_seconds=backoff,
+        classify=classify_session_error,
     )
 
     results: list[dict[str, Any]] = []

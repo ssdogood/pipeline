@@ -49,7 +49,6 @@ from contextlib import AbstractContextManager
 from typing import Any, Self
 
 from dpl.logging import get_run_logger
-from dpl.stg.lib.write_parquet import StgVerificationError  # PT-048 B2
 
 __func_msg__ = {
     "name": "session pool",
@@ -102,15 +101,16 @@ SESSION_CLASS_TYPES = (
     ConnectionError,
     TimeoutError,
     EOFError,
-    StgVerificationError,  # PT-048 B2: verification failure = session-class (retryable); writer purges parts, so a retry starts clean
 )
 
 
 def classify_error(exc: BaseException) -> str:
     """'session' (transport broke: reset+retry may help) or 'data'.
 
-    Pure function; substring match on the message plus exact-type match.
-    Unknown -> 'data' (no retry) - today's behavior for unpredicted errors.
+    Default, transport-only classifier (B-006b): session_pool must not
+    import stg vocabulary. Callers with domain-specific retryable errors
+    inject an extended classifier through the ``classify`` parameter;
+    this function is the composition base for such extensions.
     """
     if isinstance(exc, SESSION_CLASS_TYPES):
         return "session"

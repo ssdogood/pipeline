@@ -53,6 +53,7 @@ import polars as pl
 from dpl.common.contract import landing_dir, parse_dedup_spec
 from dpl.logging import get_run_logger
 from dpl.secrets import stg_keys
+from dpl.stg.lib.session_pool import classify_error
 
 __func_msg__ = {
     "name": "parquet writer",
@@ -80,6 +81,22 @@ class StgVerificationError(RuntimeError):
     verified files or nothing. Extractor contract: catch, re-extract
     the table ONCE; a second occurrence marks the table failed
     (continue-on-failure doctrine)."""
+
+
+def classify_session_error(exc: BaseException) -> str:
+    """stg wiring's extended session-classifier (PT-048 B2 / B-006b).
+
+    Single shared definition: transports stay owned by session_pool's
+    transport-only default (``classify_error``); this wrapper adds the
+    one stg-domain retryable type on top, composing the default rather
+    than forking its match logic. Maintained HERE, consumed via the
+    ``classify`` parameter of ``run_folder_tables`` / session wiring.
+    Runtime contract unchanged: verification failure = session-class
+    (retryable; writer purges parts, so a retry starts clean).
+    """
+    if isinstance(exc, StgVerificationError):
+        return "session"
+    return classify_error(exc)
 
 
 # ------------------------------------------------------------------ helpers
@@ -126,6 +143,8 @@ def _resolve_dedup_columns(
     mis-targets the dedup key).
 
     Raises ValueError naming the missing columns and what was available.
+        two.</li>
+    </ul>
     """
     mode = parsed["mode"]
     if mode == "none":

@@ -23,6 +23,7 @@ from __future__ import annotations
 import pytest
 
 from dpl.stg.lib import generate_schemas as gs
+from dpl.stg.lib.write_parquet import classify_session_error
 
 
 # ----------------------------------------------------------------- stubs
@@ -142,8 +143,12 @@ def patch_worker(
     marking the named tables as failed (outcome shape mirrors session_pool)."""
 
     def fake_run(
-        label, tasks, factory, table_concurrency=1, retries=2, backoff_seconds=5
+        label, tasks, factory, table_concurrency=1, retries=2,
+        backoff_seconds=5, classify=None,
     ):
+        assert classify is classify_session_error, (
+            "generator must wire the shared stg classifier (B-006b)"
+        )
         calls.append(
             {
                 "label": label,
