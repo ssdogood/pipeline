@@ -143,8 +143,13 @@ def patch_worker(
     marking the named tables as failed (outcome shape mirrors session_pool)."""
 
     def fake_run(
-        label, tasks, factory, table_concurrency=1, retries=2,
-        backoff_seconds=5, classify=None,
+        label,
+        tasks,
+        factory,
+        table_concurrency=1,
+        retries=2,
+        backoff_seconds=5,
+        classify=None,
     ):
         assert classify is classify_session_error, (
             "generator must wire the shared stg classifier (B-006b)"
