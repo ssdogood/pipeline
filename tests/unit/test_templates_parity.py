@@ -51,7 +51,8 @@ def test_template_files_exist():
     for rel in (
         "settings.yaml",
         "secrets/pass_mgr.yaml",
-        "stg/pipe_skeleton.yaml",
+        "stg/oracle_to_stg.yaml.example",
+        "stg/ad_to_stg.yaml.example",
     ):
         assert (TEMPLATES_DIR / rel).is_file(), f"_templates/{rel} missing"
     assert (TEMPLATES_DIR / "run.yaml").is_file(), (
@@ -267,14 +268,27 @@ def test_template_pass_mgr_structure_valid():
     assert set(raw["methods"]) == {"fernet"}
 
 
-def test_template_pipe_skeleton_has_both_connection_families():
-    raw = _yaml_sections(TEMPLATES_DIR / "stg" / "pipe_skeleton.yaml")
-    assert "oracle_example" in raw and "ldap_example" in raw
-    # both documented connection types present
-    types = {c["type"] for c in raw["oracle_example"]["connections"].values()}
-    assert "oracle" in types
-    types = {c["type"] for c in raw["ldap_example"]["connections"].values()}
-    assert "ldap" in types
+def test_template_pipe_examples_one_per_family():
+    ora = _yaml_sections(TEMPLATES_DIR / "stg" / "oracle_to_stg.yaml.example")
+    ad = _yaml_sections(TEMPLATES_DIR / "stg" / "ad_to_stg.yaml.example")
+    assert ora and ad, "family examples must be non-empty yaml mappings"
+    # one file per family, each with the right connection type(s)
+    for sec in ora.values():
+        assert "connections" in sec
+        assert any(c["type"] == "oracle" for c in sec["connections"].values())
+    for sec in ad.values():
+        assert "connections" in sec
+        assert any(c["type"] == "ldap" for c in sec["connections"].values())
+    # cross-family contamination check: no ldap in oracle example, vice versa
+    assert all(
+        c["type"] == "oracle" for s in ora.values() for c in s["connections"].values()
+    )
+    assert all(
+        c["type"] == "ldap" for s in ad.values() for c in s["connections"].values()
+    )
+    # placement rule shipped with the skeletons: both extractors/ homes exist
+    assert (TEMPLATES_DIR / "stg" / "extractors").is_dir()
+    assert (EXAMPLE_DIR / "stg" / "extractors").is_dir()
 
 
 # ---------------------------------------------------------------- yaml parseability sweep
