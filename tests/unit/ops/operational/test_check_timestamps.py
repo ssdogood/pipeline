@@ -9,11 +9,11 @@ contract on a garbage file.
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 import pytest
 
+from dpl.history.history_db import DbError, open_db
 from dpl.ops.operational import check_timestamps as ct
 
 GOOD = "2026-11-05T06:30:45Z"
@@ -23,7 +23,7 @@ BAD_MSEC = "2026-11-05T06:30:45.123Z"
 
 def _make_db(tmp: Path, runs_rows=(), sends_rows=(), with_sends: bool = True) -> Path:
     db = tmp / "hist.db"
-    conn = sqlite3.connect(db)
+    conn = open_db(db)
     conn.execute(
         "CREATE TABLE runs (run_id TEXT, profile TEXT, started_at TEXT,"
         " finished_at TEXT, status TEXT, exit_code INTEGER)"
@@ -45,7 +45,7 @@ def _make_db(tmp: Path, runs_rows=(), sends_rows=(), with_sends: bool = True) ->
 
 
 def test_all_canonical_passes(tmp_path: Path) -> None:
-    conn = sqlite3.connect(
+    conn = open_db(
         _make_db(
             tmp_path,
             [
@@ -64,7 +64,7 @@ def test_all_canonical_passes(tmp_path: Path) -> None:
 
 
 def test_local_format_fault_detected(tmp_path: Path) -> None:
-    conn = sqlite3.connect(
+    conn = open_db(
         _make_db(
             tmp_path,
             [
@@ -78,7 +78,7 @@ def test_local_format_fault_detected(tmp_path: Path) -> None:
 
 
 def test_millisecond_and_empty_string_faults(tmp_path: Path) -> None:
-    conn = sqlite3.connect(
+    conn = open_db(
         _make_db(
             tmp_path,
             [
@@ -97,7 +97,7 @@ def test_millisecond_and_empty_string_faults(tmp_path: Path) -> None:
 def test_null_is_legal_absent_table_is_skipped(tmp_path: Path) -> None:
     # runs row carries NULL finished_at (legal); the DB has NO
     # email_sends table at all -> those columns are reported skipped.
-    conn = sqlite3.connect(
+    conn = open_db(
         _make_db(
             tmp_path,
             [
@@ -116,7 +116,7 @@ def test_absent_column_skipped_not_fault(tmp_path: Path) -> None:
     # A legacy DB whose email_sends lacks finished_at entirely
     # (pre-4d schema) must be reported, not crashed on.
     db = tmp_path / "old.db"
-    conn = sqlite3.connect(db)
+    conn = open_db(db)
     conn.execute(
         "CREATE TABLE email_sends (send_id TEXT, caller TEXT,"
         " run_id TEXT, created_at TEXT, outcome TEXT)"
@@ -126,7 +126,7 @@ def test_absent_column_skipped_not_fault(tmp_path: Path) -> None:
     )
     conn.commit()
     conn.close()
-    conn = sqlite3.connect(db)
+    conn = open_db(db)
     skipped, faults = ct.check_conformance(conn)
     conn.close()
     assert faults == []
@@ -136,8 +136,8 @@ def test_absent_column_skipped_not_fault(tmp_path: Path) -> None:
 def test_unreadable_file_exit3(tmp_path: Path) -> None:
     bad = tmp_path / "garbage.db"
     bad.write_bytes(b"not a database")
-    with pytest.raises(sqlite3.DatabaseError):
-        conn = sqlite3.connect(bad)
+    with pytest.raises(DbError):
+        conn = open_db(bad)
         conn.execute("SELECT 1")
         conn.close()
 

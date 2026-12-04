@@ -36,7 +36,6 @@ import argparse
 import importlib
 import json
 import logging
-import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -49,6 +48,11 @@ from dpl.common.contract import make_run_id, runs_dir
 from dpl.common.schedule import validate_ignore_schedule_pairing
 from dpl.env.environment import format_banner, resolve_environment
 from dpl.env.loader import load_config, load_settings
+
+# CR-006 (T-002 B-013c): driver off this module - error types come from
+# the history seam now. Raw SQL through the seam is CR-007 (deferred,
+# owner ruling 2026-12-03).
+from dpl.history.history_db import DbError
 from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.facade import (
@@ -687,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
             (run_id, args.profile, _utc_now_iso(), None, "running"),
         )
         conn.commit()
-    except sqlite3.Error as exc:
+    except DbError as exc:
         log.error("history db unreachable: %s - continuing without history", exc)
         conn = None
         history_failed = True
@@ -946,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             )
             conn.commit()
-        except sqlite3.Error as exc:
+        except DbError as exc:
             log.error("final history write failed: %s", exc)
             history_failed = True
             exit_code = EXIT_HISTORY
@@ -957,7 +961,7 @@ def main(argv: list[str] | None = None) -> int:
     if not history_failed or manifests:
         try:
             update_history(settings, history_db, days=manifest_days)
-        except (sqlite3.Error, OSError, ValueError) as exc:
+        except (DbError, OSError, ValueError) as exc:
             log.error(
                 "post-run history ingest failed: %s - repair with "
                 "`python -m wrapper.update_history`",

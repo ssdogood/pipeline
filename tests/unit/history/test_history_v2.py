@@ -3,13 +3,12 @@
 
 import json
 import re
-import sqlite3
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from dpl.history.history_db import DDL, init_db, open_db
+from dpl.history.history_db import DDL, DbError, init_db, open_db
 from dpl.wrapper.update_history import ingest_manifest
 
 #: strip every v2.1 pause column from the production DDL. Trailing
@@ -127,7 +126,7 @@ def _ingest(db_path, env):
 
 
 def _rows(db_path, sql, params=()):
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     try:
         return conn.execute(sql, params).fetchall()
     finally:
@@ -285,7 +284,7 @@ def test_reingest_is_idempotent(db):
 
 def test_migration_renames_v1_and_keeps_rows(tmp_path):
     db_path = tmp_path / "old.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v1_ddl())  # authentic v1: no attempts col
     conn.execute("INSERT INTO runs VALUES ('r','full','t',NULL,'success',0)")
     conn.execute(
@@ -317,7 +316,7 @@ def test_migration_renames_v1_and_keeps_rows(tmp_path):
 
 def test_migration_is_idempotent_rerun(tmp_path):
     db_path = tmp_path / "old.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v1_ddl())
     conn.commit()
     conn.close()
@@ -331,7 +330,7 @@ def test_migration_refuses_on_legacy_collision(tmp_path):
     v1 table_runs has reappeared. init must REFUSE (RuntimeError),
     never overwrite anything."""
     db_path = tmp_path / "old.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v1_ddl())  # fresh v1 database
     conn.execute("ALTER TABLE runs RENAME TO runs_legacy")
     conn.execute("ALTER TABLE table_runs RENAME TO table_runs_legacy")
@@ -352,7 +351,7 @@ def _v2_ddl() -> str:
 
 def test_migration_upgrades_v2_in_place(tmp_path):
     db_path = tmp_path / "v2.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v2_ddl())
     conn.commit()
     conn.close()
@@ -367,7 +366,7 @@ def test_migration_upgrades_v2_in_place(tmp_path):
 
 def test_v2_1_upgrade_idempotent(tmp_path):
     db_path = tmp_path / "v2.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v2_ddl())
     conn.commit()
     conn.close()
@@ -486,7 +485,7 @@ class TestV2_2Migration:
     def _v2_1_db(tmp_path: Path) -> Path:
         """A deployed v2.1 database with one real row, ready to upgrade."""
         db = tmp_path / "v21.db"
-        conn = sqlite3.connect(db)
+        conn = open_db(db)
         conn.executescript(_v2_1_ddl())
         conn.execute(
             "INSERT INTO runs (run_id, profile, started_at, status)"
@@ -505,7 +504,7 @@ class TestV2_2Migration:
         """A brand-new DB: the DDL alone carries every v2.2 column."""
         summary = init_db(tmp_path / "fresh.db")
         assert summary["upgraded_v2_2"] is False  # DDL, not migration
-        conn = sqlite3.connect(tmp_path / "fresh.db")
+        conn = open_db(tmp_path / "fresh.db")
         tr = {r[1] for r in conn.execute("PRAGMA table_info(table_runs)")}
         fr = {r[1] for r in conn.execute("PRAGMA table_info(folder_runs)")}
         conn.close()
@@ -516,7 +515,7 @@ class TestV2_2Migration:
         db = self._v2_1_db(tmp_path)
         summary = init_db(db)
         assert summary["upgraded_v2_2"] is True
-        conn = sqlite3.connect(db)
+        conn = open_db(db)
         fr = conn.execute(
             "SELECT tables_total, tables_paused, tables_not_scheduled,"
             " as_of, anchor_date FROM folder_runs WHERE run_id='r21'"
@@ -535,12 +534,12 @@ class TestV2_2Migration:
     def test_half_upgraded_completes(self, tmp_path: Path) -> None:
         """A DB with ONE v2.2 column present must complete on re-init."""
         db = self._v2_1_db(tmp_path)
-        conn = sqlite3.connect(db)
+        conn = open_db(db)
         conn.execute("ALTER TABLE folder_runs ADD COLUMN as_of TEXT")
         conn.commit()
         conn.close()
         init_db(db)  # must not raise
-        conn = sqlite3.connect(db)
+        conn = open_db(db)
         fr = {r[1] for r in conn.execute("PRAGMA table_info(folder_runs)")}
         conn.close()
         assert {"tables_not_scheduled", "as_of", "anchor_date"} <= fr
@@ -706,7 +705,7 @@ def _cols(conn, table: str) -> set[str]:
 
 def test_v2_3_upgrade_in_place_preserves_rows(tmp_path):
     db_path = tmp_path / "v22.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v2_2_ddl())
     conn.execute(
         "INSERT INTO table_runs (run_id, folder, table_name, status) "
@@ -719,7 +718,7 @@ def test_v2_3_upgrade_in_place_preserves_rows(tmp_path):
     assert summary["migrated"] is False
     assert summary["upgraded_v2_3"] is True
 
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     assert {"encryption_key", "verification_passed"} <= _cols(conn, "table_runs")
     row = conn.execute(
         "SELECT encryption_key, verification_passed FROM table_runs "
@@ -731,7 +730,7 @@ def test_v2_3_upgrade_in_place_preserves_rows(tmp_path):
 
 def test_v2_3_upgrade_idempotent_rerun(tmp_path):
     db_path = tmp_path / "v22.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v2_2_ddl())
     conn.commit()
     conn.close()
@@ -743,7 +742,7 @@ def test_v2_3_upgrade_idempotent_rerun(tmp_path):
 
 def test_fresh_db_is_v2_3_without_migration(tmp_path):
     db_path = tmp_path / "fresh.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(DDL)  # production DDL = v2.3 shape already
     conn.commit()
     conn.close()
@@ -751,7 +750,7 @@ def test_fresh_db_is_v2_3_without_migration(tmp_path):
     summary = init_db(db_path)
     assert summary["migrated"] is False
     assert summary["upgraded_v2_3"] is False  # DDL already had the columns
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     assert {"encryption_key", "verification_passed"} <= _cols(conn, "table_runs")
     conn.close()
 
@@ -795,7 +794,7 @@ def test_open_db_auto_upgrades_v2_2_database(tmp_path):
     """An existing v2.2 DB opened the ordinary way gains v2.3 columns
     in place - the office failure mode, fixed at the source."""
     db_path = tmp_path / "h.db"
-    conn = sqlite3.connect(db_path)
+    conn = open_db(db_path)
     conn.executescript(_v2_2_ddl())
     conn.execute(
         "INSERT INTO table_runs (run_id, folder, table_name, status) "
@@ -823,7 +822,7 @@ def test_open_db_leaves_fresh_database_alone(tmp_path):
         r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     ]
     assert names == []  # nothing auto-created
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(DbError):
         conn.execute("SELECT * FROM table_runs")
     conn.close()
 

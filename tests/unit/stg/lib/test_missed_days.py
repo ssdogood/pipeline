@@ -147,14 +147,12 @@ class TestPayloadAggregation:
         assert fetch_last_success(Path("/nonexistent/dpl_history.db")) == {}
 
     def test_fetch_last_success_reads_history(self, tmp_path: Path) -> None:
-        import sqlite3
-
-        from dpl.history.history_db import init_db
+        from dpl.history.history_db import init_db, open_db
         from dpl.stg.lib.missed_days import fetch_last_success
 
         db = tmp_path / "h.db"
         init_db(db)
-        conn = sqlite3.connect(db)
+        conn = open_db(db)
         conn.execute(
             "INSERT INTO folder_runs (run_id, folder, load_date, status)"
             " VALUES ('r1', 'stg', '2026-11-24', 'success')"
