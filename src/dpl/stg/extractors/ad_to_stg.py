@@ -98,13 +98,19 @@ RULES_CSV = "<env-folder>/stg/table_rules_ad_to_stg.csv"
 
 def _master_auto() -> str:
     return str(
-        resolve_environment().folder / "extractors" / "schema_master_ad_to_stg.csv"
+        resolve_environment().folder
+        / "stg"
+        / "extractors"
+        / "schema_master_ad_to_stg.csv"
     )
 
 
 def _rules_csv() -> str:
     return str(
-        resolve_environment().folder / "extractors" / "table_rules_ad_to_stg.csv"
+        resolve_environment().folder
+        / "stg"
+        / "extractors"
+        / "table_rules_ad_to_stg.csv"
     )
 
 
@@ -545,8 +551,11 @@ def prepare_run(
 
     # Vault init (PT-040 4a): the vault config comes from the ACTIVE
     # environment folder; idempotent, so sharing a process with the
-    # Oracle extractor is fine.
-    pass_mgr.init(resolve_environment().folder / "pass_mgr.yaml")
+    # Oracle extractor is fine. B-011d: pass_mgr.yaml lives in the
+    # env folder's secrets/ home (C-03a) - the pre-B-011 flat path
+    # fed init() the wrong parent-parent and silently wrecked the
+    # wrapper's correct init on extraction machines (CR-014).
+    pass_mgr.init(resolve_environment().folder / "secrets" / "pass_mgr.yaml")
 
     # --- master CSV: load once, cross-check against config, then it rules ---
     schema_master = load_schema_master(_master_auto())

@@ -1,0 +1,63 @@
+# ==============================================================================
+# ORACLE PIPE EXTRACTOR CONFIG — EXAMPLE (oracle_to_stg.yaml.example)
+# ------------------------------------------------------------------------------
+# Family: ORACLE. Copy to config/<environment>/stg/oracle_to_stg.yaml,
+#         fill every REPLACE_ME, register the name in run.yaml's pipes: list.
+# For the LDAP/Active-Directory family, see ad_to_stg.yaml.example alongside.
+#
+# Registered pipe name = this file's stem (minus .yaml) MINUS the trailing
+# "_to_stg" — the wrapper routes <name>_to_stg.yaml by that stem. The
+# registered name in run.yaml is the SAME stem without the suffix.
+# ==============================================================================
+
+oracle_example:
+  # EVERY connection has: type, schema, folder, table_concurrency, retries,
+  # retry_backoff_seconds — plus its family-specific keys. 'folder' is the
+  # landing subfolder label (NOT an environment — 1 connection : 1 folder).
+  connections:
+    ora_conn:
+      type: oracle            # CLOSED vocabulary: oracle | ldap (later: mssql)
+      schema: REPLACE_ME_DB_SCHEMA # auto|manual
+      host: REPLACE_ME_HOST
+      port: REPLACE_ME_PORT_1521
+      service: REPLACE_ME_SERVICE_NAME
+      folder: REPLACE_ME_FOLDER_LABEL
+      table_concurrency: 2
+      retries: 3
+      retry_backoff_seconds: 30
+      serial_group: REPLACE_ME_OR_NONE   # sessions sharing a serial group run
+                                        # sequentially (one DB session at a time)
+      # as_of: T-0|T-1|T-2               # how far back "today" reaches;
+                                        # absent = T-0 with a loud warning
+      # schedule:                        # WHICH days this connection extracts
+      #   on: [tue, wed]                 #   weekdays and/or 1-31/'last'
+      #   except: [sun, mon]             #   'on' and 'except' never together
+
+      # ----------------------------------------------------------------------
+      # CREDENTIALS — THE ONE RULE THAT IS ENFORCED, NOT ADVISED:
+      # passwords NEVER appear in this file. Each user entry carries ONLY a
+      # credential_ref: naming the secret in the pass_mgr vault. The keyword
+      # 'credential_ref' is what the code looks up and the ONLY recognized
+      # credential key — legacy 'username:'/'secret:' keys are REJECTED by
+      # the validator, not ignored. The login name is the map key.
+      # In pass_mgr.yaml's secrets: map, register the SAME name the
+      # credential_ref points to, e.g.
+      #     secrets:
+      #       oracle.pipe_user.secret: ""
+      # and fill the real password into the vault via: ./vault.sh scan
+      # ----------------------------------------------------------------------
+      users:
+        REPLACE_ME_LOGIN_USER:
+          credential_ref: REPLACE_ME_VAULT_SECRET_NAME
+
+  transforms: []               # optional pipeline transforms (oracle only)
+
+  tables:
+    - connection: ora_conn
+      schema: REPLACE_ME_DB_SCHEMA
+      name: REPLACE_ME_TABLE_NAME
+      query: REPLACE_ME_SQL_QUERY
+      type: master             # REQUIRED: master | transaction (PT-015-6)
+      window_days: 3           # transactions ONLY (pull width; refused on
+                               # masters)
+      pause: null              # table-level pause: null | tag (see pause docs)
