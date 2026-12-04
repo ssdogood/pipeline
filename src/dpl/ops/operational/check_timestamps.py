@@ -26,7 +26,7 @@ Usage:
   dead since B-008 moved this module into the package; normal import
   resolution applies)
 
-Exit codes (email_acceptance.py convention):
+Exit codes (tests/email_acceptance.py convention):
   0  all values conform (missing tables permitted)
   2  one or more non-conforming values found
   3  database unreadable

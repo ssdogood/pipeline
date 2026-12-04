@@ -118,7 +118,7 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
             raise ValueError(
                 f"{source}: unknown settings section '{section}'. "
                 f"Legal sections: {known}. "
-                f"New knobs are born in dpl/lib/knob_registry.py."
+                f"New knobs are born in dpl/common/knob_registry.py."
             )
         if not isinstance(value, dict):
             raise ValueError(
@@ -132,7 +132,7 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
                     f"{source}: unknown knob '{knob}' in section "
                     f"'{section}'. Legal knobs: {legal}. "
                     f"Check spelling or register the knob in "
-                    f"dpl/lib/knob_registry.py first."
+                    f"dpl/common/knob_registry.py first."
                 )
 
 

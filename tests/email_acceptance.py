@@ -1,4 +1,4 @@
-"""scripts/email_acceptance.py - LOCAL acceptance for the email service.
+"""tests/email_acceptance.py - LOCAL acceptance for the email service.
 
 Proves the whole chain with ZERO network: loads the REAL
 config/email_service.yaml, sends one dry-run email through the
@@ -13,7 +13,7 @@ office SMTP drill (pytest -m integration).
 Exit codes (wrapper contract): 0 = ok | 2 = failure | 3 = config error.
 
 Run:
-    python scripts/email_acceptance.py
+    python tests/email_acceptance.py
 """
 
 from __future__ import annotations

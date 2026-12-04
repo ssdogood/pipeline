@@ -40,7 +40,7 @@ def _valid_folder_segment(folder: str) -> str:
 
 # --------------------------------------------------- settings knob registry
 # PT-040 Phase 2: the strict registry-based schema. Every legal knob is
-# declared in dpl/lib/knob_registry.py; unknown keys at ANY level refuse
+# declared in dpl/common/knob_registry.py; unknown keys at ANY level refuse
 # loudly naming the file, section and key - the old design rule
 # "unknown keys are tolerated" (silently ignored typos) is DEAD by
 # design decision 2026-11-20.

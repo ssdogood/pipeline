@@ -60,7 +60,7 @@ Supporting files elsewhere:
   (see §8).
 - `config/email_templates/` — one `.txt` (and optionally one `.html`)
   per caller: `selftest`, `run_started`, `run_completed`, `run_failed`.
-- `scripts/email_acceptance.py` — offline acceptance harness (§13).
+- `tests/email_acceptance.py` — offline acceptance harness (§13).
 - `tests/integration/test_email_live.py` — the live relay drill (§13).
 
 ## 3. How a send flows, end to end
@@ -332,7 +332,7 @@ without a history row.
 before committing:
 
 ```
-python scripts/email_acceptance.py
+python tests/email_acceptance.py
 ```
 
 Exercises the service against fixture configs: known-good load, every
