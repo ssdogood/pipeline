@@ -55,7 +55,13 @@ from typing import NoReturn
 import yaml
 from cryptography.fernet import Fernet, InvalidToken
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# B-008b (T-002): marker-based root via the common helper - the former
+# scripts/-era anchor (Path(__file__).parent.parent) went TWO LEVELS
+# SHORT after B-008 moved this module, silently mkdir-ing runtime
+# folders under src/dpl/ops/ at import time.
+from dpl.common.paths import get_project_root
+
+PROJECT_ROOT = get_project_root()
 CONFIG_DIR = PROJECT_ROOT / "config"
 
 

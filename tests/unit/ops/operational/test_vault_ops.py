@@ -634,3 +634,26 @@ class TestStaleTmpSweep:
         self._aged(keep, vault_ops.TMP_STALE_SECONDS + 60)  # even old!
         assert vault_ops._sweep_stale_tmp() == 0
         assert keep.exists()
+
+
+class TestRealRootDerivation:
+    """B-008b regression: PROJECT_ROOT must resolve to the REAL repo
+    root. The old scripts/-era anchor (parent.parent) went two levels
+    short after the B-008 move and silently mkdir-ed runtime folders
+    under src/dpl/ops/ at import time."""
+
+    def test_project_root_is_real_repo_root(self):
+        assert vault_ops.PROJECT_ROOT.name == "pipeline"
+        assert (vault_ops.PROJECT_ROOT / "pyproject.toml").is_file()
+
+    def test_runtime_dirs_not_created_under_src(self):
+        # No secrets/ tree may ever appear inside the package itself.
+        assert not (vault_ops.SECRETS_DIR / "logs").is_relative_to(
+            vault_ops.PROJECT_ROOT / "src"
+        )
+
+    def test_src_dpl_ops_has_no_runtime_folders(self):
+        # Direct disk-state check, mirrors the owner's observation.
+        ops_dir = vault_ops.PROJECT_ROOT / "src" / "dpl" / "ops"
+        for stray in ("secrets", "backups", "logs"):
+            assert not (ops_dir / stray).exists(), f"stray {stray}/ under src/"
