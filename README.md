@@ -90,25 +90,24 @@ dpl-update-history --dry-run  # prefer: dpl update-history --dry-run
 Oracle extraction (usually called from wrapper):
 
 ```bash
-python -m dpl.extractors.oracle_to_stg
+python -m dpl.stg.extractors.oracle_to_stg
 ```
 
 Active Directory extraction:
 
 ```bash
-python -m dpl.extractors.ad_to_stg
+python -m dpl.stg.extractors.ad_to_stg
 ```
 
 ## Schema regeneration
 
-NOTE: `python -m dpl.lib.generate_schemas ...` is currently broken on
-main (args.settings bug; see tracker PT-045) - run the pipeline's
-normal schema step via `dpl run` instead. Direct regeneration returns
-with the `dpl generate-schemas` verb after PT-040 merges.
+NOTE: direct invocation is `python -m dpl.stg.lib.generate_schemas` -
+historically this was broken by an args.settings bug (PT-045); verify
+the `dpl generate-schemas` verb first after config changes.
 Regenerate schema_master_auto.csv after config changes:
 
 ```bash
-python -m dpl.lib.generate_schemas --force
+python -m dpl.stg.lib.generate_schemas --force
 ```
 
 Use --tables TABLE_A,TABLE_B to regenerate specific tables only.
