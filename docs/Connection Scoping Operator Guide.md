@@ -1,6 +1,6 @@
 # Connection Scoping — `--connection` Reference
 
-**Scope:** PT-039 — running one connection's tables without editing `config/run.yaml`.
+**Scope:** running one connection's tables without editing `config/run.yaml`.
 **Audience:** operators of the DPL wrapper (`python -m dpl.wrapper.run`).
 **Design locked:** 2026-11-20. Companion to `docs/Pause Tables Operator Guide.md`.
 
@@ -36,7 +36,7 @@ name-based selection is connection-agnostic and covers the cross-connection case
 
 ## 2. Interaction with pauses (the full matrix)
 
-The pause rules of PT-014 apply unchanged — `--connection` only *selects*; it never lifts
+The pause rules apply unchanged — `--connection` only *selects*; it never lifts
 anything. The four outcomes to know:
 
 | Scenario | Without `--paused-table` | With `--paused-table` |
@@ -101,4 +101,4 @@ Assume `ACCT_OPENING`, `CUST_OPENING` on `ora_db`; `ora_db`'s pause state varies
 | A paused connection's tables, once | `--connection ora_db --paused-table` (table-level pauses lift; folder-level never do) |
 | Why did nothing run? | grep the log for `requested without --paused-table` / `are not on connection` — refusals always name themselves |
 
-*Committed with PT-039. File: `docs/Connection Scoping Operator Guide.md`.*
+*This guide documents the `--connection` flag family.*

@@ -104,15 +104,21 @@ mkdir -p "$KEYS_ROOT" "$(dirname "$FERNET_PATH")"
 chmod 700 "$KEYS_ROOT" "$(dirname "$FERNET_PATH")"
 
 # --- Step 4b: generate Fernet key (refuse overwrite) --------------------------
+# Resolve the interpreter ONCE, unconditionally: the stg_keys branch
+# below also needs it, and when the Fernet key already exists this
+# branch is skipped entirely - a branch-local assignment leaves
+# PYTHON_BIN unset and set -u kills the script (observed 2026-12-04
+# on a partially-provisioned machine). Prefer the ACTIVE conda
+# environment's Python so 'cryptography' resolves to the same one
+# the tests use.
+PYTHON_BIN="${CONDA_PREFIX:+$CONDA_PREFIX/bin/python}"
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
+
 if [ -f "$FERNET_PATH" ]; then
     echo ""
     echo "Fernet key already exists at $FERNET_PATH - skipping (protected)."
 else
     echo "Generating Fernet key..."
-    # Prefer the ACTIVE conda environment's Python, so the
-    # 'cryptography' package resolves to the same one the tests use.
-    PYTHON_BIN="${CONDA_PREFIX:+$CONDA_PREFIX/bin/python}"
-    PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
     "$PYTHON_BIN" -c "from cryptography.fernet import Fernet; open('$FERNET_PATH','wb').write(Fernet.generate_key())" \
         || fail "Fernet key generation failed (activate the 'dpl' environment first: conda activate dpl)"
 fi

@@ -263,7 +263,7 @@ state between "never sends" and "clearly live".
    `pytest -m integration` — the drill self-disarms gracefully
    (skips with a pointer) when its premises don't hold (no live config,
    still dry-run), and fails loudly on config faults.
-6. Run a real `python -m wrapper.run` and confirm the inbox receives the
+6. Run a real `python -m dpl.wrapper.run` and confirm the inbox receives the
    tier mail; verify the `email_sends` rows join to the run via
    `run_id` (queries in §11).
 7. The shipped git config stays the **CHANGE-ME starter**: real relay
@@ -380,7 +380,7 @@ plus run-notify and timestamp-verifier tests — the service cannot ship
 with a regression its suite catches. Integration tests (live drill, LDAP,
 Oracle) are deselected by default (`pytest` runs `-m 'not integration'`);
 the current precondition is **351 passed, 7 deselected**. The receiver's
-test kit runs the same suites (Fernet-only vault, SOPS retired B-012) ones: GREEN
+test kit runs the same suites (Fernet-only vault) ones: GREEN
 (FERNET-ONLY), 326 passed, 25 skipped.
 
 Known, accepted imperfections: the package docstring's quick-start

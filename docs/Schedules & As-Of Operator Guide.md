@@ -1,6 +1,6 @@
 # Schedules & As-Of — Operator Guide
 
-**Scope:** PT-032 (scheduled-day execution profiles) + PT-015 (staging as-of semantics T-0/T-1/T-2).
+**Scope:** scheduled-day execution profiles and staging as-of semantics (T-0/T-1/T-2).
 **Audience:** operators of the DPL wrapper (`python -m dpl.wrapper.run`).
 **Companions:** `docs/Pause Tables Operator Guide.md`, `docs/Connection Scoping Operator Guide.md`.
 **Status:** branch `pt-032-015-schedules-asof` — pending office validation; not yet merged to main.
@@ -56,7 +56,7 @@ schedule:
   the run refuses with a message pointing at the reserved future key — nothing silently
   ignored. (`months:` is a *reserved hint*, not a working feature today.)
 - **No schedule key at all = due every day** (backward compatible: old yamls behave
-  exactly as they did before PT-032).
+  exactly as they did before scheduled profiles existed).
 
 ### What "not scheduled today" looks like
 
@@ -165,7 +165,7 @@ connections:
     `coverage_to: anchor`.
   - `transaction` tables: coverage is the pull window — `coverage_from: anchor −
     (window_days − 1)` through `coverage_to: anchor`.
-- **Every table must declare `type: master | transaction`** (PT-015-6, enforced
+- **Every table must declare `type: master | transaction`** (enforced
   universally since B2): masters are full snapshots (`window_days` on a master is
   refused), transactions carry `window_days` (the pull width — NOT the source's
   retention; keep it as tight as the 3-day self-heal allows, or wider if recovery
@@ -223,6 +223,6 @@ ingests them with NULLs.
 4. Add `schedule:` at the connection if it shouldn't run daily (absent = daily).
 5. Author the query SQL with the right SYSDATE arithmetic for your as_of.
 6. Run `--dry-run` — the schedule banner confirms the due-set before the first night.
-7. Ensure `scripts/init_history_db.py` has been run on the machine (missed-day
+7. Ensure `dpl/ops/one_time/init_history_db.py` has been run on the machine (missed-day
    detection needs the v2.2 history columns; detection degrades gracefully — never
    blocks extraction — if history is missing).
