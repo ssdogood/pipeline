@@ -1,4 +1,4 @@
-# tests/unit/test_session_pool.py
+# tests/unit/stg/lib/test_session_pool.py
 """Unit tests for session_pool: classification, lifecycle, retry loop.
 
 Offline/hermetic per doctrine: a fake connector factory plays the driver,
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from dpl.stg.lib.session_pool import (
+from dpl.connectors.session_pool import (
     FolderSession,
     classify_error,
     run_with_retry,

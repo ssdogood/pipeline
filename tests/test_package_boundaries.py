@@ -18,6 +18,11 @@ Rules enforced (DD; BR R-005/R-006):
      src/dpl/ that may import sqlite3 (doctrine, CR-001/CR-006).
   5. CR-002 class extinction: no Path(__file__).resolve().parents[N]
      depth anchors anywhere in src/dpl/ - use dpl.common.paths.
+  6. Connectors purity (B-006b A-18): dpl.connectors is a cross-cutting
+     sibling of raw generic plumbing - it NEVER imports stage code
+     (stg/trf/dwh), and stage vocabulary never leaks into it. The
+     default session classifier staying transport-only is this rule's
+     Sit-1 expression; this rule is its static guarantee.
 """
 
 from __future__ import annotations
@@ -204,6 +209,25 @@ def test_no_depth_anchor_patterns(modules) -> None:
     assert not violations, "depth-anchor (CR-002) regressions:\n" + "\n".join(
         violations
     )
+
+
+# ------------------------------------------------------------ rule 6 --
+
+
+def test_connectors_never_import_stages(modules) -> None:
+    """B-006b A-18: dpl.connectors is raw generic plumbing - importing
+    any stage (stg/trf/dwh) reintroduces the upward dependency the
+    family promotion exists to prevent."""
+    violations: list[str] = []
+    for _path, dotted, tree in modules:
+        owner = _owning_package(dotted)
+        if owner != "connectors":
+            continue
+        for mod in _imports_of(tree):
+            target = _owning_package(mod)
+            if _is_stage(target):
+                violations.append(f"{dotted} imports {mod}")
+    assert not violations, "connectors<->stage imports:\n" + "\n".join(violations)
 
 
 # -------------------------------------------------------------- meta checks --

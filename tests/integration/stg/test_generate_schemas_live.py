@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import pytest
 
+from dpl.connectors.oracle_connect import ORACLE_CONFIG_SCHEMA, connect
 from dpl.env.loader import load_config
 from dpl.stg.lib import generate_schemas as gs
-from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA, connect
 
 pytestmark = pytest.mark.integration
 

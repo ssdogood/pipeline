@@ -9,7 +9,7 @@ Type knowledge enters through exactly two seams, both explicit:
      postgres) = adding ONE entry here. A type absent from this table
      fails LOUDLY for its pipe while other types continue - it never
      silently skips.
-  2. CONNECTORS (dpl.stg.lib.connectors) - decides WHETHER this module runs
+  2. CONNECTORS (dpl.stg.lib.connector_routes) - decides WHETHER this module runs
      for a pipe at all (generator field) via schema_dispatch. This
      module never re-checks the registry; it trusts its caller.
 
@@ -46,15 +46,15 @@ import oracledb
 
 from dpl import secrets as pass_mgr
 from dpl.common.pause import PAUSED, state_for
+from dpl.connectors.oracle_connect import connect as oracle_connect
+from dpl.connectors.session_pool import run_folder_tables
 from dpl.env.environment import resolve_environment
 from dpl.env.loader import load_config, load_settings
 from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import schema_dispatch
-from dpl.stg.lib.connectors import CONNECTORS
-from dpl.stg.lib.ora_connect import connect as oracle_connect
+from dpl.stg.lib.connector_routes import CONNECTORS
 from dpl.stg.lib.registry import SCHEMA_MASTER_COLUMNS, _read_registry_csv
-from dpl.stg.lib.session_pool import run_folder_tables
 from dpl.stg.lib.write_parquet import classify_session_error
 
 __func_msg__ = {

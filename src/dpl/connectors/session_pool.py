@@ -1,4 +1,4 @@
-# dpl/lib/session_pool.py
+# dpl/connectors/session_pool.py (moved from stg/lib/session_pool.py, T-002 B-006b)
 """Long-lived per-folder sessions, error classification, configurable retry.
 
 Phase 2 of the parallel-extraction design (design v3, LOCKED). Absorbs and
@@ -137,8 +137,8 @@ class FolderSession:
     loop exploded mid-run.
 
     connect_factory: zero-arg callable returning the connector's context
-    manager (e.g. partial(ora_connect.connect, cfg, "ora_db")). Wire the
-    keepalive through the factory (see ora_connect.connect expire_time).
+    manager (e.g. partial(oracle_connect.connect, cfg, "ora_db")). Wire the
+    keepalive through the factory (see oracle_connect.connect expire_time).
     """
 
     def __init__(

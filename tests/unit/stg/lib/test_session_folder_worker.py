@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import threading
 
-from dpl.stg.lib.session_pool import run_folder_tables
+from dpl.connectors.session_pool import run_folder_tables
 
 # ------------------------------------------------------------------ fakes ---
 

@@ -1,7 +1,7 @@
-"""Unit tests for dpl.stg.lib.ora_connect config schema (hermetic).
+"""Unit tests for dpl.connectors.oracle_connect config schema (hermetic).
 
 Provenance: ported from the _smoke_schema_rejects_retired_and_legacy_keys
-function that lived at the bottom of src/dpl/lib/ora_connect.py. That
+function that lived at the bottom of src/dpl/connectors/oracle_connect.py. That
 function was fully offline (temp-dir YAML fixtures + schema validation),
 so unlike its siblings (the live-connection smokes, now in
 tests/integration/) it belongs here in the unit suite.
@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import pytest
 
+from dpl.connectors.oracle_connect import ORACLE_CONFIG_SCHEMA
 from dpl.env.loader import load_config
-from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA
 
 _HEAD = (
     "connections:\n"

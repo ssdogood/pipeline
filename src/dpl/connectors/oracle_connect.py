@@ -1,4 +1,4 @@
-# dpl/lib/ora_connect.py
+# dpl/connectors/oracle_connect.py (moved from stg/lib/ora_connect.py, T-002 B-006b)
 """
 Oracle connection and query helpers (python-oracledb thin mode).
 

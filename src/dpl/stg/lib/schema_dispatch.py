@@ -6,7 +6,7 @@ PT-034 doctrine, encoded in one place so no caller re-implements it:
   * run.py stays dumb. It never inspects connection types, generator
     fields, or the schema-ownership tag. It asks this module for a
     Decision and obeys it.
-  * The type registry lives in dpl.stg.lib.connectors (CONNECTORS). This
+  * The type registry lives in dpl.stg.lib.connector_routes (CONNECTORS). This
     module CONSUMES that registry; it never extends it.
   * Every connection in every extractor yaml must declare its schema
     ownership explicitly:  schema: auto | manual
@@ -179,7 +179,7 @@ def evaluate(
                 f"pipe '{pipe_name}': schema=auto but no generator "
                 f"registered for connector type '{source_type}' - "
                 "master cannot be generated; register a generator in "
-                "dpl/lib/connectors.py or declare schema: manual; pipe "
+                "dpl.stg.lib.connector_routes or declare schema: manual; pipe "
                 "not processed, other pipes continue."
             ),
         )

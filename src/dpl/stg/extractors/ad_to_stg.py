@@ -59,13 +59,14 @@ from dpl.common.pause import (
     state_for,
     validate_pause_declarations,
 )
+from dpl.connectors.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
+from dpl.connectors.session_pool import run_folder_tables
 from dpl.env.environment import resolve_environment
 from dpl.env.loader import load_config, load_settings
 from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import missed_days
 from dpl.stg.lib.layout import write_manifest
-from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA, connect, iter_paged
 from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
@@ -75,7 +76,6 @@ from dpl.stg.lib.registry import (
     validate_master_vs_config,
     validate_rules_references,
 )
-from dpl.stg.lib.session_pool import run_folder_tables
 from dpl.stg.lib.write_parquet import ParquetWriter, classify_session_error
 
 __func_msg__ = {

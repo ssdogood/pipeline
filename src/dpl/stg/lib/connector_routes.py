@@ -1,4 +1,4 @@
-# dpl/lib/connectors.py
+# dpl/stg/lib/connector_routes.py (renamed from connectors.py at B-006b Sit 2)
 """Connector registry - the ONE map from a source type to its pieces.
 
 run.py contains NO connector knowledge. Each registered pipe's yaml is
@@ -27,8 +27,8 @@ Naming conventions (derived by run.py, never configured per pipe):
 
 from __future__ import annotations
 
-from dpl.stg.lib.ldap_connect import LDAP_CONFIG_SCHEMA
-from dpl.stg.lib.ora_connect import ORACLE_CONFIG_SCHEMA
+from dpl.connectors.ldap_connect import LDAP_CONFIG_SCHEMA
+from dpl.connectors.oracle_connect import ORACLE_CONFIG_SCHEMA
 
 __func_msg__ = {
     "name": "connectors",

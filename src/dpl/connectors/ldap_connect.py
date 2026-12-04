@@ -1,12 +1,12 @@
-# dpl/lib/ldap_connect.py
+# dpl/connectors/ldap_connect.py (moved from stg/lib/ldap_connect.py, T-002 B-006b)
 """LDAP connection layer for Active Directory extraction.
 
-Contract mirrors lib/ora_connect.py at the connection level:
+Contract mirrors oracle_connect.py at the connection level:
     - NTLM bind; password fetched from the pass_mgr vault via the user's
       credential_ref (vault method per default_method in pass_mgr.<env>.yaml)
     - one shared connection per folder; lifecycle owned by the extractor
     - paged-search generator streams entries page by page (memory-bounded,
-      same discipline as ora_connect.iter_batches)
+      same discipline as oracle_connect.iter_batches)
 
 """
 

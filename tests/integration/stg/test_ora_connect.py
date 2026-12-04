@@ -1,8 +1,8 @@
-"""Integration tests for dpl.stg.lib.ora_connect (live Oracle).
+"""Integration tests for dpl.connectors.oracle_connect (live Oracle).
 
 Provenance: these were the live-connection _smoke_* routines at the
-bottom of src/dpl/lib/ora_connect.py, run manually via
-`python -m dpl.stg.lib.ora_connect`. Moved here so test code never ships in
+bottom of src/dpl/connectors/oracle_connect.py, run manually via
+`python -m dpl.connectors.oracle_connect`. Moved here so test code never ships in
 the production wheel.
 
 These tests are INTEGRATION tests: they connect to the real Oracle
@@ -25,9 +25,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-from dpl.env.loader import load_config, load_settings
-from dpl.logging import setup_logging
-from dpl.stg.lib.ora_connect import (
+from dpl.connectors.oracle_connect import (
     ORACLE_CONFIG_SCHEMA,
     DTypeLike,
     _batch_rows,
@@ -36,6 +34,8 @@ from dpl.stg.lib.ora_connect import (
     read_query,
     resolve_dtype,
 )
+from dpl.env.loader import load_config, load_settings
+from dpl.logging import setup_logging
 from dpl.stg.lib.registry import load_schema_master
 
 

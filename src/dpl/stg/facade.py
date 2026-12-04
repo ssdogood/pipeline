@@ -21,7 +21,7 @@ Anything not exported here is stg-internal.
 
 from __future__ import annotations
 
-from dpl.stg.lib.connectors import CONNECTORS
+from dpl.stg.lib.connector_routes import CONNECTORS
 from dpl.stg.lib.extraction_config import (
     build_plan,
     format_plan,

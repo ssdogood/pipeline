@@ -10,12 +10,12 @@ WHICH PIPES RUN is configured, never discovered-from-disk:
     that the wrapper executes, in that order. Unregistered yamls in the
     extractor folder are ignored (and logged as such). A registered name
     whose yaml is missing, a name registered twice, or a yaml whose
-    connection type has no connector in lib/connectors.py aborts at
+    connection type has no connector in the registry (stg/lib/connector_routes.py) aborts at
     Tier 1 with a named error and exit 3 - never a silent skip.
 
     Add a pipe:    drop the yaml, add one line to <env-folder>/run.yaml.
     Add a connector: lib connector + extractor module + ONE entry in
-        lib/connectors.py. This file never changes.
+        stg/lib/connector_routes.py. This file never changes.
 
 Exit codes (cron contract):
     0 - success
@@ -200,7 +200,7 @@ def _route_pipe(name: str, extractor_dir: Path) -> Pipe:
     if connector is None:
         raise ValueError(
             f"{yml}: unknown source type '{stype}' - no connector "
-            f"registered in dpl/lib/connectors.py (known types: "
+            f"registered in dpl.stg.lib.connector_routes (known types: "
             f"{sorted(CONNECTORS)})"
         )
 

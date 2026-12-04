@@ -51,9 +51,9 @@ import duckdb
 import polars as pl
 
 from dpl.common.contract import landing_dir, parse_dedup_spec
+from dpl.connectors.session_pool import classify_error
 from dpl.logging import get_run_logger
 from dpl.secrets import stg_keys
-from dpl.stg.lib.session_pool import classify_error
 
 __func_msg__ = {
     "name": "parquet writer",
@@ -143,8 +143,6 @@ def _resolve_dedup_columns(
     mis-targets the dedup key).
 
     Raises ValueError naming the missing columns and what was available.
-        two.</li>
-    </ul>
     """
     mode = parsed["mode"]
     if mode == "none":
