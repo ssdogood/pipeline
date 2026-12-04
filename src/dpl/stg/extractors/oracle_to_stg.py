@@ -100,13 +100,19 @@ RULES_CSV = "<env-folder>/stg/table_rules_oracle_to_stg.csv"
 
 def _master_auto() -> str:
     return str(
-        resolve_environment().folder / "extractors" / "schema_master_oracle_to_stg.csv"
+        resolve_environment().folder
+        / "stg"
+        / "extractors"
+        / "schema_master_oracle_to_stg.csv"
     )
 
 
 def _rules_csv() -> str:
     return str(
-        resolve_environment().folder / "extractors" / "table_rules_oracle_to_stg.csv"
+        resolve_environment().folder
+        / "stg"
+        / "extractors"
+        / "table_rules_oracle_to_stg.csv"
     )
 
 
