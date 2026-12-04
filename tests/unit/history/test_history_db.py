@@ -1,4 +1,4 @@
-"""Unit tests for dpl/lib/history_db.py (stage 2).
+"""Unit tests for dpl/history/history_db.py (stage 2).
 
 Runs under the project's pytest suite AND standalone:
     python tests/unit/test_history_db.py

@@ -1,7 +1,7 @@
 """Timestamp doctrine on the LOG plane: asctime must render UTC-Z.
 
 The dpl doctrine (rev2) is ISO-8601 UTC, literal Z suffix, no
-fractional seconds. lib/timefmt.py already enforces it for history
+fractional seconds. common/timefmt.py already enforces it for history
 rows and email timestamps; these tests pin the LOG plane, which
 logging.Formatter would otherwise render in naive LOCAL time.
 

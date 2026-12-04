@@ -13,7 +13,7 @@ enforced by the code and pinned by tests.
 
 The email service sends operational mail about pipeline runs: failure
 alerts, completion notices, start notices. It is a library inside the
-pipeline (`dpl.lib.email_service`), called by the wrapper at three
+pipeline (`dpl.email`), called by the wrapper at three
 well-defined moments of every run. It is **not** a general-purpose mail
 tool: it sends only the events configured in `config/email_service.yaml`,
 to the recipients configured there, and it refuses to send anything a
@@ -38,7 +38,7 @@ Three properties define everything else:
 
 ## 2. Module map — who does what
 
-All modules live in `src/dpl/lib/email_service/`:
+All modules live in `src/dpl/email/`:
 
 | Module | Responsibility |
 |---|---|
@@ -49,7 +49,7 @@ All modules live in `src/dpl/lib/email_service/`:
 | `composer.py` | Builds the MIME message: multipart/alternative when an HTML twin is used, attachments, dry-run outbox writer. |
 | `result.py` | The `SendResult` structure: outcome, send_id, message, history row fields. |
 | `transport.py` | Opens the socket (SSL / STARTTLS / plain), logs in, delivers, classifies errors, retries transient ones, writes the history row. |
-| `history_db.py` glue | Sends write through `lib/history_db.py` — the sole sqlite3 connector of the project. |
+| `history_db.py` glue | Sends write through `dpl/history/history_db.py` — the sole sqlite3 connector of the project. |
 
 Supporting files elsewhere:
 

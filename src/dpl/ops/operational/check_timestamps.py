@@ -3,7 +3,7 @@
 
 Doctrine (rev2): every DB timestamp field is ISO-8601 UTC with a
 literal Z suffix and no fractional seconds - identical to
-lib/timefmt.py and the UtcFormatter log plane.
+common/timefmt.py and the UtcFormatter log plane.
 
 Scans the known timestamp columns and reports every value that does
 not match the canonical pattern. READ-ONLY: this tool never writes,

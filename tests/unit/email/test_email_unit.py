@@ -4,7 +4,7 @@ Runs under the project's pytest suite (tests/unit/) AND standalone
 (`python tests/unit/test_email_unit.py` from PROJECT ROOT). Needs NO
 network, NO vault, NO database, NO SMTP server - runnable anywhere.
 
-Stage 1: dpl/lib/timefmt.py (FR-20 canonical-time doctrine).
+Stage 1: dpl/common/timefmt.py (FR-20 canonical-time doctrine).
 Later stages append their test groups to this same file.
 """
 

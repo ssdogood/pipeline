@@ -99,7 +99,7 @@ If a table ultimately fails after its retry budget, the lane records the failure
 ## 7. Who uses the pool
 
 - **`extractors/oracle_to_stg.py` and `ad_to_stg.py`** — per-folder extraction through `run_folder_tables`, with lanes, knobs, and manifests.
-- **`lib/generate_schemas.py`** (since v0.3.0) — schema introspection rides the identical mechanism: one session per *connection name* (introspection groups by connection, not folder), `table_concurrency` pinned to 1 since metadata calls gain nothing from parallel lanes. Previously the generator opened one connection per table — 136 logons per run; now it is one per connection.
+- **`stg/lib/generate_schemas.py`** (since v0.3.0) — schema introspection rides the identical mechanism: one session per *connection name* (introspection groups by connection, not folder), `table_concurrency` pinned to 1 since metadata calls gain nothing from parallel lanes. Previously the generator opened one connection per table — 136 logons per run; now it is one per connection.
 
 ---
 

@@ -362,7 +362,7 @@ def generate_schemas(
     if intro is None:
         log.critical(
             "no introspector registered for connection type '%s' - "
-            "register it in INTROSPECTORS (dpl/lib/generate_schemas.py) "
+            "register it in INTROSPECTORS (dpl/stg/lib/generate_schemas.py) "
             "or declare schema: manual on its connections.",
             stype,
         )

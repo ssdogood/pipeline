@@ -2,7 +2,7 @@
 
 **Scope:** PT-014 — pausing table extractions without touching the schedule.
 **Audience:** operators of the DPL wrapper (`python -m dpl.wrapper.run`) and extractors.
-**Design locked:** 2026-11-18. Single source of pause truth: `src/dpl/lib/pause.py`.
+**Design locked:** 2026-11-18. Single source of pause truth: `src/dpl/common/pause.py`.
 
 ---
 
