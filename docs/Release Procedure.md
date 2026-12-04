@@ -22,7 +22,8 @@ release bundle at build time.
 
    Expect all suites passing and 7 deselected (integration tests — they
    need live servers and are not part of the offline certification).
-3. **The pinned SOPS/age binaries are present in `bin/`** so the
+3. ~~SOPS/age binaries~~ — retired; the tree
+   ships Fernet-only, `bin/` empty. The old
    builder-side run exercises the binary-dependent suites too. The
    release itself never ships them; presence here only makes YOUR local
    verification stronger.
@@ -65,7 +66,7 @@ clean : ... GREEN (FERNET-ONLY), N passed, M skipped
 
 `N + M` must equal the total test count of that release. The
 FERNET-ONLY label is required on purpose: the bundle deliberately
-contains no SOPS/age executables, so a full-strength GREEN in the clean
+contains no external executables at all (Fernet-only), so a GREEN in the clean
 room means binaries leaked into the bundle — that is a doctrine breach
 and the build must be investigated, not shipped.
 
@@ -177,7 +178,7 @@ commit, push.
 
 | Symptom | Meaning |
 |---|---|
-| Clean room FULL-STRENGTH green | Binaries leaked into the bundle — do not ship; inspect `bin/` staging |
+| Clean room FULL-STRENGTH green | Unexpected native/executable content leaked into the bundle — do not ship; inspect the staging inventory |
 | Clean room RED | Archive damaged or doctrine violation — read the transcript tail in the FATAL |
 | PREFLIGHT FAIL | `dpl` imported from outside the unpacked tree (editable-install shadowing) — investigate `PYTHONPATH`/site-packages |
 | Determinism check differs | Tree changed between builds, or an unlisted nondeterministic source — re-run from a clean tree |

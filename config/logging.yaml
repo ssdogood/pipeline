@@ -1,7 +1,7 @@
 # ==============================================================================
-# CENTRALIZED LOGGING CONFIG - loaded by lib/logger.py:setup_logging()
+# CENTRALIZED LOGGING CONFIG - loaded by dpl.logging.core:setup_logging()
 #
-# The built-in fallback in lib/logger.py mirrors this file. Keep both in sync.
+# The built-in fallback in dpl/logging/core.py mirrors this file. Keep both in sync.
 # Relative handler `filename` values are anchored to PROJECT_ROOT/logs/ at
 # load time, so this file stays portable across machines.
 #
@@ -11,7 +11,7 @@
 # run_id/table is the LoggerAdapter from get_run_logger() - all component
 # loggers emit through it, never through a bare getLogger().
 #
-# ASCTIME: rendered in UTC with a literal Z (lib/logger.py UtcFormatter),
+# ASCTIME: rendered in UTC with a literal Z (dpl/logging/core.py UtcFormatter),
 # matching the dpl timestamp doctrine everywhere (history, email, logs).
 # ==============================================================================
 version: 1
@@ -19,7 +19,7 @@ disable_existing_loggers: false
 
 formatters:
   standard:
-    (): dpl.lib.logger.UtcFormatter
+    (): dpl.logging.core.UtcFormatter
     format: "%(asctime)s | tid=%(thread)d | %(name)s | %(funcName)s | %(levelname)-8s | run_id=%(run_id)s | table=%(table)s | %(message)s"
     datefmt: "%Y-%m-%dT%H:%M:%SZ"
     defaults:

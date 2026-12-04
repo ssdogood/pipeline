@@ -1,6 +1,6 @@
 # Parallel Extraction
 
-**Modules:** `src/dpl/lib/extraction_config.py` (validation & plan) · `src/dpl/lib/folder_runner.py` (scheduler) · `src/dpl/lib/session_pool.py` (execution — see companion doc)
+**Modules:** `src/dpl/stg/lib/extraction_config.py` (validation & plan) · `src/dpl/stg/wrapper/folder_runner.py` (scheduler) · `src/dpl/connectors/session_pool.py` (execution — see companion doc)
 **Introduced:** v0.2.0 (Phases 1–4, design v3, LOCKED) · **Status:** LOCKED
 
 ---

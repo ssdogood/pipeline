@@ -1,8 +1,4 @@
 .gitignore
-# Executables
-bin/sops-v*
-bin/age-keygen-v*
-
 # Secrets
 secrets/*
 
@@ -24,7 +20,7 @@ notes/
 __pycache__/
 
 # Unecessary files within a folder
-config/extractors/backups/*
+config/*/stg/backups/*
 
 # Unnecessary files
 data_pipe_line_project*

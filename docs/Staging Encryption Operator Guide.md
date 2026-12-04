@@ -2,7 +2,7 @@
 
 *Delivered: 2026-11-27*
 
-## What PT-048 changed
+## What the staging-encryption design changed
 
 Every parquet file written to the staging area is now **encrypted**. An
 operating-system administrator who copies a staging file off the server

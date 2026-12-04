@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 #
-# setup_secrets.sh - create age identity and Fernet key for the ACTIVE
-#                    environment (PT-046 addendum: selector-only).
+# setup_secrets.sh - create the Fernet keys for the ACTIVE environment
+#                    (selector-only; Fernet-only since T-002 B-012).
 #
 # Usage:   ./setup_secrets.sh            (no arguments - the environment
 #                                         is discovered from
 #                                         config/environment.yaml)
 #
 # Creates keys under ~/.dpl/keys/<env>/, never overwrites existing keys,
-# and prints the config values to add to <env-folder>/pass_mgr.yaml.
+# and prints the config values to add to <env-folder>/secrets/pass_mgr.yaml.
+# Fernet is the whole and sole vault mechanism (J-039; SOPS+Age retired
+# in T-002 B-012) - there are no age identities or sops binaries anymore.
 #
 # First-day sequence (fresh machine):
 #   1. unzip/untar the shipment (or git clone/pull the bundle)
@@ -62,13 +64,12 @@ if [ ! -d "$ENV_DIR" ]; then
     fail "$SELECTOR names environment '$ENV' but folder $ENV_DIR is missing. First-day sequence: cp -r config/_templates $ENV_DIR, fill the values, then re-run this script."
 fi
 
-if [ ! -f "$ENV_DIR/pass_mgr.yaml" ]; then
-    fail "$ENV_DIR/pass_mgr.yaml is missing - the env folder was minted but not filled. Copy the pass_mgr skeleton from _templates, fill the values, then re-run."
+if [ ! -f "$ENV_DIR/secrets/pass_mgr.yaml" ]; then
+    fail "$ENV_DIR/secrets/pass_mgr.yaml is missing - the env folder was minted but not filled. Copy the pass_mgr skeleton from _templates/secrets, fill the values, then re-run."
 fi
 
 KEYS_ROOT="$HOME/.dpl/keys"
 ENV_KEY_DIR="$KEYS_ROOT/$ENV"
-DEFAULT_AGE="$ENV_KEY_DIR/sops-age/age.key"
 DEFAULT_FERNET="$ENV_KEY_DIR/fernet/key"
 
 echo ""
@@ -76,24 +77,19 @@ echo "=== pass_mgr key setup - environment: $ENV (folder: $ENV_DIR) ==="
 echo ""
 
 # --- Step 2: key paths (defaults, or custom with confirmation) --------------
-echo "Default key locations:"
-echo "  Age key:    $DEFAULT_AGE"
+echo "Default key location:"
 echo "  Fernet key: $DEFAULT_FERNET"
 echo ""
 read -p "Accept defaults? (y/n) " ACCEPT_DEFAULTS
 
 if [ "$ACCEPT_DEFAULTS" = "y" ]; then
-    AGE_PATH="$DEFAULT_AGE"
     FERNET_PATH="$DEFAULT_FERNET"
 else
     echo ""
-    read -p "Age key path    [Enter = default]: " AGE_INPUT
     read -p "Fernet key path [Enter = default]: " FERNET_INPUT
-    AGE_PATH="${AGE_INPUT:-$DEFAULT_AGE}"
     FERNET_PATH="${FERNET_INPUT:-$DEFAULT_FERNET}"
     echo ""
-    echo "Using custom locations:"
-    echo "  Age key:    $AGE_PATH"
+    echo "Using custom location:"
     echo "  Fernet key: $FERNET_PATH"
     read -p "Continue? (y/n) " CONT
     if [ "$CONT" != "y" ]; then
@@ -101,61 +97,28 @@ else
     fi
 fi
 
-# --- Step 3: locate age-keygen ----------------------------------------------
-KERNEL="$(uname -s)"
-case "$KERNEL" in
-    Darwin*)
-        KGEN_PATTERN="age-keygen-*darwin*" ;;
-    Linux*)
-        KGEN_PATTERN="age-keygen-*linux*" ;;
-    MINGW*|MSYS*|CYGWIN*)
-        KGEN_PATTERN="age-keygen-*amd64.exe" ;;
-    *)
-        fail "unrecognized platform '$KERNEL' for age-keygen selection" ;;
-esac
-
-KGEN_BIN=""
-for kf in "$BIN_DIR"/$KGEN_PATTERN; do
-    if [ -f "$kf" ]; then
-        KGEN_BIN="$kf"
-        break
-    fi
-done
-if [ -z "$KGEN_BIN" ]; then
-    fail "No age-keygen binary found in bin/ - run ./run_offline_tests.sh first to verify binaries"
-fi
-
 # --- Step 4: secure directories ----------------------------------------------
 mkdir -p "$HOME/.dpl"
 chmod 700 "$HOME/.dpl"
-mkdir -p "$KEYS_ROOT" "$(dirname "$AGE_PATH")" "$(dirname "$FERNET_PATH")"
-chmod 700 "$KEYS_ROOT" "$(dirname "$AGE_PATH")" "$(dirname "$FERNET_PATH")"
+mkdir -p "$KEYS_ROOT" "$(dirname "$FERNET_PATH")"
+chmod 700 "$KEYS_ROOT" "$(dirname "$FERNET_PATH")"
 
-# --- Step 5: mint age identity (refuse overwrite) ---------------------------
-if [ -f "$AGE_PATH" ]; then
-    echo ""
-    echo "Age key already exists at $AGE_PATH - skipping (protected)."
-    echo "Public key: $(grep -o 'age1[a-z0-9]*' "$AGE_PATH" | head -1)"
-else
-    echo ""
-    echo "Minting age identity..."
-    OUTPUT=$("$KGEN_BIN" -o "$AGE_PATH" 2>&1)
-    if [ $? -ne 0 ]; then
-        fail "age-keygen failed: $OUTPUT"
-    fi
-    echo "$OUTPUT"
-fi
+# --- Step 4b: generate Fernet key (refuse overwrite) --------------------------
+# Resolve the interpreter ONCE, unconditionally: the stg_keys branch
+# below also needs it, and when the Fernet key already exists this
+# branch is skipped entirely - a branch-local assignment leaves
+# PYTHON_BIN unset and set -u kills the script (observed 2026-12-04
+# on a partially-provisioned machine). Prefer the ACTIVE conda
+# environment's Python so 'cryptography' resolves to the same one
+# the tests use.
+PYTHON_BIN="${CONDA_PREFIX:+$CONDA_PREFIX/bin/python}"
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
 
-# --- Step 6: generate Fernet key (refuse overwrite) --------------------------
 if [ -f "$FERNET_PATH" ]; then
     echo ""
     echo "Fernet key already exists at $FERNET_PATH - skipping (protected)."
 else
     echo "Generating Fernet key..."
-    # Prefer the ACTIVE conda environment's Python, so the
-    # 'cryptography' package resolves to the same one the tests use.
-    PYTHON_BIN="${CONDA_PREFIX:+$CONDA_PREFIX/bin/python}"
-    PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
     "$PYTHON_BIN" -c "from cryptography.fernet import Fernet; open('$FERNET_PATH','wb').write(Fernet.generate_key())" \
         || fail "Fernet key generation failed (activate the 'dpl' environment first: conda activate dpl)"
 fi
@@ -179,19 +142,18 @@ else
 fi
 chmod 600 "$STG_MASTER" 2>/dev/null || true
 
-# --- Step 7: permissions + report --------------------------------------------
-chmod 600 "$AGE_PATH" "$FERNET_PATH"
+# --- Step 5: permissions + report ---------------------------------------------
+chmod 600 "$FERNET_PATH"
 
 echo ""
 echo "=============================================="
 echo "  Setup complete for '$ENV'."
 echo ""
-echo "  Put these values in $ENV_DIR/pass_mgr.yaml:"
+echo "  Put this value in $ENV_DIR/secrets/pass_mgr.yaml:"
 echo ""
-echo "    age_key_file: ~/.dpl/keys/$ENV/sops-age/age.key"
-echo "    key_file:     ~/.dpl/keys/$ENV/fernet/key"
+echo "    key_file: ~/.dpl/keys/$ENV/fernet/key"
 echo ""
-echo "  (custom locations: use the paths you chose, in tilde form)"
+echo "  (custom location: use the path you chose, in tilde form)"
 echo ""
 echo "  stg_keys bin master (PT-048) was also ensured at:"
 echo "    ~/.dpl/keys/$ENV/stg_keys/key"

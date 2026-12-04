@@ -7,7 +7,7 @@
 # environment folder it sits in.
 #
 # DESIGN RULES (supersede the old settings.laptop.yaml header):
-#   1. Every knob is registered in src/dpl/lib/knob_registry.py - a knob is
+#   1. Every knob is registered in src/dpl/common/knob_registry.py - a knob is
 #      born THERE first, then documented here. A knob documented here but
 #      unregistered (or vice versa) FAILS THE TEST SUITE (parity tests).
 #   2. Validation is strict: an unknown key refuses loudly naming the file,
@@ -53,7 +53,7 @@ paths:
 #               pages to scratch_root (graceful, not a crash). Leave ~50%
 #               of machine RAM for OS/other processes.
 # threads     : DuckDB scan/agg/write parallelism. Omit -> all cores.
-#               Cap (e.g. 4) when concurrent extractors run.
+#               Cap (e.g. 4) when concurrent stg pipes run.
 duckdb:
   memory_limit: REPLACE_ME_E_G_16GB
   threads: 4

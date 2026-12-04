@@ -1,6 +1,6 @@
 # Connection Pool & Session Management
 
-**Module:** `src/dpl/lib/session_pool.py` · **Applies to:** Oracle and AD extraction, schema generation
+**Module:** `src/dpl/connectors/session_pool.py` · **Applies to:** Oracle and AD extraction, schema generation
 **Introduced:** v0.2.0 (Phase 2, parallel-extraction design v3) · **Status:** LOCKED
 
 ---
@@ -34,7 +34,7 @@ Opening an Oracle or AD session is expensive (authentication, TLS handshake, TNS
 - **Guaranteed release.** Used as a context manager, the session always releases its connection on exit, even if the table loop explodes mid-run.
 - **Counting.** `opens` records how many connects happened — watch it in logs to detect flapping networks.
 
-**Architectural boundary:** `session_pool` never imports drivers. It receives a zero-argument *connect factory* (e.g. `partial(ora_connect.connect, cfg, "ora_db")`) that returns the connector's own context manager. Oracle specifics — including keepalive — are wired through the factory, not known here.
+**Architectural boundary:** `session_pool` never imports drivers. It receives a zero-argument *connect factory* (e.g. `partial(oracle_connect.connect, cfg, "ora_db")`) that returns the connector's own context manager. Oracle specifics — including keepalive — are wired through the factory, not known here.
 
 **Keepalive (per-driver policy):** Oracle connections are refreshed in the background via `expire_time` (see `settings: extraction.keepalive_minutes`) — keep it comfortably below the firewall's idle-connection timeout. **AD is deliberately different, by ruling:** no keepalive/expiry at all; an idle AD session dropped by the firewall is simply detected by the lane's health gate, classified session-class, and retried after a session reset. Preventive keepalive for AD was considered and rejected — reconnect-on-drop is simpler and equivalent in outcome. Future connectors (MSSQL) should state their keepalive policy in their connector module explicitly, the same way.
 
@@ -99,7 +99,7 @@ If a table ultimately fails after its retry budget, the lane records the failure
 ## 7. Who uses the pool
 
 - **`extractors/oracle_to_stg.py` and `ad_to_stg.py`** — per-folder extraction through `run_folder_tables`, with lanes, knobs, and manifests.
-- **`lib/generate_schemas.py`** (since v0.3.0) — schema introspection rides the identical mechanism: one session per *connection name* (introspection groups by connection, not folder), `table_concurrency` pinned to 1 since metadata calls gain nothing from parallel lanes. Previously the generator opened one connection per table — 136 logons per run; now it is one per connection.
+- **`stg/lib/generate_schemas.py`** (since v0.3.0) — schema introspection rides the identical mechanism: one session per *connection name* (introspection groups by connection, not folder), `table_concurrency` pinned to 1 since metadata calls gain nothing from parallel lanes. Previously the generator opened one connection per table — 136 logons per run; now it is one per connection.
 
 ---
 
@@ -145,4 +145,4 @@ Absent keys fall back to the defaults above; **present-but-invalid values always
 
 ## 10. Testing
 
-The module is fully offline-testable: factories inject connectors, sleepers inject the clock, no module-level driver imports. Coverage is 100%, exercised by `tests/unit/test_session_pool.py` and `tests/unit/test_session_folder_worker.py`. Any behavior change to classification, retry order, or outcome shape must keep that suite green — manifest equivalence depends on it.
+The module is fully offline-testable: factories inject connectors, sleepers inject the clock, no module-level driver imports. Coverage is 100%, exercised by `tests/unit/stg/lib/test_session_pool.py` and `tests/unit/stg/lib/test_session_folder_worker.py`. Any behavior change to classification, retry order, or outcome shape must keep that suite green — manifest equivalence depends on it.

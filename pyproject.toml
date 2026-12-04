@@ -28,7 +28,7 @@ dependencies = [
     # floored 2026-11-07 so resolvers can never serve an older one.
     "pyasn1>=0.6.5",
     "cryptography>=50.0.0",
-    # roadmap (connector "postgres" via lib/connectors.py): not yet
+    # roadmap (connector "postgres" via dpl/connectors + stg routing): not yet
     # imported anywhere - kept deliberately, same policy as before
     "psycopg[binary]>=3.0.0",
 ]
@@ -105,9 +105,9 @@ reportMissingImports = "warning"
 # annotation project into feature batches. They join the zone when
 # the extractor package does.
 strict = [
-    "src/dpl/lib/schedule.py", "tests/unit/test_schedule.py",
-    "src/dpl/lib/asof.py", "tests/unit/test_asof.py",
-    "src/dpl/lib/missed_days.py", "tests/unit/test_missed_days.py",
-    "src/dpl/lib/stg_keys.py", "tests/unit/test_stg_keys.py",
-    "tests/unit/test_stg_keys_edge.py",
+    "src/dpl/common/schedule.py", "tests/unit/common/test_schedule.py",
+    "src/dpl/common/asof.py", "tests/unit/common/test_asof.py",
+    "src/dpl/stg/lib/missed_days.py", "tests/unit/stg/lib/test_missed_days.py",
+    "src/dpl/secrets/stg_keys.py", "tests/unit/secrets/test_stg_keys.py",
+    "tests/unit/secrets/test_stg_keys_edge.py",
 ]

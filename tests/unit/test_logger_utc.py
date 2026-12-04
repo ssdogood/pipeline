@@ -1,7 +1,7 @@
 """Timestamp doctrine on the LOG plane: asctime must render UTC-Z.
 
 The dpl doctrine (rev2) is ISO-8601 UTC, literal Z suffix, no
-fractional seconds. lib/timefmt.py already enforces it for history
+fractional seconds. common/timefmt.py already enforces it for history
 rows and email timestamps; these tests pin the LOG plane, which
 logging.Formatter would otherwise render in naive LOCAL time.
 
@@ -14,6 +14,7 @@ Surface 3 reads the real YAML from the repo so a future hand-edit
 that silently reverts to local time fails a test, not a 3 AM debug
 session.
 """
+
 from __future__ import annotations
 
 import logging
@@ -24,17 +25,24 @@ from pathlib import Path
 
 import yaml
 
-from dpl.lib.logger import UtcFormatter, _default_config
+from dpl.logging.core import UtcFormatter, _default_config
 
 _DATEFMT = "%Y-%m-%dT%H:%M:%SZ"
 _CANONICAL = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-_TOLERANCE_SEC = 2   # format() may straddle a second boundary vs gmtime()
+_TOLERANCE_SEC = 2  # format() may straddle a second boundary vs gmtime()
 
 
 def _probe_record() -> logging.LogRecord:
     return logging.LogRecord(
-        name="dpl.test", level=logging.INFO, pathname=__file__,
-        lineno=1, msg="probe", args=(), exc_info=None, func="test_asctime")
+        name="dpl.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="probe",
+        args=(),
+        exc_info=None,
+        func="test_asctime",
+    )
 
 
 def test_utc_formatter_renders_canonical_z() -> None:
@@ -49,16 +57,16 @@ def test_utc_formatter_renders_canonical_z() -> None:
 
 def test_fallback_config_uses_utc_formatter() -> None:
     std = _default_config()["formatters"]["standard"]
-    assert std["()"] == "dpl.lib.logger.UtcFormatter"
+    assert std["()"] == "dpl.logging.core.UtcFormatter"
     assert std["datefmt"] == _DATEFMT
 
 
 def test_deployed_yaml_uses_utc_formatter() -> None:
-    cfg = yaml.safe_load(
-        Path("config/logging.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load(Path("config/logging.yaml").read_text(encoding="utf-8"))
     std = cfg["formatters"]["standard"]
-    assert std["()"] == "dpl.lib.logger.UtcFormatter"
+    assert std["()"] == "dpl.logging.core.UtcFormatter"
     assert std["datefmt"] == _DATEFMT
+
 
 def test_thread_id_field_in_fallback_config() -> None:
     fmt = _default_config()["formatters"]["standard"]["format"]
@@ -66,8 +74,7 @@ def test_thread_id_field_in_fallback_config() -> None:
 
 
 def test_thread_id_field_in_deployed_yaml() -> None:
-    cfg = yaml.safe_load(
-        Path("config/logging.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load(Path("config/logging.yaml").read_text(encoding="utf-8"))
     fmt = cfg["formatters"]["standard"]["format"]
     assert "tid=%(thread)d" in fmt
 
@@ -76,9 +83,10 @@ def test_tid_renders_on_real_record_and_matches_current_thread() -> None:
     f = UtcFormatter(
         "%(asctime)s | tid=%(thread)d | %(name)s | %(levelname)-8s | "
         "run_id=%(run_id)s | table=%(table)s | %(message)s",
-        datefmt=_DATEFMT)
+        datefmt=_DATEFMT,
+    )
     rec = _probe_record()
-    rec.run_id = "-"        # bare record lacks the adapter context fields
+    rec.run_id = "-"  # bare record lacks the adapter context fields
     rec.table = "-"
     out = f.format(rec)
     m = re.search(r"tid=(\d+)", out)

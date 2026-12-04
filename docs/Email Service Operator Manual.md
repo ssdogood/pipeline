@@ -13,7 +13,7 @@ enforced by the code and pinned by tests.
 
 The email service sends operational mail about pipeline runs: failure
 alerts, completion notices, start notices. It is a library inside the
-pipeline (`dpl.lib.email_service`), called by the wrapper at three
+pipeline (`dpl.email`), called by the wrapper at three
 well-defined moments of every run. It is **not** a general-purpose mail
 tool: it sends only the events configured in `config/email_service.yaml`,
 to the recipients configured there, and it refuses to send anything a
@@ -38,7 +38,7 @@ Three properties define everything else:
 
 ## 2. Module map — who does what
 
-All modules live in `src/dpl/lib/email_service/`:
+All modules live in `src/dpl/email/`:
 
 | Module | Responsibility |
 |---|---|
@@ -49,7 +49,7 @@ All modules live in `src/dpl/lib/email_service/`:
 | `composer.py` | Builds the MIME message: multipart/alternative when an HTML twin is used, attachments, dry-run outbox writer. |
 | `result.py` | The `SendResult` structure: outcome, send_id, message, history row fields. |
 | `transport.py` | Opens the socket (SSL / STARTTLS / plain), logs in, delivers, classifies errors, retries transient ones, writes the history row. |
-| `history_db.py` glue | Sends write through `lib/history_db.py` — the sole sqlite3 connector of the project. |
+| `history_db.py` glue | Sends write through `dpl/history/history_db.py` — the sole sqlite3 connector of the project. |
 
 Supporting files elsewhere:
 
@@ -60,7 +60,7 @@ Supporting files elsewhere:
   (see §8).
 - `config/email_templates/` — one `.txt` (and optionally one `.html`)
   per caller: `selftest`, `run_started`, `run_completed`, `run_failed`.
-- `scripts/email_acceptance.py` — offline acceptance harness (§13).
+- `tests/email_acceptance.py` — offline acceptance harness (§13).
 - `tests/integration/test_email_live.py` — the live relay drill (§13).
 
 ## 3. How a send flows, end to end
@@ -263,7 +263,7 @@ state between "never sends" and "clearly live".
    `pytest -m integration` — the drill self-disarms gracefully
    (skips with a pointer) when its premises don't hold (no live config,
    still dry-run), and fails loudly on config faults.
-6. Run a real `python -m wrapper.run` and confirm the inbox receives the
+6. Run a real `python -m dpl.wrapper.run` and confirm the inbox receives the
    tier mail; verify the `email_sends` rows join to the run via
    `run_id` (queries in §11).
 7. The shipped git config stays the **CHANGE-ME starter**: real relay
@@ -332,7 +332,7 @@ without a history row.
 before committing:
 
 ```
-python scripts/email_acceptance.py
+python tests/email_acceptance.py
 ```
 
 Exercises the service against fixture configs: known-good load, every
@@ -380,7 +380,7 @@ plus run-notify and timestamp-verifier tests — the service cannot ship
 with a regression its suite catches. Integration tests (live drill, LDAP,
 Oracle) are deselected by default (`pytest` runs `-m 'not integration'`);
 the current precondition is **351 passed, 7 deselected**. The receiver's
-test kit runs the same suites minus SOPS-binary-dependent ones: GREEN
+test kit runs the same suites (Fernet-only vault) ones: GREEN
 (FERNET-ONLY), 326 passed, 25 skipped.
 
 Known, accepted imperfections: the package docstring's quick-start

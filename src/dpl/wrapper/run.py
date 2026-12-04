@@ -6,16 +6,16 @@ module). No args -> profile 'inc'.
 
 WHICH PIPES RUN is configured, never discovered-from-disk:
     <env-folder>/run.yaml lists the pipes (yaml stems in
-    <env-folder>/extractors/)
+    <env-folder>/stg/)
     that the wrapper executes, in that order. Unregistered yamls in the
     extractor folder are ignored (and logged as such). A registered name
     whose yaml is missing, a name registered twice, or a yaml whose
-    connection type has no connector in lib/connectors.py aborts at
+    connection type has no connector in the registry (stg/lib/connector_routes.py) aborts at
     Tier 1 with a named error and exit 3 - never a silent skip.
 
     Add a pipe:    drop the yaml, add one line to <env-folder>/run.yaml.
     Add a connector: lib connector + extractor module + ONE entry in
-        lib/connectors.py. This file never changes.
+        stg/lib/connector_routes.py. This file never changes.
 
 Exit codes (cron contract):
     0 - success
@@ -36,7 +36,6 @@ import argparse
 import importlib
 import json
 import logging
-import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -45,29 +44,30 @@ from typing import Any
 
 import yaml
 
-from dpl.lib.common import (
-    get_run_logger,
-    load_config,
+from dpl.common.contract import make_run_id, runs_dir
+from dpl.common.schedule import validate_ignore_schedule_pairing
+from dpl.env.environment import format_banner, resolve_environment
+from dpl.env.loader import load_config, load_settings
+
+# CR-006 (T-002 B-013c): driver off this module - error types come from
+# the history seam now. Raw SQL through the seam is CR-007 (deferred,
+# owner ruling 2026-12-03).
+from dpl.history.history_db import DbError
+from dpl.logging import get_run_logger, setup_logging
+from dpl.secrets.layout import validate_secrets_layout
+from dpl.stg.facade import (
+    CONNECTORS,
+    build_plan,
+    format_plan,
+    jobs_from_plan,
     load_schema_master,
-    load_settings,
-    make_run_id,
     prune_old_landing,
     prune_old_runs,
     reconcile_pending,
-    runs_dir,
-    validate_secrets_layout,
-)
-from dpl.lib.connectors import CONNECTORS
-from dpl.lib.environment import format_banner, resolve_environment
-from dpl.lib.extraction_config import (
-    build_plan,
-    format_plan,
+    run_jobs,
     validate_global_extraction,
     validate_pipe_connections,
 )
-from dpl.lib.folder_runner import jobs_from_plan, run_jobs
-from dpl.lib.logger import setup_logging
-from dpl.lib.schedule import validate_ignore_schedule_pairing
 from dpl.wrapper.profiles import load_wrapper_config, resolve_profile
 from dpl.wrapper.update_history import (
     open_db,
@@ -200,7 +200,7 @@ def _route_pipe(name: str, extractor_dir: Path) -> Pipe:
     if connector is None:
         raise ValueError(
             f"{yml}: unknown source type '{stype}' - no connector "
-            f"registered in dpl/lib/connectors.py (known types: "
+            f"registered in dpl.stg.lib.connector_routes (known types: "
             f"{sorted(CONNECTORS)})"
         )
 
@@ -254,7 +254,7 @@ def _notify(event: str, run_id: str, data: dict[str, object]) -> None:
     """
     nlog = get_run_logger("dpl.wrapper", run_id=run_id)
     try:
-        from dpl.lib.email_service import send_email
+        from dpl.email import send_email
 
         r = send_email(caller=event, run_id=run_id, data=data)
         nlog.info("email %s: %s (%s)", event, r.outcome, r.send_id)
@@ -497,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     # PT-040 4c: every per-run config derives from the env folder.
     # --settings / DPL_SETTINGS remain explicit operator overrides
     # (documented escape hatch); everything else follows the resolver.
-    extractor_dir = env.folder / "extractors"
+    extractor_dir = env.folder / "stg"
     run_registry = env.folder / "run.yaml"
     wrapcfg_path = str(env.folder / "wrapper.yaml")
     settings_path = (
@@ -581,9 +581,9 @@ def main(argv: list[str] | None = None) -> int:
     # init here so every extractor inherits it (idempotent per process).
     try:
         validate_secrets_layout()
-        from dpl.lib import pass_mgr
+        from dpl import secrets as pass_mgr
 
-        pass_mgr.init(env.folder / "pass_mgr.yaml")
+        pass_mgr.init(env.folder / "secrets/pass_mgr.yaml")
     except (ValueError, FileNotFoundError) as e:
         log.error("vault unavailable - aborting: %s", e)
         return EXIT_CONFIG
@@ -595,6 +595,11 @@ def main(argv: list[str] | None = None) -> int:
     # ------------------------------------------------------------------
     rid = wcfg["run_id"]
     run_id = make_run_id(prefix=rid["prefix"], ts_format=rid["ts_format"])
+    # T-002 B-010: per-run log folder — master + per-area files under
+    # logs/runs/<run_id>/; attached dynamically (run id exists only now).
+    from dpl.logging import attach_run_context
+
+    attach_run_context(run_id)
     log = get_run_logger("dpl.wrapper", run_id=run_id)
 
     only_tables = [t.strip() for t in args.tables.split(",")] if args.tables else None
@@ -634,7 +639,7 @@ def main(argv: list[str] | None = None) -> int:
     # not run on this machine): exit 3, never a silent plaintext night.
     # ------------------------------------------------------------------
     try:
-        from dpl.lib import stg_keys
+        from dpl.secrets import stg_keys
 
         stg_keys.init()
         stg_keys.provision(
@@ -686,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
             (run_id, args.profile, _utc_now_iso(), None, "running"),
         )
         conn.commit()
-    except sqlite3.Error as exc:
+    except DbError as exc:
         log.error("history db unreachable: %s - continuing without history", exc)
         conn = None
         history_failed = True
@@ -703,8 +708,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if name == "generate_schemas":
                 # PT-034: the wrapper stays dumb. All type/matrix knowledge
-                # lives in dpl.lib.schema_dispatch; we obey its Decision.
-                dispatch = importlib.import_module("dpl.lib.schema_dispatch")
+                # lives in dpl.stg.lib.schema_dispatch; we obey its Decision.
+                dispatch = importlib.import_module("dpl.stg.lib.schema_dispatch")
                 for pipe in pipes:
                     decision = dispatch.evaluate(
                         pipe.name, pipe.connector, pipe.connections, pipe.source_type
@@ -945,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             )
             conn.commit()
-        except sqlite3.Error as exc:
+        except DbError as exc:
             log.error("final history write failed: %s", exc)
             history_failed = True
             exit_code = EXIT_HISTORY
@@ -956,7 +961,7 @@ def main(argv: list[str] | None = None) -> int:
     if not history_failed or manifests:
         try:
             update_history(settings, history_db, days=manifest_days)
-        except (sqlite3.Error, OSError, ValueError) as exc:
+        except (DbError, OSError, ValueError) as exc:
             log.error(
                 "post-run history ingest failed: %s - repair with "
                 "`python -m wrapper.update_history`",
@@ -972,7 +977,7 @@ def main(argv: list[str] | None = None) -> int:
     # so a scanner failure would mean the yaml changed mid-run - logged
     # and never fatal (FR-17: notifications can't touch the exit code).
     try:
-        from dpl.lib.pause_digest import digest_payload, stale_pause_entries
+        from dpl.common.pause_digest import digest_payload, stale_pause_entries
 
         stale_days = (settings.get("pause") or {}).get("stale_days", 14)
         pipe_cfgs: dict[str, dict] = {}
@@ -1000,7 +1005,7 @@ def main(argv: list[str] | None = None) -> int:
     # override extracts, it never silences - design 3.4). Never fatal
     # (FR-17): a broken email stack cannot damage a data run.
     try:
-        from dpl.lib.missed_days import missed_day_payload
+        from dpl.stg.facade import missed_day_payload
 
         payload = missed_day_payload(manifests)
         if payload:

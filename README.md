@@ -38,6 +38,13 @@ Add to ~/.zshrc or ~/.bashrc for persistence. Note: cron jobs must set this expl
 | --- | --- |
 | `docs/Pass Manager Operations Guide.md` | Vault/password operations, environment setup (Step 0), known issues |
 | `docs/Release Procedure.md` | How releases are built, self-certified, and published |
+| `docs/Connection Pool And Session Management.md` | Session reuse, error classification, retry mechanics |
+| `docs/Connection Scoping Operator Guide.md` | Narrowing a run with --tables / --connection |
+| `docs/Parallel Extraction Reference.md` | Extraction plan, serial groups, folder concurrency |
+| `docs/Pause Tables Operator Guide.md` | Pausing tables/connections and lifting pauses |
+| `docs/Schedules & As-Of Operator Guide.md` | Scheduled-day extraction and as-of pulls |
+| `docs/Staging Encryption Operator Guide.md` | Staging-side key sealing and write encryption |
+| `docs/Email Service Operator Manual.md` | Notification service: tiers, templates, drills |
 | `tests/integration/README.md` | Live-server integration tests (Oracle, LDAP) |
 | `README-FIRST.txt` (inside release bundles) | Receiver instructions — not in the repo; fabricated at build time |
 
@@ -50,9 +57,9 @@ read live from pyproject.toml and the registered capability modules:
 
 ```bash
 dpl                          # full help (all commands and flags)
-dpl --version                # version (PT-003)
+dpl --version                # version
 dpl --functionality          # capability catalog: commands, connectors,
-                             # vaulting, notifications, operations (PT-004)
+                             # vaulting, notifications, operations
 ```
 
 ### Run the pipeline
@@ -66,9 +73,13 @@ dpl run --profile full
 # Single extractor profile
 dpl run --profile ad
 
-# Manual run ID
-dpl run --run-id manual_$(date +%Y%m%d_%H%M%S)
+# Validate configs and print the extraction plan; run NOTHING
+python -m dpl.wrapper.run --dry-run
 ```
+
+The underlying module is `python -m dpl.wrapper.run` with flags
+`--profile`, `--tables`, `--paused-table`, `--connection`,
+`--ignore-schedule`, `--dry-run`, `--settings`.
 
 ### Update history manually
 
@@ -90,25 +101,21 @@ dpl-update-history --dry-run  # prefer: dpl update-history --dry-run
 Oracle extraction (usually called from wrapper):
 
 ```bash
-python -m dpl.extractors.oracle_to_stg
+python -m dpl.stg.extractors.oracle_to_stg
 ```
 
 Active Directory extraction:
 
 ```bash
-python -m dpl.extractors.ad_to_stg
+python -m dpl.stg.extractors.ad_to_stg
 ```
 
 ## Schema regeneration
 
-NOTE: `python -m dpl.lib.generate_schemas ...` is currently broken on
-main (args.settings bug; see tracker PT-045) - run the pipeline's
-normal schema step via `dpl run` instead. Direct regeneration returns
-with the `dpl generate-schemas` verb after PT-040 merges.
 Regenerate schema_master_auto.csv after config changes:
 
 ```bash
-python -m dpl.lib.generate_schemas --force
+python -m dpl.stg.lib.generate_schemas --force
 ```
 
 Use --tables TABLE_A,TABLE_B to regenerate specific tables only.
@@ -117,57 +124,95 @@ Use --tables TABLE_A,TABLE_B to regenerate specific tables only.
 
 ```bash
 pipeline
-├── bin
-│   └── sops_manifest.txt               # Pinned SOPS/Age checksums + download URLs
-├── build
 ├── config                              # Runtime configuration
 │   ├── environment.yaml                # THE ONE declaration of this machine's
 │   │                                   #   environment (development|test|production)
+│   ├── logging.yaml                    # SHARED logging config (never per-env)
 │   ├── _templates                      # Documented skeleton - copy me for a
 │   │                                   #   full-fledged environment (REPLACE_ME_*)
 │   ├── _example                        # Minimal RUNNABLE - copy me to boot fast
 │   ├── development                     # ACTIVE env folder (GITIGNORED - machine
 │   │   │                               #   local; e.g. config/test/ on the office)
 │   │   ├── settings.yaml               #   Application level settings
-│   │   ├── pass_mgr.yaml               #   Vault configuration
 │   │   ├── run.yaml                    #   Pipe registry (orchestrator)
 │   │   ├── wrapper.yaml                #   Wrapper profiles
-│   │   ├── email_service.yaml          #   Email senders/recipients per env
-│   │   ├── smtp                        #   SMTP vault pseudo-connection
-│   │   └── extractors                  #   Pipe yamls + master CSVs + rules
-│   ├── email_templates                 # SHARED message bodies (never per-env)
-│   └── logging.yaml                    # SHARED logging config (never per-env)
+│   │   ├── email                       #   Email home:
+│   │   │   ├── email_service.yaml      #     senders/recipients per env
+│   │   │   └── smtp.yaml               #     SMTP vault pseudo-connection (flat)
+│   │   ├── secrets                     #   Secrets home:
+│   │   │   └── pass_mgr.yaml           #     Vault configuration (Fernet-only)
+│   │   └── stg                         #   Extraction home: pipe yamls
+│   │       └──                         #   + schema master CSVs + table rules
+│   └── email_templates                 # SHARED message bodies (never per-env)
 ├── data
-│   ├── agg                             # gold: aggregates/marts
-│   ├── cur                             # silver: typed, deduped, conformed
-│   ├── raw                             # bronze: ingested as-is
+│   ├── agg                             # gold: aggregates/marts (future)
+│   ├── cur                             # silver: typed, deduped, conformed (future)
+│   ├── raw                             # bronze: ingested as-is (future)
 │   ├── scratch                         # transient writer files, cleaned per run
 │   └── staging                         # landing zone: <date>/<folder>/ parquet extracts
 │       ├── _history                    # history is maintained in SQLite database
 │       └── _runs                       # manifest files are maintained
 ├── docs                                # Documentation
-├── logs                                # Logs of execution
-├── scripts                             # Build and vault scripts
-├── secrets                             # Encrypted password vaults
-│   ├── backups
+├── logs
+│   ├── runs                            # one folder per run: <run-id>/run.log
+│   │                                   #   + per-area files (rotated)
+│   └── ops                             # unified non-run activity stream
+│       └── ops.log                     #   (vault ops, maintenance) + dpl_errors.log
+│                                       #   cross-cutting error stream (both rotate
+│                                       #   independently of run folders)
+├── scripts                             # Build entry point + nightly scheduler examples
+│   ├── build_release.py
+│   └── dpl_nightly.{sh,bat}.example
+├── secrets                             # Encrypted password vaults (Fernet-only)
+│   ├── secrets.fernet.bin              # The vault (per environment)
+│   ├── stg_keys-<env>.bin              # Staging key bin - created at first
+│   │                                  #   extraction (not at setup; key alone
+│   │                                  #   suffices until then)│   ├── backups
 │   └── logs
 ├── src
-│   ├── dpl
-│   │   ├── extractors                  # Extraction modules
-│   │   ├── lib                         # Shared utilities
-│   │   └── wrapper                     # Orchestration
+│   └── dpl                             # The pipeline package - all production code
+│       ├── common                       # Pure cross-cutting kernel (no IO, no state)
+│       ├── connectors                  # Cross-cutting connection family: one flat
+│       │                               #   module per protocol (oracle, ldap) +
+│       │                               #   session_pool (promotion rule applies)
+│       ├── env                          # Environment resolution (config/environment.yaml)
+│       ├── secrets                      # Vault + password manager (Fernet-only)
+│       ├── logging                      # Run-scoped + ops log streams
+│       ├── email                        # Sending/transport service
+│       ├── history                      # History DB (sole sqlite3 owner)
+│       ├── ops                          # Operations and maintenance
+│       │   ├── operational              #   recurring: vault_ops, check_timestamps,
+│       │   │                           #     compare_runs
+│       │   └── one_time                 #   one-time/utility: init_history_db,
+│       │                               #     manifest_compare
+│       ├── stg                          # STAGING stage - owns all extraction
+│       │   ├── lib                      #   writers, introspection, routing registry,
+│       │   │                           #     extraction config
+│       │   ├── extractors               #   oracle_to_stg, ad_to_stg
+│       │   ├── wrapper                 #   folder_runner (internal scheduling)
+│       │   └── facade.py                #   THE ONLY entry point for the outer wrapper
+│       ├── trf                          # TRANSFORM stage - placeholder
+│       ├── dwh                          # DATA WAREHOUSE stage - placeholder
+│       ├── wrapper                      # Outer orchestrator: run, profiles, update_history
+│       ├── cli.py                       # dpl command family
+│       └── func_registry.py             # Capability catalog (single index)
 ├── tests
-│   ├── integration                     # Integration tests (live servers; deselect by default)
-│   └── unit                            # Offline unit tests
+│   ├── email_acceptance.py             # Offline email acceptance harness (moved from scripts/)
+│   ├── integration                     # Live-server tests (Oracle, AD; deselected by default)
+│   │   ├── README.md
+│   │   ├── email
+│   │   └── stg
+│   ├── unit                            # Offline unit tests (mirror src/ structure)
+│   └── test_package_boundaries.py      # Static import-discipline enforcement
 ├── environment.yml
 ├── LICENSE
 ├── pyproject.toml
 ├── run_offline_tests.bat               # Certification (test-kit side; not in production bundles)
 ├── run_offline_tests.sh
 ├── README.md
-├── setup_secrets.bat
+├── setup_secrets.bat                   # Machine provisioning (key material, ~)
 ├── setup_secrets.sh
-├── vault.bat
+├── vault.bat                           # Vault CLI entry points
 └── vault.sh
 ```
 
@@ -179,7 +224,7 @@ Per-extractor config. Defines connections, tables to extract, and folder destina
 
 ### schema_master_*.csv
 
-Single source of truth for column definitions. Regenerate with generate_schemas --force after changing config. Tables in schema master must match config.yaml exactly.
+Single source of truth for column definitions. Regenerate with generate_schemas --force after changing config. Tables in schema master must match config exactly.
 
 ### table_rules_*.csv
 
@@ -198,7 +243,7 @@ Wrapper orchestration config: profiles, manifest retention, history DB path.
 
 ### logging.yaml
 
-Log format, level, and file handler configuration. One centralized config in lib/logger.py.
+Log format, level, and per-area log-level knobs. One centralized config, owned by `dpl/logging/`.
 
 ## Exit Codes
 
@@ -233,6 +278,7 @@ ships no test code, by design).
 * Logs rotate at 5MB max, keep 5 backups — configure in logging.yaml
 * Paths configured in settings yaml. For server, use settings.server.yaml
 * Older/pre-AVX2 CPUs: polars aborts (0xc000001d) — install `polars-lts-cpu` once per machine; see `docs/Pass Manager Operations Guide.md`, Known Issues
+* Secrets: Fernet is the whole and sole vault mechanism; no binaries are shipped or pinned
 
 ## Contact
 
@@ -241,3 +287,4 @@ You can contact me on silencesdogood at pm dot me.
 ### End Note
 
 I only designed the application and tested it. The code is written by AI including the yaml files.
+
