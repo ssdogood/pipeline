@@ -9,7 +9,8 @@ live HERE, in one place (owner intent, BR session 2026-12-04).
 
 Contract lines (DD):
 - Writer surface (writer.py): stream frames + destination + optional
-  EncryptionKey -> verified parquet on disk (R-002). Born in B-002.
+  EncryptionKey -> verified parquet on disk (R-002). Born in B-002
+  (single-part path; part-splitting follows in B-003).
 - Reader surface (reader.py): location (+ optional key) -> frame, or a
   consumer-authored DuckDB query executed under guards (R-003/R-004,
   DD-006 Option C). Born in B-004/B-005.
@@ -55,9 +56,11 @@ from dpl.storage.errors import (
     UnknownKeyLabel,
 )
 from dpl.storage.keys import EncryptionKey
+from dpl.storage.writer import StorageWriter
 
 __all__ = [
     "ColumnNotFound",
+    "StorageWriter",
     "DuckDBEngine",
     "EngineAdapter",
     "EncryptionKey",

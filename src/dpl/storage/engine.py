@@ -37,7 +37,7 @@ a scratch-backed spill/temp directory for larger-than-memory work
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import duckdb
 
@@ -89,7 +89,14 @@ class EngineAdapter(Protocol):
         memory_limit: str | None,
         threads: int | None,
         read_only: bool = False,
-    ) -> object: ...
+    ) -> Any:
+        """An ENGINE-OWNED session handle, opaque to orchestration.
+
+        Typed Any at the seam by design (R-012): the concrete class is
+        an engine detail; adapters may narrow it (DuckDBEngine returns
+        DuckDBPyConnection), never widen obligations on callers.
+        """
+        ...
 
     def register_key(self, session: object, label: str, material: str) -> None: ...
 

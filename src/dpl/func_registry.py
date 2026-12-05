@@ -35,4 +35,5 @@ MODULES = (
     "stg/extractors/oracle_to_stg.py",
     "stg/extractors/ad_to_stg.py",
     "storage/engine.py",
+    "storage/writer.py",
 )

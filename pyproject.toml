@@ -118,4 +118,5 @@ strict = [
     "tests/unit/storage/test_errors.py",
     "tests/unit/storage/test_keys.py",
     "tests/unit/storage/test_engine.py",
+    "src/dpl/storage/writer.py", "tests/unit/storage/test_writer_core.py",
 ]
