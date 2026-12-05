@@ -187,7 +187,6 @@ class TestAdapterSeam:
                 scratch_dir: Path | str,
                 memory_limit: str | None,
                 threads: int | None,
-                read_only: bool = False,
             ) -> object:
                 self.calls.append("create_session")
                 return object()

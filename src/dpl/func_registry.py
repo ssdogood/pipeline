@@ -36,4 +36,5 @@ MODULES = (
     "stg/extractors/ad_to_stg.py",
     "storage/engine.py",
     "storage/writer.py",
+    "storage/reader.py",
 )

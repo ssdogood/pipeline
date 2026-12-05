@@ -56,10 +56,12 @@ from dpl.storage.errors import (
     UnknownKeyLabel,
 )
 from dpl.storage.keys import EncryptionKey
+from dpl.storage.reader import ParquetReader
 from dpl.storage.writer import StorageWriter
 
 __all__ = [
     "ColumnNotFound",
+    "ParquetReader",
     "StorageWriter",
     "DuckDBEngine",
     "EngineAdapter",

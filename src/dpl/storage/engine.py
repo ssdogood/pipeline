@@ -88,13 +88,17 @@ class EngineAdapter(Protocol):
         scratch_dir: Path | str,
         memory_limit: str | None,
         threads: int | None,
-        read_only: bool = False,
     ) -> Any:
         """An ENGINE-OWNED session handle, opaque to orchestration.
 
         Typed Any at the seam by design (R-012): the concrete class is
         an engine detail; adapters may narrow it (DuckDBEngine returns
         DuckDBPyConnection), never widen obligations on callers.
+
+        NOTE: no read_only flag - DuckDB refuses in-memory read-only
+        sessions outright (Catalog Error, probed 2026-12-05). Read-
+        only-ness is a STATEMENT-LEVEL property owned by the reader's
+        guards (DD-006), never a connection property.
         """
         ...
 
@@ -112,12 +116,9 @@ class DuckDBEngine:
         scratch_dir: Path | str,
         memory_limit: str | None,
         threads: int | None,
-        read_only: bool = False,
     ) -> duckdb.DuckDBPyConnection:
         """Fresh in-memory DuckDB session; spill dir created under scratch_dir."""
-        con: duckdb.DuckDBPyConnection = duckdb.connect(
-            database=":memory:", read_only=read_only
-        )
+        con: duckdb.DuckDBPyConnection = duckdb.connect(database=":memory:")
 
         if memory_limit:
             con.execute(f"SET memory_limit='{memory_limit}'")
