@@ -73,6 +73,7 @@ log = get_run_logger("dpl.storage.writer")
 
 
 def _utc_now_iso() -> str:
+    """UTC wall-clock timestamp for the stats bag (ISO-8601, seconds)."""
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -118,6 +119,13 @@ class StorageWriter:
         engine: EngineAdapter | None = None,
         run_id: str | None = None,
     ) -> None:
+        """Validate the declaration eagerly; create nothing yet.
+
+        Constructor refusals are by NAME (R-013, see class docstring)
+        and fire before any I/O. The session, scratch dir, and staging
+        table are deferred to the first non-empty append() (R-017):
+        a data-less writer must cost nothing.
+        """
         # ---- caller-declared destination + naming -------------------------
         self.dest_dir = Path(dest_dir)
         self.name_prefix = name_prefix
@@ -282,6 +290,7 @@ class StorageWriter:
 
     # ---------------------------------------------------- context manager
     def __enter__(self) -> Self:
+        """Context-manager entry: the writer is its own handle."""
         return self
 
     def __exit__(
@@ -449,6 +458,7 @@ class StorageWriter:
             shutil.rmtree(self._scratch_dir, ignore_errors=True)
 
     def _finish(self) -> StatsBag:
+        """Stamp end_time/duration onto the stats bag and return it."""
         self.stats["end_time"] = _utc_now_iso()
         self.stats["duration_sec"] = round(time.time() - self._start_wall, 2)
         return self.stats

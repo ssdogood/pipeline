@@ -40,7 +40,13 @@ _KEY_MATERIAL = "K" * 32
 
 
 class TestSessionLifecycle:
+    """create_session yields fresh, private, correctly-configured
+    sessions (DD-004); failures refuse by name and never leak a
+    half-made session; close is idempotent."""
+
     def test_create_yields_working_isolated_sessions(self, tmp_path: Path) -> None:
+        """Two sessions share nothing: state made in one is invisible
+        to the other (instance-per-operation isolation)."""
         eng = DuckDBEngine()
         a = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         b = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
@@ -53,6 +59,8 @@ class TestSessionLifecycle:
         eng.close(b)
 
     def test_sessions_configure_declared_options(self, tmp_path: Path) -> None:
+        """Declared memory_limit/threads reach the session's engine
+        settings (DuckDB normalizes units; bytes are compared)."""
         eng = DuckDBEngine()
         con = eng.create_session(scratch_dir=tmp_path, memory_limit="1GB", threads=2)
         try:
@@ -73,6 +81,7 @@ class TestSessionLifecycle:
             eng.close(con)
 
     def test_defaults_when_options_none(self, tmp_path: Path) -> None:
+        """No declared options -> engine defaults; the session works."""
         eng = DuckDBEngine()
         con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         try:
@@ -83,6 +92,9 @@ class TestSessionLifecycle:
             eng.close(con)
 
     def test_spill_dir_created_under_scratch(self, tmp_path: Path) -> None:
+        """Spill/temp directory is engine-created under the caller's
+        scratch dir (NFR-001: larger-than-memory work has somewhere
+        to go, and it is swept with the scratch)."""
         eng = DuckDBEngine()
         con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         try:
@@ -101,6 +113,8 @@ class TestSessionLifecycle:
     def test_unwritable_spill_dir_is_named_refusal_and_session_not_leaked(
         self, tmp_path: Path
     ) -> None:
+        """Spill-dir creation failure = LocationUnwritable by name,
+        OSError chained; the half-made session is closed, not leaked."""
         # a FILE where the spill dir should be -> mkdir must fail
         blocker = tmp_path / "blocker"
         blocker.write_text("occupied", encoding="utf-8")
@@ -113,6 +127,7 @@ class TestSessionLifecycle:
         assert ei.value.__cause__ is not None
 
     def test_close_safe_on_already_closed(self, tmp_path: Path) -> None:
+        """Double close is a no-op, never an error (teardown safety)."""
         eng = DuckDBEngine()
         con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         eng.close(con)
@@ -120,6 +135,9 @@ class TestSessionLifecycle:
 
 
 class TestKeyRegistration:
+    """register_key puts label->material into the SESSION (the PT-048
+    pattern behind the seam); errors never echo the material."""
+
     def test_register_key_by_label_then_encrypted_copy_works(
         self, tmp_path: Path
     ) -> None:
@@ -145,6 +163,9 @@ class TestKeyRegistration:
             eng.close(con)
 
     def test_registration_error_never_echoes_material(self, tmp_path: Path) -> None:
+        """NFR-002 (security-critical): a hostile label REGISTERS
+        safely (double-quote quoting), and an invalid-material error
+        names the defect WITHOUT ever echoing key material."""
         eng = DuckDBEngine()
         con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         try:
@@ -161,7 +182,13 @@ class TestKeyRegistration:
 
 
 class TestAdapterSeam:
+    """The protocol conformance and factory-swap contract (R-012,
+    DD-002/DD-008): DuckDBEngine satisfies EngineAdapter structurally,
+    non-DuckDB handles refuse by name, and set_default_engine swaps
+    adapters in/out without touching any consumer."""
+
     def test_duckdb_engine_satisfies_protocol(self) -> None:
+        """runtime_checkable structural conformance (the B-011 contract)."""
         # runtime_checkable: structural conformance, the B-011 contract
         assert isinstance(DuckDBEngine(), EngineAdapter)
 
@@ -175,6 +202,11 @@ class TestAdapterSeam:
             eng.close(42)  # type: ignore[arg-type]
 
     def test_factory_seam_swaps_and_restores(self, tmp_path: Path) -> None:
+        """set_default_engine swaps a stub adapter in and restores the
+        default (DD-008/B-011 seam): a writer/reader built under the
+        stub talks to the STUB, and restoration leaves the default
+        DuckDBEngine back in place."""
+
         class RecordingAdapter:
             """Minimal legal adapter: proves the SEAM, not the engine."""
 

@@ -29,6 +29,9 @@ class TestLineage:
     """Both families are catchable through their bases (stg's proven shape)."""
 
     def test_verification_error_is_runtime_lineage(self) -> None:
+        """StorageVerificationError rides the RuntimeError family: the
+        extractors' retry contract composes around that (B-006 maps
+        stg's StgVerificationError onto it; the lineage is frozen)."""
         # stg's StgVerificationError is a RuntimeError; extractors'
         # retry contract composes around that - the lineage is frozen.
         assert issubclass(StorageVerificationError, RuntimeError)
@@ -36,6 +39,9 @@ class TestLineage:
         assert not issubclass(StorageVerificationError, ValueError)
 
     def test_every_refusal_is_a_value_error(self) -> None:
+        """Every refusal subclass rides the ValueError family: a
+        refusal means the CALLER'S declaration was wrong (pass_mgr's
+        taxonomy shape), so it is never retried as-is."""
         # Refusal = wrong caller input, same shape as pass_mgr's taxonomy.
         for cls in (
             KeyRequired,

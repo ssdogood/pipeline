@@ -48,21 +48,31 @@ def _wide_frame(rows: int, offset: int = 0) -> pl.DataFrame:
 def _writer(
     dest: Path, scratch: Path, key: EncryptionKey | None = None, **kwargs: Any
 ) -> StorageWriter:
+    """Writer bound to a tmp dest + scratch; kwargs forwarded."""
     return StorageWriter(dest, key=key, scratch_root=scratch, **kwargs)
 
 
 def _published(dest: Path) -> list[Path]:
+    """Sorted list of the dataset's {prefix}-NNNN parts on disk."""
     return sorted(dest.glob("data-*.parquet"))
 
 
 def _read_all(dest: Path) -> pl.DataFrame:
+    """Concatenate all published parts back into one frame."""
     parts = _published(dest)
     assert parts, "nothing published"
     return pl.concat([pl.read_parquet(p) for p in parts])
 
 
 class TestForcedLowPartThreshold:
+    """R-008: the two-pass splitter produces ordered, gapless,
+    threshold-honoring parts that reassemble exactly; identical
+    inputs split deterministically; encrypted and republish paths
+    behave identically."""
+
     def test_split_parts_ordered_and_complete(self, tmp_path: Path) -> None:
+        """A real split at a 1 MB threshold: NNNN naming, no gaps,
+        full row recovery in order, every part within the threshold."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch, max_part_mb=1)  # 1 MB threshold
         w.append(_wide_frame(20_000))
@@ -154,6 +164,10 @@ class TestForcedLowPartThreshold:
 
 
 class TestMidWriteKill:
+    """AC-004/NFR-003 (crash-safety proofs): a fault between
+    part-writing and publish never leaves a partial destination -
+    and a killed REWRITE leaves the previous publication intact."""
+
     def test_kill_between_scratch_and_publish_dest_clean(self, tmp_path: Path) -> None:
         """AC-004/NFR-003: a fault after part-writing but before the move
         leaves the destination without the new data - untouched or
@@ -164,6 +178,7 @@ class TestMidWriteKill:
         real_verify = w._verify_parts  # pyright: ignore[reportPrivateUsage]
 
         def verify_then_boom(landed: list[Path], *, expected_rows: int) -> None:
+            """Real verify, then simulate a crash before the publish move."""
             real_verify(landed, expected_rows=expected_rows)
             raise RuntimeError("crash between verify and publish")
 
@@ -193,6 +208,7 @@ class TestMidWriteKill:
         real_verify = w2._verify_parts  # pyright: ignore[reportPrivateUsage]
 
         def verify_then_boom(landed: list[Path], *, expected_rows: int) -> None:
+            """Real verify, then simulate a crash before the publish move."""
             real_verify(landed, expected_rows=expected_rows)
             raise RuntimeError("crash between verify and publish")
 
@@ -205,6 +221,10 @@ class TestMidWriteKill:
 
 
 class TestParallelWriters:
+    """R-008/AC-006: concurrent writers are isolated by construction —
+    distinct destinations never collide, and same-label-different-key
+    encrypted writers each publish decryptable-by-own-key data."""
+
     def test_parallel_writers_distinct_dirs_isolated(self, tmp_path: Path) -> None:
         """R-008/AC-006: concurrent writers each on a private session and
         scratch namespace publish exactly their own frames."""
@@ -215,6 +235,7 @@ class TestParallelWriters:
         rows_per = 800
 
         def run(i: int) -> tuple[int, pl.DataFrame]:
+            """Publish one writer's frame; return (worker index, frame)."""
             dest = tmp_path / f"dest{i}"
             w = _writer(dest, scratch)
             w.append(_wide_frame(rows_per, offset=i * 10_000))
@@ -240,6 +261,7 @@ class TestParallelWriters:
         scratch = tmp_path / "scratch"
 
         def run(i: int) -> tuple[int, int]:
+            """Publish one encrypted writer; return (index, rows)."""
             key = EncryptionKey(label=f"stg.lab{i}", material=_KEY_MATERIAL)
             dest = tmp_path / f"dest{i}"
             w = _writer(dest, scratch, key=key)
@@ -254,6 +276,10 @@ class TestParallelWriters:
 
 
 class TestOversizedUnderLowMemoryLimit:
+    """AC-014/NFR-001: bigger-than-memory work spills under the
+    declared scratch and completes; the spill dir really is the
+    writer's own scratch namespace."""
+
     def test_oversized_completes_under_low_memory_limit(self, tmp_path: Path) -> None:
         """AC-014/NFR-001: input larger than the engine's memory budget
         spills under the scratch root and completes - no OOM."""

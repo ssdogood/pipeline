@@ -223,6 +223,14 @@ class ParquetReader:
         threads: int | None = None,
         engine: Any | None = None,
     ) -> None:
+        """Declare one read (exactly one mode) and resolve cheap facts.
+
+        Convenience mode (no query): resolves the ordered file list UP
+        FRONT so location-not-found and empty folders refuse before
+        any session exists (R-013). Query mode: resolves nothing up
+        front - locations live inside the query text and the guards
+        own the pre-execution checks (see the class docstring).
+        """
         #: file or folder of parts (R-003); folders glob {prefix}-*.parquet
         self.location = Path(location)
         #: optional caller-built key (R-007); convenience mode only;
@@ -377,6 +385,7 @@ class ParquetReader:
             # part-number ordering: -0001 before -0010 (numeric, not
             # lexicographic on odd-length names)
             def part_num(p: Path) -> tuple[int, str]:
+                """Sort key: (part number, name); foreign suffixes last."""
                 stem = p.stem  # e.g. 'data-0002'
                 suffix = stem.rsplit("-", 1)[-1]
                 return (int(suffix), p.name) if suffix.isdigit() else (10**9, p.name)

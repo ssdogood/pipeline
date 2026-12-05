@@ -37,6 +37,7 @@ _KEY_MATERIAL = "K" * 32
 
 
 def _frame(rows: int = 5, offset: int = 0) -> pl.DataFrame:
+    """Deterministic small frame: ids offset..offset+rows-1."""
     return pl.DataFrame(
         {
             "id": [offset + i for i in range(rows)],
@@ -48,6 +49,7 @@ def _frame(rows: int = 5, offset: int = 0) -> pl.DataFrame:
 def _writer(
     dest: Path, scratch: Path, key: EncryptionKey | None = None, **kwargs: Any
 ) -> StorageWriter:
+    """Writer bound to a tmp dest + scratch; kwargs forwarded."""
     return StorageWriter(
         dest,
         key=key,
@@ -57,11 +59,16 @@ def _writer(
 
 
 def _published_paths(dest: Path) -> list[Path]:
+    """Sorted list of the dataset's {prefix}-NNNN parts on disk."""
     return sorted(dest.glob("data-*.parquet"))
 
 
 class TestPlainRoundTrip:
+    """R-002 core: appended batches land as ONE verified parquet part
+    readable by a standard tool, with the R-015 stats bag complete."""
+
     def test_single_batch_full_round_trip(self, tmp_path: Path) -> None:
+        """One batch -> data-0001.parquet, exact read-back, complete stats."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(5))
@@ -84,6 +91,7 @@ class TestPlainRoundTrip:
         assert stats["output_dir"] == str(dest)
 
     def test_streamed_batches_concatenate_in_order(self, tmp_path: Path) -> None:
+        """Multiple appends concatenate in arrival order in one part."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(3, offset=0))
@@ -94,6 +102,8 @@ class TestPlainRoundTrip:
         assert stats["rows_written"] == 6
 
     def test_empty_batches_do_not_force_a_session(self, tmp_path: Path) -> None:
+        """R-017: zero-row appends are counted, not materialized - the
+        lazy session is not forced by schema-only frames."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(pl.DataFrame(schema={"id": pl.Int64}))
@@ -103,7 +113,12 @@ class TestPlainRoundTrip:
 
 
 class TestEncryptedRoundTrip:
+    """R-007: opt-in encryption round-trips via the declared key; a
+    keyless standard read FAILS (AC-002: no silent fallback); the
+    stats bag never carries key material."""
+
     def test_encrypted_write_round_trips_with_key(self, tmp_path: Path) -> None:
+        """Encrypted write: unreadable without the key, exact with it."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         key = EncryptionKey(label=_KEY_LABEL, material=_KEY_MATERIAL)
         w = _writer(dest, scratch, key=key)
@@ -130,6 +145,7 @@ class TestEncryptedRoundTrip:
         assert stats["encrypted"] is True
 
     def test_plain_read_of_encrypted_file_refuses(self, tmp_path: Path) -> None:
+        """AC-002's refused half: no silent plaintext fallback ever."""
         # AC-002's refused half: no silent plaintext fallback ever
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         key = EncryptionKey(label=_KEY_LABEL, material=_KEY_MATERIAL)
@@ -140,6 +156,8 @@ class TestEncryptedRoundTrip:
             pl.read_parquet(_published_paths(dest)[0])
 
     def test_key_material_never_in_stats_or_errors(self, tmp_path: Path) -> None:
+        """NFR-002 (security-critical): the stats bag renders without
+        the material or even the key's repr."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         key = EncryptionKey(label=_KEY_LABEL, material=_KEY_MATERIAL)
         w = _writer(dest, scratch, key=key)
@@ -164,7 +182,11 @@ def _read_encrypted(path: Path, key: EncryptionKey) -> pl.DataFrame:
 
 
 class TestZeroRows:
+    """R-017: zero-row writers publish nothing and cost nothing, but
+    still return a truthful stats bag."""
+
     def test_zero_rows_publish_nothing(self, tmp_path: Path) -> None:
+        """No appends -> no parts, no dest artifacts, honest stats."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         stats = w.close()
@@ -175,6 +197,7 @@ class TestZeroRows:
         assert not dest.exists() or not list(dest.iterdir())
 
     def test_only_empty_batches_is_zero_rows(self, tmp_path: Path) -> None:
+        """Schema-only appends are zero rows too (no phantom parts)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(pl.DataFrame(schema={"id": pl.Int64}))
@@ -190,6 +213,7 @@ def _corrupt_part_after_write(w: StorageWriter) -> None:
     real = w._copy_to_parquet  # pyright: ignore[reportPrivateUsage]
 
     def copy_then_corrupt(con: object, sql: str, path: Path) -> None:
+        """Run the real COPY, then truncate the produced part."""
         real(con, sql, path)
         data = path.read_bytes()
         path.write_bytes(data[: max(0, len(data) // 3)])
@@ -198,9 +222,15 @@ def _corrupt_part_after_write(w: StorageWriter) -> None:
 
 
 class TestVerificationFailurePurges:
+    """R-005/R-006 (core invariant): a failed read-back verification
+    purges the destination — verified data or NOTHING — and raises
+    StorageVerificationError without ever echoing key material."""
+
     def test_forced_verification_failure_purges_and_raises(
         self, tmp_path: Path
     ) -> None:
+        """Corrupted part -> destination left clean, scratch swept,
+        stats reflect the purge."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(3))
@@ -220,6 +250,8 @@ class TestVerificationFailurePurges:
         assert wstats["output_dir"] is None
 
     def test_material_never_in_verification_error(self, tmp_path: Path) -> None:
+        """NFR-002 (security-critical): the verification failure names
+        the failed dataset, never the material."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         key = EncryptionKey(label=_KEY_LABEL, material=_KEY_MATERIAL)
         w = _writer(dest, scratch, key=key)
@@ -232,9 +264,12 @@ class TestVerificationFailurePurges:
 
 
 class TestConstructorRefusals:
+    """R-013: constructor refusals fire by NAME before any I/O."""
+
     def test_unwritable_destination_parent_refused_by_name(
         self, tmp_path: Path
     ) -> None:
+        """A blocked destination parent = LocationUnwritable at construction."""
         blocker = tmp_path / "occupied"
         blocker.write_text("occupied", encoding="utf-8")
         with pytest.raises(LocationUnwritable):
@@ -242,7 +277,11 @@ class TestConstructorRefusals:
 
 
 class TestStalePartClearing:
+    """Publish replaces stale same-prefix parts, never merges with
+    leftovers from an earlier run (fresh dataset semantics)."""
+
     def test_publish_clears_stale_parts(self, tmp_path: Path) -> None:
+        """A stale data-0001.parquet is REPLACED by the new publish."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         dest.mkdir()
         stale = dest / "data-0001.parquet"
@@ -261,7 +300,11 @@ class TestStalePartClearing:
 
 
 class TestScratchIsolation:
+    """DD-004: coexisting writers under one scratch root get private
+    namespaces; parallelism is the caller's, isolation is ours."""
+
     def test_scratch_namespace_is_private_per_writer(self, tmp_path: Path) -> None:
+        """Two live writers sharing a scratch root never collide."""
         dest1, dest2 = tmp_path / "d1", tmp_path / "d2"
         scratch = tmp_path / "scratch"
         w1 = _writer(dest1, scratch)
@@ -275,7 +318,12 @@ class TestScratchIsolation:
 
 
 class TestClosedContract:
+    """The closed-writer contract: append-after-close refuses; double
+    close returns the SAME stats; an abandoned context manager sweeps
+    scratch and publishes nothing."""
+
     def test_append_after_close_refused(self, tmp_path: Path) -> None:
+        """A closed writer is finished: further appends refuse loudly."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(1))
@@ -284,6 +332,7 @@ class TestClosedContract:
             w.append(_frame(1))
 
     def test_double_close_returns_stats(self, tmp_path: Path) -> None:
+        """Close is idempotent: the second call returns the same bag."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(1))
@@ -292,6 +341,7 @@ class TestClosedContract:
         assert first is second
 
     def test_abandoned_stream_sweeps_scratch(self, tmp_path: Path) -> None:
+        """A generator dying mid-stream leaves NO scratch and NO publish."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         with pytest.raises(RuntimeError), _writer(dest, scratch) as w:
             w.append(_frame(1))
@@ -301,7 +351,10 @@ class TestClosedContract:
 
 
 class TestStatsShape:
+    """R-015: the stats bag carries every operator-consumable field."""
+
     def test_stats_bag_carries_all_r015_fields(self, tmp_path: Path) -> None:
+        """All twelve R-015 fields present, duration numeric, timestamps real."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
         w.append(_frame(2))
@@ -326,6 +379,9 @@ class TestStatsShape:
 
 
 class TestAppendFailureTearsDown:
+    """A failed append never leaves a dangling session, scratch, or
+    destination - and always re-raises loudly."""
+
     def test_failed_append_sweeps_scratch_and_reraises(self, tmp_path: Path) -> None:
         """A frame whose schema clashes with the established _stage table
         must leave no dangling session or scratch, and re-raise loudly."""
@@ -358,6 +414,10 @@ class _FailFirstCopyOnLevel:
 
 
 class TestCompressionLevelFallback:
+    """compression_level degrades gracefully: an engine that rejects
+    the option falls back to default compression (warn + retry); an
+    engine that accepts it writes directly."""
+
     def test_level_option_error_falls_back_to_default(self, tmp_path: Path) -> None:
         """COMPRESSION_LEVEL unknown to the engine -> warn + retry without
         it (the option set keeps encryption both ways)."""
@@ -375,6 +435,7 @@ class TestCompressionLevelFallback:
         assert back.height == 2
 
     def test_level_accepted_writes_directly(self, tmp_path: Path) -> None:
+        """An accepted level rides the COPY straight through (no fallback)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch, compression_level=3)
         w.append(_frame(2))
@@ -384,7 +445,11 @@ class TestCompressionLevelFallback:
 
 
 class TestRunIdLogging:
+    """R-015 kin: a run_id binds the writer to a run-scoped logger."""
+
     def test_run_id_gets_run_scoped_logger(self, tmp_path: Path) -> None:
+        """run_id -> the writer logs through a scoped child, not the
+        module logger (operators can grep per-run)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch, run_id="R-123")
         w.append(_frame(1))
@@ -393,7 +458,11 @@ class TestRunIdLogging:
 
 
 class TestTeardownCloseIsBestEffort:
+    """Teardown resilience: a crashing engine close must not block
+    scratch sweeping (primary errors stay primary)."""
+
     def test_release_survives_close_crash(self, tmp_path: Path) -> None:
+        """engine.close() raising during release: swallowed, scratch still swept."""
         from unittest.mock import MagicMock
 
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -408,6 +477,9 @@ class TestTeardownCloseIsBestEffort:
 
 
 class TestRowCountMismatchPurges:
+    """Verification's second axis: a part that reads back FINE but
+    with the WRONG row count is still a verification failure."""
+
     def test_extra_rows_in_part_fail_verification(self, tmp_path: Path) -> None:
         """A part that legitimately reads back but with MORE rows than
         assembled (count mismatch) -> StorageVerificationError, purge,

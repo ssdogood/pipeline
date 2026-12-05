@@ -46,6 +46,12 @@ class EncryptionKey:
     material: str
 
     def __post_init__(self) -> None:
+        """Validate at construction: a malformed key never reaches a session.
+
+        Refuse-by-name (R-013, EncryptionKeyError) on an empty/non-str
+        label or material. The material itself is never echoed - only
+        its defect is named (NFR-002).
+        """
         # Refuse-by-name at construction: a malformed key object never
         # reaches an engine session (R-013, EncryptionKeyError). The
         # material itself is never echoed — only its defect is named.

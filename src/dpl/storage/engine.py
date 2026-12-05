@@ -102,9 +102,22 @@ class EngineAdapter(Protocol):
         """
         ...
 
-    def register_key(self, session: object, label: str, material: str) -> None: ...
+    def register_key(self, session: object, label: str, material: str) -> None:
+        """Register key material under its label, per-session.
 
-    def close(self, session: object) -> None: ...
+        Session-scoped and memory-only: the pair applies to this one
+        session and dies with it. Implementation MUST never log or
+        echo material (NFR-002).
+        """
+        ...
+
+    def close(self, session: object) -> None:
+        """Tear the session down; safe on already-closed sessions.
+
+        The whole session lifecycle is this and create_session; no
+        detach/reopen exists - a new read/write means a new session.
+        """
+        ...
 
 
 class DuckDBEngine:

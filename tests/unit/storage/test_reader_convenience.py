@@ -29,6 +29,7 @@ _KEY_MATERIAL = "K" * 32
 
 
 def _frame(rows: int = 5, offset: int = 0) -> pl.DataFrame:
+    """Deterministic small frame: ids offset..offset+rows-1."""
     return pl.DataFrame(
         {
             "id": [offset + i for i in range(rows)],
@@ -45,6 +46,8 @@ def _publish(
     batches: list[pl.DataFrame] | None = None,
     **kwargs: Any,
 ) -> None:
+    """Publish through the REAL StorageWriter so reader tests exercise
+    genuine on-disk artifacts (writer and reader prove each other)."""
     w = StorageWriter(dest, key=key, scratch_root=scratch, **kwargs)
     for df in batches if batches is not None else [_frame(5)]:
         w.append(df)
@@ -52,7 +55,11 @@ def _publish(
 
 
 class TestFullFrame:
+    """R-003 core: a declared location reads back as the EXACT frame
+    written - single file, folder of parts, and streamed batches."""
+
     def test_single_file_location_returns_exact_frame(self, tmp_path: Path) -> None:
+        """A FILE location returns exactly what that file holds."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         _publish(dest, scratch)
         part = next(iter(dest.glob("data-*.parquet")))
@@ -61,6 +68,7 @@ class TestFullFrame:
         assert back.equals(_frame(5))
 
     def test_folder_location_returns_exact_frame(self, tmp_path: Path) -> None:
+        """A FOLDER location returns the whole dataset as one frame."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         _publish(dest, scratch)
 
@@ -68,6 +76,7 @@ class TestFullFrame:
         assert back.equals(_frame(5))
 
     def test_multi_batch_single_part_concatenates(self, tmp_path: Path) -> None:
+        """Streamed batches concatenate in arrival order (R-009 kin)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         _publish(
             dest,
@@ -79,6 +88,10 @@ class TestFullFrame:
 
 
 class TestPartReassemblyOrdered:
+    """R-009: multi-part datasets reassemble in part-number order —
+    including split datasets and tolerant handling of foreign files
+    sitting in the same folder."""
+
     def test_parts_reassemble_in_part_number_order(self, tmp_path: Path) -> None:
         """R-009: a split dataset reads back as one frame with rows in
         publish order (-0001 contents first). High-entropy payloads
@@ -126,7 +139,12 @@ class TestPartReassemblyOrdered:
 
 
 class TestEncryptedRoundTrip:
+    """R-007/NFR-002: encrypted reads round-trip with the declared
+    key; both mismatch directions refuse BY NAME; material never
+    appears in any refusal message."""
+
     def test_encrypted_read_with_key_round_trips(self, tmp_path: Path) -> None:
+        """Encrypted dataset + its key reads back to the exact frame."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         key = EncryptionKey(label=_KEY_LABEL, material=_KEY_MATERIAL)
         _publish(dest, scratch, key=key)
@@ -137,6 +155,8 @@ class TestEncryptedRoundTrip:
     def test_encrypted_dataset_without_key_refuses_by_name(
         self, tmp_path: Path
     ) -> None:
+        """Encrypted data + NO key = KeyRequired (never a plaintext
+        fallback, never a cryptic engine error)."""
         from dpl.storage.errors import KeyRequired
 
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -147,6 +167,8 @@ class TestEncryptedRoundTrip:
             ParquetReader(location=dest).read()
 
     def test_plain_dataset_with_key_refuses_by_name(self, tmp_path: Path) -> None:
+        """Plain data + a declared key = SpecInvalid: the key was
+        declared for data that is not encrypted."""
         from dpl.storage.errors import SpecInvalid
 
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -157,6 +179,8 @@ class TestEncryptedRoundTrip:
             ParquetReader(location=dest, key=key).read()
 
     def test_key_material_never_in_refusal_messages(self, tmp_path: Path) -> None:
+        """NFR-002 (security-critical): the KeyRequired refusal advises
+        but never echoes the material."""
         from dpl.storage.errors import KeyRequired
 
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -170,7 +194,12 @@ class TestEncryptedRoundTrip:
 
 
 class TestLocationNotFound:
+    """R-013: missing locations and empty folders refuse by name
+    BEFORE any session exists — the reader never wastes a session
+    on a doomed read."""
+
     def test_missing_location_refuses_by_name(self, tmp_path: Path) -> None:
+        """A nonexistent path = LocationUnwritable naming the miss."""
         from dpl.storage.errors import LocationUnwritable
 
         nowhere = tmp_path / "does-not-exist"
@@ -178,6 +207,7 @@ class TestLocationNotFound:
             ParquetReader(location=nowhere).read()
 
     def test_empty_folder_refuses_by_name(self, tmp_path: Path) -> None:
+        """A folder with no {prefix}-*.parquet parts refuses by name."""
         from dpl.storage.errors import LocationUnwritable
 
         empty = tmp_path / "empty"
@@ -198,6 +228,10 @@ class TestLocationNotFound:
 
 
 class TestParallelReaders:
+    """DD-004 on the read side: readers are cheap, isolated, and
+    repeatable - safe to run concurrently and against the same
+    location back-to-back."""
+
     def test_parallel_reads_are_isolated(self, tmp_path: Path) -> None:
         """DD-004 on the read side: concurrent readers on private
         sessions each get exactly their own dataset."""
@@ -214,6 +248,7 @@ class TestParallelReaders:
             )
 
         def run(i: int) -> tuple[int, list[int]]:
+            """Read one reader's dataset; return (index, its ids)."""
             return (
                 i,
                 ParquetReader(location=tmp_path / f"dest{i}").read()["id"].to_list(),
