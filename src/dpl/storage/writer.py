@@ -111,6 +111,7 @@ class StorageWriter:
         key: EncryptionKey | None = None,
         compression: str = "zstd",
         compression_level: int | None = None,
+        max_part_mb: int = 512,
         scratch_root: Path | str,
         memory_limit: str | None = None,
         threads: int | None = None,
@@ -138,6 +139,9 @@ class StorageWriter:
         # ---- compression (manifest-visible later, R-016/R-018) ------------
         self.compression = compression.lower()
         self.compression_level = compression_level
+        # part-split threshold (R-009/R-016): parts target <= max_part_mb,
+        # measured split aims at 90% (stg-proven headroom vs the limit)
+        self.max_part_bytes = max(1, max_part_mb) * 1024 * 1024
 
         # ---- run context for the central log (R-015, NFR-005) -------------
         if run_id:
@@ -173,6 +177,7 @@ class StorageWriter:
             "verification_passed": False,
             "output_dir": None,
             "parts": 0,
+            "rows_per_part": None,
             "format": "parquet",
             "compression": self.compression,
             "encrypted": key is not None,
@@ -239,16 +244,17 @@ class StorageWriter:
                 "SELECT count(*) FROM _assemble"
             ).fetchone()[0]
 
-            # ---- write the single part into scratch (B-002 path) --------
+            # ---- write part(s) into scratch (R-009 two-pass split) -------
             self._scratch_dir.mkdir(parents=True, exist_ok=True)
-            part_path = self._scratch_dir / f"{self.name_prefix}-0001.parquet"
-            self._copy_to_parquet(self._con, "SELECT * FROM _assemble", part_path)
+            landed = self._write_parts("SELECT * FROM _assemble")
 
             # ---- verify BEFORE declaring published (R-006) ---------------
-            landed = [part_path]
             # verify reads back from SCRATCH (pre-publish posture); the
             # move below is only performed on verified data
             self._verify_parts(landed, expected_rows=self.stats["rows_written"])
+            self.stats["rows_per_part"] = (
+                self.stats["rows_written"] // len(landed) if landed else None
+            )
 
             # ---- publish: clear stale parts, then move --------------------
             self.dest_dir.mkdir(parents=True, exist_ok=True)
@@ -320,6 +326,48 @@ class StorageWriter:
                     exc,
                 )
         con.execute(f"COPY ({sql}) TO '{path.as_posix()}' ({opts})")
+
+    def _write_parts(self, from_sql: str) -> list[Path]:
+        """Write {prefix}-NNNN.parquet parts into scratch (R-009).
+
+        Single part below max_part_bytes; above it, parts are sized from
+        the MEASURED bytes-per-row of a first full write (stg-proven
+        two-pass split), each slice cut with LIMIT/OFFSET so part
+        contents are deterministic for identical staged frames and
+        configuration (NFR-007).
+        """
+        single = self._scratch_dir / f"{self.name_prefix}-0001.parquet"
+        self._copy_to_parquet(self._con, from_sql, single)
+
+        size = single.stat().st_size
+        if size <= self.max_part_bytes:
+            return [single]
+
+        # --- split: measure, then rewrite as parts (90% target) ---
+        single.unlink()
+
+        # count on the unordered base - cheaper; ordering is irrelevant
+        # to the count
+        assert self._con is not None  # close() guarantees the session here
+        total_rows = self._con.execute(f"SELECT count(*) FROM ({from_sql})").fetchone()[
+            0
+        ]
+        bytes_per_row = size / max(total_rows, 1)
+        rows_per_part = max(1, int(self.max_part_bytes * 0.9 / bytes_per_row))
+        num_parts = max(2, -(-total_rows // rows_per_part))  # ceil
+
+        parts: list[Path] = []
+        for i in range(num_parts):
+            offset = i * rows_per_part
+            part = self._scratch_dir / f"{self.name_prefix}-{i + 1:04d}.parquet"
+            self._copy_to_parquet(
+                self._con,
+                f"{from_sql} LIMIT {rows_per_part} OFFSET {offset}",
+                part,
+            )
+            parts.append(part)
+
+        return parts
 
     def _verify_parts(self, landed: list[Path], *, expected_rows: int) -> None:
         """Lightweight mandatory read-back verification (R-006).
