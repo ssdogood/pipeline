@@ -230,6 +230,27 @@ def test_connectors_never_import_stages(modules) -> None:
     assert not violations, "connectors<->stage imports:\n" + "\n".join(violations)
 
 
+# ------------------------------------------------------------ rule 7 --
+
+
+def test_storage_never_imports_stages_or_secrets(modules) -> None:
+    """T-003 R-001/NFR-006, DD-001: dpl.storage is a cross-cutting
+    family like connectors - importing any stage (stg/trf/dwh) or the
+    secrets/vault subsystem would smuggle stage doctrine or key-store
+    coupling into root-level generic code. Key material arrives only
+    as caller-built EncryptionKey objects (DD-003)."""
+    violations: list[str] = []
+    for _path, dotted, tree in modules:
+        owner = _owning_package(dotted)
+        if owner != "storage":
+            continue
+        for mod in _imports_of(tree):
+            target = _owning_package(mod)
+            if _is_stage(target) or target == "secrets":
+                violations.append(f"{dotted} imports {mod}")
+    assert not violations, "storage boundary violations:\n" + "\n".join(violations)
+
+
 # -------------------------------------------------------------- meta checks --
 
 

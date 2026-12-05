@@ -110,4 +110,12 @@ strict = [
     "src/dpl/stg/lib/missed_days.py", "tests/unit/stg/lib/test_missed_days.py",
     "src/dpl/secrets/stg_keys.py", "tests/unit/secrets/test_stg_keys.py",
     "tests/unit/secrets/test_stg_keys_edge.py",
+    # T-003 (agreement 2026-12-05): dpl.storage is born STRICT — the
+    # whole new package and every file in its test home, from B-001 on.
+    "src/dpl/storage/__init__.py", "src/dpl/storage/engine.py",
+    "src/dpl/storage/errors.py", "src/dpl/storage/keys.py",
+    "tests/unit/storage/test_boundary.py",
+    "tests/unit/storage/test_errors.py",
+    "tests/unit/storage/test_keys.py",
+    "tests/unit/storage/test_engine.py",
 ]
