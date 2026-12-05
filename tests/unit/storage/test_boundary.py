@@ -11,6 +11,10 @@ rules 1-6) with the storage-family rules the BR makes executable:
  10. duckdb is imported ONLY by engine modules — the R-012 seam: if a
      duckdb reference appears in orchestration code the engine swap
      dies at that line (DD-002).
+ 11. stg consumes dpl.storage through its PUBLIC surface only — the
+     DD-005 composition discipline (B-007): stage code may import the
+     package root, never dpl.storage.writer/.engine/.reader internals.
+     The adapter seam stays explicit; the engine swap stays possible.
 
 Nothing here EXECUTES dpl.storage; it walks the import graph with ast
 (same walker style as the pipeline-wide suite). A discipline that is
@@ -30,6 +34,41 @@ SRC = Path(__file__).resolve().parents[3] / "src"
 STORAGE = SRC / "dpl" / "storage"
 
 FORBIDDEN_DPL_TARGETS = ("stg", "trf", "dwh", "secrets")
+
+
+def _stg_modules() -> list[tuple[Path, str, ast.Module]]:
+    """(path, dotted-name, parsed-tree) for every stg module, with the
+    same wrong-root guard as _storage_modules (B-007: stg-side arm)."""
+    root = SRC / "dpl" / "stg"
+    mods: list[tuple[Path, str, ast.Module]] = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parts = path.relative_to(SRC).with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        mods.append((path, ".".join(parts), tree))
+    assert mods, "stg module walk came back empty - wrong root?"
+    return mods
+
+
+def _storage_reach_violations(
+    mods: list[tuple[Path, str, ast.Module]],
+) -> list[str]:
+    """Rule 11 (B-007, DD-005 composition discipline): stg consumes
+    dpl.storage through its PUBLIC surface only - the package root.
+    Reaching into dpl.storage.writer / .engine / .reader internals from
+    stage code couples stg to storage implementation modules, killing
+    the seam the adapter architecture depends on (and the engine swap
+    with it)."""
+    violations: list[str] = []
+    for _path, name, tree in mods:
+        for mod in _imports_of(tree):
+            if mod.startswith("dpl.storage.") and mod != "dpl.storage":
+                violations.append(
+                    f"{name}: reaches storage internals via {mod!r} "
+                    "(composition must go through the public surface, DD-005)"
+                )
+    return violations
 
 
 def _imports_of(tree: ast.Module) -> set[str]:
@@ -122,6 +161,17 @@ def test_duckdb_confined_to_engine_modules() -> None:
     )
 
 
+def test_stg_consumes_storage_public_surface_only() -> None:
+    """Rule 11 (B-007): stg's composition reaches dpl.storage ONLY via
+    the package root (write_parquet.py imports EncryptionKey /
+    StorageWriter / StorageVerificationError from dpl.storage - never
+    from dpl.storage.writer or .engine internals)."""
+    violations = _storage_reach_violations(_stg_modules())
+    assert not violations, "stg reached into storage internals:\n" + "\n".join(
+        violations
+    )
+
+
 # --------------------------------------------- walker self-proof (teeth) --
 
 
@@ -169,7 +219,8 @@ def test_walker_bites_on_real_violations(tmp_path: Path) -> None:
 
     # Walk the rogue package exactly as the audited tests walk the real
     # tree, then run the FACTORED detectors over it: every violation arm
-    # (sqlite3, duckdb-seam, stage, vault) must fire and be NAMED.
+    # (sqlite3, duckdb-seam, stage, vault, storage-internals reach) must
+    # fire and be NAMED.
     rogue_modules: list[tuple[Path, str, ast.Module]] = []
     for path in sorted(pkg.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -185,6 +236,26 @@ def test_walker_bites_on_real_violations(tmp_path: Path) -> None:
 
     seam = "\n".join(_rule10_violations(rogue_modules))
     assert "rogue: imports duckdb outside the engine seam" in seam
+
+    # Rule 11 teeth: a stg-side module reaching into storage internals
+    # must be named by the composition detector.
+    stg_pkg = tmp_path / "dpl" / "stg"
+    stg_pkg.mkdir(parents=True)
+    (stg_pkg / "rogue_stage.py").write_text(
+        "from dpl.storage.writer import StorageWriter\n", encoding="utf-8"
+    )
+    stg_mods: list[tuple[Path, str, ast.Module]] = []
+    for path in sorted(stg_pkg.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parts = path.relative_to(tmp_path).with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        stg_mods.append((path, ".".join(parts), tree))
+    reach = "\n".join(_storage_reach_violations(stg_mods))
+    assert "rogue_stage: reaches storage internals" in reach
+    # and the clean stg arm stays quiet for the real tree's imports
+    clean_stg = [m for m in stg_mods if m[1] != "dpl.stg.rogue_stage"]
+    assert _storage_reach_violations(clean_stg) == []
 
     # And the detector arms stay quiet for clean modules (__init__.py,
     # errors.py carry no imports of any policed kind).
