@@ -216,6 +216,7 @@ def _build_stats(
     children: dict[str, int] | None = None,
     anchor_date: date | None = None,
     verification_passed: bool | None = None,
+    compression: str | None = None,
 ) -> dict[str, Any]:
     """Assemble a manifest-ready stats entry for one table.
 
@@ -225,6 +226,10 @@ def _build_stats(
     EVERY status - including not_scheduled/paused/skipped - so the
     manifest states what the batch WOULD have covered. Additive:
     absent only when no anchor is passed.
+
+    DD-007 (T-003 B-006): compression forwarded from the writer's
+    stats per published table - additive like verification_passed
+    (MIRROR of oracle, R4): absent when nothing was published.
     """
     stats: dict[str, Any] = {
         "connection": table_cfg["connection"],
@@ -247,6 +252,8 @@ def _build_stats(
     # actually published and verified.
     if verification_passed is not None:
         stats["verification_passed"] = verification_passed
+    if compression is not None:
+        stats["compression"] = compression
     if anchor_date is not None:
         table_type = asof.validate_table_type(
             table_cfg.get("type"),
@@ -516,6 +523,7 @@ def _task_for(
                 children=child_stats,
                 anchor_date=anchor_date,
                 verification_passed=all_verified,
+                compression=parent_stats.get("compression"),
             )
 
     return attempt

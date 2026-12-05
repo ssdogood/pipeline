@@ -122,4 +122,10 @@ strict = [
     "tests/unit/storage/test_writer_scale.py",
     "src/dpl/storage/reader.py", "tests/unit/storage/test_reader_convenience.py",
     "tests/unit/storage/test_reader_query.py",
+    # T-003 B-006: stg adapter + migrated verification tests born strict.
+    # write_parquet was rewritten as a strict module; both verification
+    # test files join the zone now that write_parquet is their closure.
+    "src/dpl/stg/lib/write_parquet.py",
+    "tests/unit/stg/lib/test_write_parquet_verification.py",
+    "tests/unit/secrets/test_stg_verification.py",
 ]
