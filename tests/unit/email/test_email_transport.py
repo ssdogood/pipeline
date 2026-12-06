@@ -49,6 +49,7 @@ from dpl.email.result import (
     EC_TRANSIENT,
     OUTCOME_COMPOSED,
     OUTCOME_FAILED,
+    OUTCOME_PARKED,
     OUTCOME_SENT,
     SendResult,
 )
@@ -257,8 +258,11 @@ class TestDeliver:
         err = smtplib.SMTPResponseException(421, b"down")
         patch_smtp(monkeypatch, [err, err, err])
         r = deliver_email(server, composed, backoff_sec=0)
-        assert r.outcome == OUTCOME_FAILED
+        # B-008 supersede: transient exhaustion now PARKS (was 'failed')
+        assert r.outcome == OUTCOME_PARKED
         assert (r.error_class, r.attempts_used) == (EC_TRANSIENT, 3)
+        park = server.outbox_dir / "parked" / f"{r.send_id}.eml"
+        assert park.is_file()  # the retryable artifact exists
 
     def test_auth_failure_fails_fast_no_retry(
         self, tmp: Path, monkeypatch, stub_creds, stub_history

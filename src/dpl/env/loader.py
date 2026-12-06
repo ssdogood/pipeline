@@ -12,6 +12,7 @@ no logic edits. See Tracker/items/T-002/b007-dissolution-table.md.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 from schema import And, Optional, Schema, SchemaError
@@ -175,7 +176,7 @@ def load_config(path: str, schema: Schema) -> dict | None:
     return cfg
 
 
-def load_settings(path: str) -> dict | None:
+def load_settings(path: str) -> dict[str, Any] | None:
     """Load the global writer/runtime settings from the given YAML file.
 
     Mandatory path argument - no guessing or defaults. Applies the

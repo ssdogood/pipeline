@@ -128,4 +128,14 @@ strict = [
     "src/dpl/stg/lib/write_parquet.py",
     "tests/unit/stg/lib/test_write_parquet_verification.py",
     "tests/unit/secrets/test_stg_verification.py",
+    # T-003 B-008: email park/drain extension born strict. Production
+    # modules and the new park/drain test home join the zone together;
+    # touched email/history tests carry the additions too.
+    "src/dpl/email/api.py",
+    "src/dpl/email/composer.py",
+    "src/dpl/email/config.py",
+    "src/dpl/email/result.py",
+    "src/dpl/email/transport.py",
+    "src/dpl/history/history_db.py",
+    "tests/unit/email/test_park_drain.py",
 ]

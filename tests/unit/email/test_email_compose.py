@@ -89,6 +89,8 @@ def make_server(tmp: Path, **over: object) -> ServerConfig:
         "dry_run": False,
         "templates_dir": tmp / "templates",
         "outbox_dir": tmp / "outbox",
+        "park_retry_limit": 10,
+        "outbox_retention_days": 30,
     }
     base.update(over)
     return ServerConfig(**base)  # type: ignore[arg-type]
