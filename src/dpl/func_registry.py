@@ -37,4 +37,5 @@ MODULES = (
     "storage/engine.py",
     "storage/writer.py",
     "storage/reader.py",
+    "storage/formats.py",
 )

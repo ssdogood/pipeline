@@ -27,13 +27,18 @@ are isolated by construction; nothing is shared or pooled.
 Engine seam (R-012): the writer addresses the engine ONLY through the
 EngineAdapter protocol; swapping engines touches engine.py alone.
 
-Born B-002; part splitting joins in B-003 (single-part path only for
-now — no speculation ahead of its batch).
+Born B-002; part splitting joined in B-003. Export mode joins in
+B-009 (DD-011 rev. 2): export=True produces password-protected
+parquet ONLY, with a one-time CSPRNG key that is never vaulted,
+never stored, and printed exactly once to stdout AFTER successful
+publish + verification — never through the logging framework.
 """
 
 from __future__ import annotations
 
+import secrets as _secrets
 import shutil
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,7 +56,12 @@ SessionHandle = Any
 
 from dpl.logging import get_run_logger
 from dpl.storage.engine import get_default_engine
-from dpl.storage.errors import LocationUnwritable, StorageVerificationError
+from dpl.storage.errors import (
+    EncryptionKeyError,
+    LocationUnwritable,
+    StorageVerificationError,
+)
+from dpl.storage.formats import FormatEncoder, get_encoder
 from dpl.storage.keys import EncryptionKey
 
 if TYPE_CHECKING:
@@ -109,6 +119,8 @@ class StorageWriter:
         dest_dir: Path | str,
         *,
         name_prefix: str = "data",
+        format: str = "parquet",
+        export: bool = False,
         key: EncryptionKey | None = None,
         compression: str = "zstd",
         compression_level: int | None = None,
@@ -130,8 +142,55 @@ class StorageWriter:
         self.dest_dir = Path(dest_dir)
         self.name_prefix = name_prefix
 
-        # ---- opt-in encryption (R-007): caller-built key, or None ----------
-        self._key = key
+        # ---- format registry (R-019, DD-011 rev. 2): declared capabilities --
+        self._encoder: FormatEncoder = get_encoder(format)
+        self.stats: StatsBag = {}  # placeholder overwritten below; keeps pyright flow simple
+        self._export = export
+
+        # ---- export mode (DD-011 rev. 2): parquet-only, ALWAYS encrypted ----
+        if export:
+            # export is password-protected parquet ONLY: a format that
+            # does not support keys cannot honour the export contract
+            if not self._encoder.supports_key:
+                raise EncryptionKeyError(
+                    "StorageWriter refused: export mode is "
+                    f"parquet-only (format {self._encoder.name!r} does "
+                    "not support key-encrypted output; DD-011 rev. 2: "
+                    "export is password-protected parquet, never "
+                    "plaintext)"
+                )
+            # export OWNS key generation: a caller-supplied key would
+            # be printed to the console, moving vault material into a
+            # logging channel — a doctrine breach (NFR-002)
+            if key is not None:
+                raise EncryptionKeyError(
+                    "StorageWriter refused: export mode generates its "
+                    "own one-time key (DD-011 rev. 2); a caller-"
+                    "supplied key would be printed to the console, "
+                    "which no vault material may ever cross "
+                    "(NFR-002) — drop the key= argument"
+                )
+            self._key = EncryptionKey(
+                label="dpl.export",
+                # CSPRNG, 32 ASCII chars = a 32-byte AES-256 key string
+                # (the engine's required key length); never vaulted,
+                # never stored, never logged
+                material=_secrets.token_hex(16),
+            )
+        else:
+            # ---- opt-in encryption (R-007): caller-built key, or None ------
+            # declarative capability gate (DD-011): a key on a format that
+            # DECLARES supports_key=False is refused from registry data,
+            # never silently ignored (no silent plaintext fallback, NFR-002)
+            if key is not None and not self._encoder.supports_key:
+                raise EncryptionKeyError(
+                    "StorageWriter refused: format "
+                    f"{self._encoder.name!r} declares supports_key=False "
+                    "(registry capabilities, DD-011) - it cannot honour "
+                    "encrypted output; drop the key or choose the "
+                    "'parquet' format"
+                )
+            self._key = key
 
         # ---- engine + resources -------------------------------------------
         self._engine = engine if engine is not None else get_default_engine()
@@ -186,9 +245,10 @@ class StorageWriter:
             "output_dir": None,
             "parts": 0,
             "rows_per_part": None,
-            "format": "parquet",
+            "format": self._encoder.name,
+            "export": export,
             "compression": self.compression,
-            "encrypted": key is not None,
+            "encrypted": export or key is not None,
             "start_time": _utc_now_iso(),
             "end_time": None,
             "duration_sec": 0.0,
@@ -266,7 +326,9 @@ class StorageWriter:
 
             # ---- publish: clear stale parts, then move --------------------
             self.dest_dir.mkdir(parents=True, exist_ok=True)
-            for old in self.dest_dir.glob(f"{self.name_prefix}-*.parquet"):
+            for old in self.dest_dir.glob(
+                f"{self.name_prefix}-*{self._encoder.extension}"
+            ):
                 old.unlink()
             for part in landed:
                 shutil.move(str(part), str(self.dest_dir / part.name))
@@ -283,6 +345,28 @@ class StorageWriter:
                 len(landed),
                 "encrypted" if self._key is not None else "plain",
             )
+
+            # ---- export mode: one-time key delivery (DD-011 rev. 2) --------
+            # AFTER publish + verification, on success only; stdout
+            # directly (never the logging framework — loggers write
+            # files, and no key material may ever enter one, NFR-002).
+            # The operator relays it to the analyst by their own trusted
+            # human channel; it is shown exactly once and stored nowhere.
+            if self._export:
+                export_key = self._key
+                assert (
+                    export_key is not None
+                )  # export mode constructed it; narrowed for the type checker
+                sys.stdout.write(
+                    "\n===== EXPORT KEY =====\n"
+                    f"file: {self.dest_dir.resolve()}\n"
+                    f"key:  {export_key.material}\n"
+                    "This key is shown ONCE, is not stored anywhere,\n"
+                    "and cannot be recovered. Note it down now and\n"
+                    "relay it to the analyst by a trusted channel.\n"
+                    "======================\n\n"
+                )
+                sys.stdout.flush()
             return self._finish()
         finally:
             # keep_scratch honoured only on success; failure sweeps
@@ -345,7 +429,9 @@ class StorageWriter:
         contents are deterministic for identical staged frames and
         configuration (NFR-007).
         """
-        single = self._scratch_dir / f"{self.name_prefix}-0001.parquet"
+        single = self._scratch_dir / (
+            f"{self.name_prefix}-0001{self._encoder.extension}"
+        )
         self._copy_to_parquet(self._con, from_sql, single)
 
         size = single.stat().st_size
@@ -368,7 +454,9 @@ class StorageWriter:
         parts: list[Path] = []
         for i in range(num_parts):
             offset = i * rows_per_part
-            part = self._scratch_dir / f"{self.name_prefix}-{i + 1:04d}.parquet"
+            part = self._scratch_dir / (
+                f"{self.name_prefix}-{i + 1:04d}{self._encoder.extension}"
+            )
             self._copy_to_parquet(
                 self._con,
                 f"{from_sql} LIMIT {rows_per_part} OFFSET {offset}",

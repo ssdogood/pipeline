@@ -138,4 +138,10 @@ strict = [
     "src/dpl/email/transport.py",
     "src/dpl/history/history_db.py",
     "tests/unit/email/test_park_drain.py",
+    # T-003 B-009: format registry + export mode (DD-011 rev. 2) born strict.
+    # The new formats module and both new test homes join the zone with
+    # writer.py's touched lines (already strict since B-002).
+    "src/dpl/storage/formats.py",
+    "tests/unit/storage/test_export_mode.py",
+    "tests/unit/storage/test_format_registry.py",
 ]

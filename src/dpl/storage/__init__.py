@@ -14,6 +14,9 @@ Contract lines (DD):
 - Reader surface (reader.py): location (+ optional key) -> frame, or a
   consumer-authored DuckDB query executed under guards (R-003/R-004,
   DD-006 Option C). Born in B-004/B-005.
+- Format registry (formats.py): declared capability record per output
+  format (R-019, DD-011 rev. 2); parquet ships, csv is deferred, and a
+  third format plugs in with ZERO orchestration change. Born in B-009.
 - Engine seam (engine.py): the ONLY modules that may import duckdb.
   Everything above the adapter line is orchestration; the engine is a
   replaceable detail (R-012, DD-002). Ships in B-001.
@@ -55,6 +58,13 @@ from dpl.storage.errors import (
     StorageVerificationError,
     UnknownKeyLabel,
 )
+from dpl.storage.formats import (
+    FORMAT_REGISTRY,
+    PARQUET_ENCODER,
+    FormatEncoder,
+    get_encoder,
+    register_format,
+)
 from dpl.storage.keys import EncryptionKey
 from dpl.storage.reader import ParquetReader
 from dpl.storage.writer import StorageWriter
@@ -63,6 +73,9 @@ __all__ = [
     "ColumnNotFound",
     "ParquetReader",
     "StorageWriter",
+    "FORMAT_REGISTRY",
+    "FormatEncoder",
+    "PARQUET_ENCODER",
     "DuckDBEngine",
     "EngineAdapter",
     "EncryptionKey",
@@ -74,5 +87,7 @@ __all__ = [
     "StorageRefusal",
     "StorageVerificationError",
     "UnknownKeyLabel",
+    "get_encoder",
+    "register_format",
     "set_default_engine",
 ]
