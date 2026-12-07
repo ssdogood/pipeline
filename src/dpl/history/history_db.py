@@ -72,7 +72,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from dpl.common.timefmt import require_utc_z
+from dpl.common.timefmt import now_utc_z, require_utc_z
 from dpl.env.loader import load_settings
 from dpl.logging import get_run_logger
 
@@ -192,7 +192,45 @@ CREATE TABLE IF NOT EXISTS email_attempts (
     error_class   TEXT NOT NULL,     -- none on success
     error_summary TEXT              -- masked; NULL on success
 );
+CREATE TABLE IF NOT EXISTS exports (
+    export_id    TEXT PRIMARY KEY,   -- uuid hex; one row per export
+    created_at   TEXT NOT NULL,      -- ISO-8601 UTC with Z (exact timestamp)
+    run_id       TEXT,               -- pipeline run context ('-' when none)
+    host         TEXT,               -- machine that ran the export
+    actor        TEXT,               -- OS user who ran it
+    source       TEXT,               -- dataset name (layer.connection.table)
+    destination  TEXT NOT NULL,      -- export destination dir
+    format       TEXT NOT NULL,      -- parquet (registry key; future: more)
+    rows         INTEGER NOT NULL,  -- rows exported
+    columns      INTEGER NOT NULL,  -- columns exported
+    file_count   INTEGER NOT NULL,  -- parts published
+    total_bytes  INTEGER NOT NULL,  -- summed part sizes
+    payload_sha256 TEXT NOT NULL,  -- tamper-evidence fingerprint
+    mail_outcome TEXT NOT NULL,     -- pending -> sent | parked | failed
+    mail_send_id TEXT,              -- email_sends.send_id link (set at update)
+    drained_at   TEXT               -- ISO-8601 UTC with Z; NULL until drained
+);
 """
+
+#: exact key set accepted by record_export / update_export_status
+EXPORT_ROW_KEYS: tuple[str, ...] = (
+    "export_id",
+    "created_at",
+    "run_id",
+    "host",
+    "actor",
+    "source",
+    "destination",
+    "format",
+    "rows",
+    "columns",
+    "file_count",
+    "total_bytes",
+    "payload_sha256",
+    "mail_outcome",
+    "mail_send_id",
+    "drained_at",
+)
 
 #: exact key set accepted by record_email_send - no extras, no omissions
 EMAIL_SEND_ROW_KEYS: tuple[str, ...] = (
@@ -251,10 +289,12 @@ def _auto_upgrade_additive(conn: sqlite3.Connection) -> None:
     if "table_runs" not in tables:
         return  # fresh DB: schema stays init_db's job
     if "verification_passed" in _table_columns(conn, "table_runs"):
-        return  # current shape: nothing to do
-    _migrate_v2_1(conn)
-    _migrate_v2_2(conn)
-    _migrate_v2_3(conn)
+        pass  # v2.3 shape present - fall through to the v2.4 check below
+    else:
+        _migrate_v2_1(conn)
+        _migrate_v2_2(conn)
+        _migrate_v2_3(conn)
+    _migrate_v2_4(conn)  # v2.4 (B-010): exports audit table, additive
     conn.commit()
 
 
@@ -472,6 +512,48 @@ def _migrate_v2_3(conn: sqlite3.Connection) -> bool:
     return added
 
 
+def _migrate_v2_4(conn: sqlite3.Connection) -> bool:
+    """Additive v2.3 -> v2.4 upgrade (T-003 B-010, 2026-12-07).
+
+    New TABLE (exports), not new columns: the export audit record (DD-012
+    third audit layer) - one row per data export, written pending-first
+    BEFORE the email attempt and updated to terminal after it, drained_at
+    stamped by the email drain hook. Lossless and additive: a deployed
+    v2.3 database simply gains the table; a v2.4 database is a no-op
+    (CREATE IF NOT EXISTS is idempotent). Marker: 'exports' absent from
+    the deployed DB's table set. Returns True when the table was added.
+    """
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "exports" in tables:
+        return False  # already v2.4: idempotent re-run
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS exports (
+            export_id    TEXT PRIMARY KEY,
+            created_at   TEXT NOT NULL,
+            run_id       TEXT,
+            host         TEXT,
+            actor        TEXT,
+            source       TEXT,
+            destination  TEXT NOT NULL,
+            format       TEXT NOT NULL,
+            rows         INTEGER NOT NULL,
+            columns      INTEGER NOT NULL,
+            file_count   INTEGER NOT NULL,
+            total_bytes  INTEGER NOT NULL,
+            payload_sha256 TEXT NOT NULL,
+            mail_outcome TEXT NOT NULL,
+            mail_send_id TEXT,
+            drained_at   TEXT
+        )
+        """
+    )
+    log.info("history v2.4: exports table added")
+    return True
+
+
 def init_db(db_path: Path) -> dict[str, Any]:
     """Apply the idempotent DDL, run the one-time legacy rename, set WAL.
 
@@ -656,6 +738,132 @@ def record_email_send(
                 f"'python -m dpl.ops.one_time.init_history_db' once, then retry"
             ) from exc
         raise
+    finally:
+        conn.close()
+
+
+# --------------------------------------------------------------------------
+# B-010 additions: the exports audit table (DD-012 third audit layer).
+#
+# One row per DATA EXPORT. Lifecycle mirrors the email pending-first
+# pattern (owner a-e ruling, 2026-12-07): the row is INSERTED with
+# mail_outcome='pending' BEFORE the audit email is attempted, then
+# UPDATEd to terminal (sent | parked | failed) once the email service
+# returns its SendResult; drained_at is stamped later by the drain hook
+# when a parked audit email finally drains. This module owns the SQL
+# and the key-set gates; the export runner owns the never-raise policy.
+# --------------------------------------------------------------------------
+
+
+def record_export(row: dict[str, Any], *, db_path: Path | str | None = None) -> None:
+    """Insert one exports audit row (pending-first lifecycle step one).
+
+    Accepts exactly EXPORT_ROW_KEYS; created_at must be canonical
+    UTC-'Z'; mail_outcome must be 'pending' (the terminal update comes
+    via update_export_status); mail_send_id and drained_at must be None
+    (nothing attempted yet). A duplicate export_id raises
+    IntegrityError rather than overwriting. The export runner treats
+    every failure here as NON-FATAL to the export itself (the record is
+    the audit trail, but a broken history DB must not kill a verified
+    publish - same isolation-wall doctrine as the email service).
+    """
+    _require_exact_keys(row, EXPORT_ROW_KEYS, "exports row")
+    if row["mail_outcome"] != "pending":
+        raise ValueError(
+            f"record_export requires mail_outcome='pending', got {row['mail_outcome']!r}"
+        )
+    if row["mail_send_id"] is not None:
+        raise ValueError("a pending exports row must carry mail_send_id=None")
+    if row["drained_at"] is not None:
+        raise ValueError("a pending exports row must carry drained_at=None")
+    require_utc_z(row["created_at"])
+
+    path = Path(db_path) if db_path else resolve_db_path()
+    conn = open_db(path)
+    try:
+        conn.execute(
+            f"INSERT INTO exports ({', '.join(EXPORT_ROW_KEYS)}) "
+            f"VALUES ({', '.join('?' * len(EXPORT_ROW_KEYS))})",
+            tuple(row[k] for k in EXPORT_ROW_KEYS),
+        )
+        conn.commit()
+        log.debug(
+            "exports row written: export_id=%s destination=%s outcome=pending",
+            row["export_id"],
+            row["destination"],
+        )
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            raise RuntimeError(
+                f"history schema is not installed in {path}; run "
+                f"'python -m dpl.ops.one_time.init_history_db' once, then retry"
+            ) from exc
+        raise
+    finally:
+        conn.close()
+
+
+def update_export_status(
+    export_id: str,
+    mail_outcome: str,
+    *,
+    mail_send_id: str | None = None,
+    db_path: Path | str | None = None,
+) -> bool:
+    """Resolve one exports row to its terminal mail_outcome.
+
+    Lifecycle step two: the email attempt has resolved (sent, parked or
+    failed) and its send_id is now known. Returns False when no row
+    matched (an update for a nonexistent export never crashes a
+    caller). drained_at is NOT touched here - only the drain hook sets
+    it (mark_export_drained).
+    """
+    legal = {"sent", "parked", "failed"}
+    if mail_outcome not in legal:
+        raise ValueError(
+            f"mail_outcome must be one of {sorted(legal)}, got {mail_outcome!r}"
+        )
+    path = Path(db_path) if db_path else resolve_db_path()
+    conn = open_db(path)
+    try:
+        cur = conn.execute(
+            "UPDATE exports SET mail_outcome=?, mail_send_id=? WHERE export_id=?",
+            (mail_outcome, mail_send_id, export_id),
+        )
+        conn.commit()
+        updated = cur.rowcount > 0
+        if updated:
+            log.debug(
+                "exports row %s -> mail_outcome=%s (send_id=%s)",
+                export_id,
+                mail_outcome,
+                mail_send_id,
+            )
+        return updated
+    finally:
+        conn.close()
+
+
+def mark_export_drained(
+    mail_send_id: str, *, db_path: Path | str | None = None
+) -> bool:
+    """Drain-hook callback: stamp drained_at on the row linked to send_id.
+
+    Called by the email service's drain hook when a PARKED audit email
+    finally re-delivers: the exports row that cites this send_id gains
+    its drained_at timestamp (canonical UTC-'Z'). Returns False when no
+    row cites the send_id (non-audit emails are simply not export rows).
+    """
+    stamp = now_utc_z()  # canonical UTC-'Z' by construction (timefmt)
+    path = Path(db_path) if db_path else resolve_db_path()
+    conn = open_db(path)
+    try:
+        cur = conn.execute(
+            "UPDATE exports SET drained_at=? WHERE mail_send_id=? AND drained_at IS NULL",
+            (stamp, mail_send_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
     finally:
         conn.close()
 

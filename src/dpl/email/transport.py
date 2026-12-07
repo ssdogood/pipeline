@@ -579,6 +579,30 @@ def _load_parked(path: Path) -> tuple[EmailMessage | None, tuple[str, ...]]:
         return None, ()
 
 
+def _notify_export_drained(send_id: str, db_path: Path | None) -> None:
+    """B-010 drain hook: close the exports audit loop (never raises).
+
+    A drained send MAY belong to a data export (DD-012 decoupled
+    audit); the exports row citing this send_id gains drained_at.
+    Non-export sends have no such row - mark_export_drained returns
+    False and nothing else happens. Failures are logged and swallowed:
+    the email DELIVERY is already terminal-success at this point, and
+    a history hiccup must not unwind it.
+    """
+    from dpl.history.history_db import mark_export_drained
+
+    try:
+        if mark_export_drained(send_id, db_path=db_path):
+            log.info("export audit row drained-at stamped (send_id=%s)", send_id)
+    except Exception as exc:  # noqa: BLE001 - isolation wall after terminal success
+        log.warning(
+            "export drain-hook failed (send_id=%s): %s - the email was "
+            "delivered; only the exports-row stamp was skipped",
+            send_id,
+            exc,
+        )
+
+
 def drain_outbox(
     server: ServerConfig,
     db_path: Path | None = None,
@@ -597,6 +621,9 @@ def drain_outbox(
       - permanent failure at drain time: moved to failed/, transition
         parked->failed_permanent immediately
       - one park's failure never stops the others
+      - B-010: on a DRAINED send the export-audit hook fires - the
+        exports row citing this send_id (if any) gains drained_at;
+        non-export emails simply have no exports row (hook is a no-op)
     """
     summary = {"attempted": 0, "drained": 0, "left": 0, "expired": 0, "skipped": 0}
     parked_dir = server.outbox_dir / PARKED_SUBDIR
@@ -679,6 +706,7 @@ def drain_outbox(
             continue
         _record_attempt(send_id, "drain", EC_NONE, None, db_path)
         _transition(send_id, OUTCOME_DRAINED, EC_NONE, None, db_path)
+        _notify_export_drained(send_id, db_path)
         try:
             path.unlink()
             log.info("drained: %s", path)

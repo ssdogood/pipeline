@@ -80,6 +80,18 @@ extraction:
   max_parallel_connections: 1
   keepalive_minutes: 10
 
+# --- storage (optional section) ------------------------------------------------
+# T-003 B-010 export gate (R-020, DD-012) - DEFAULT-DENY: with the section
+# absent (or export_enabled false) the export entry point refuses all export
+# work by name.
+# export_enabled        : master switch. true REQUIRES export_notify_recipients.
+# export_notify_recipients: mailboxes receiving exactly one audit email per
+#                         export (settings-schema audit-tested; there is no
+#                         suppression key by design - DD-012 non-suppressibility).
+storage:
+  export_enabled: false
+  # export_notify_recipients: [ops@example.com]  # REQUIRED when export_enabled: true
+
 # --- pause (optional section) --------------------------------------------------
 # stale_days: pause older than this enters the once-per-night stale-pause
 #             digest email. Default 14.

@@ -38,4 +38,5 @@ MODULES = (
     "storage/writer.py",
     "storage/reader.py",
     "storage/formats.py",
+    "storage/export.py",
 )

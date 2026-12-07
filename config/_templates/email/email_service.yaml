@@ -56,3 +56,15 @@ callers:
     use_html: true
     data:
       subject: "[dpl] run FAILED - operator attention required"
+
+  # T-003 B-010: storage_export - the DD-012 audit email, exactly one
+  # per data export (the export gate FORCES this send; enabled=false
+  # here would refuse every export - the gate refuses the export, not
+  # the mail). Template ships in config/email_templates/storage_export.txt|.html.
+  storage_export:
+    enabled: true
+    to: [REPLACE_ME_EXPORT_AUDIT_RECIPIENT]
+    template: storage_export.txt
+    use_html: true
+    data:
+      subject: "[dpl] data export completed"

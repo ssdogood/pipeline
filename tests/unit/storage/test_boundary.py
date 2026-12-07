@@ -6,6 +6,10 @@ rules 1-6) with the storage-family rules the BR makes executable:
   7. dpl.storage NEVER imports stage code (stg/trf/dwh) — R-001.
   8. dpl.storage NEVER imports the secrets/vault subsystem — NFR-006,
      DD-003 (key material arrives caller-built inside EncryptionKey).
+     B-010 exception (owner-sanctioned, control-plane ruling): the
+     export RUNNER (export.py) reads day keys via dpl.secrets.stg_keys,
+     the nightly-proven stg acquisition path - SANCTIONED_SECRETS_
+     IMPORTS pins exactly this one import; everything else still bites.
   9. dpl.storage NEVER imports sqlite3 — ARCH-D1 (exports-table access
      rides dpl.history when it arrives in B-010).
  10. duckdb is imported ONLY by engine modules — the R-012 seam: if a
@@ -85,7 +89,14 @@ def _imports_of(tree: ast.Module) -> set[str]:
             for alias in node.names:
                 mods.add(alias.name)
         elif isinstance(node, ast.ImportFrom):
-            if node.module:
+            if node.module == "dpl.secrets":
+                # B-010: the vault boundary needs per-NAME precision -
+                # record dpl.secrets.<alias> so SANCTIONED_SECRETS_IMPORTS
+                # can pin stg_keys EXACTLY; any other vault name (a new
+                # secrets module, forge_seal, etc.) still bites.
+                for alias in node.names:
+                    mods.add(f"{node.module}.{alias.name}")
+            elif node.module:
                 mods.add(node.module)
             # bare 'from . import x' (module is None): the imported NAMES
             # are package siblings - harmless here, but record them so a
@@ -110,6 +121,15 @@ def _storage_modules() -> list[tuple[Path, str, ast.Module]]:
     return out
 
 
+#: B-010 owner-sanctioned exception (control-plane ruling, 2026-12-07):
+#: the export RUNNER reads vault day keys through dpl.secrets.stg_keys -
+#: the exact nightly-proven acquisition path stg itself uses. The
+#: writer/engine/reader/formats stay vault-blind; ONLY this module and
+#: ONLY stg_keys. Any other secrets reach from ANY storage module
+#: still fails the audit.
+SANCTIONED_SECRETS_IMPORTS = {"dpl.storage.export": "dpl.secrets.stg_keys"}
+
+
 def _rule79_violations(
     modules: list[tuple[Path, str, ast.Module]],
 ) -> list[str]:
@@ -123,6 +143,9 @@ def _rule79_violations(
                 continue
             target = mod.split(".")[1] if mod.count(".") >= 1 else ""
             if target in FORBIDDEN_DPL_TARGETS:
+                # the single sanctioned exception: export runner -> stg_keys
+                if SANCTIONED_SECRETS_IMPORTS.get(dotted) == mod:
+                    continue
                 kind = "stage" if target in ("stg", "trf", "dwh") else "secrets/vault"
                 violations.append(f"{dotted}: import {mod} ({kind} boundary)")
     return violations
@@ -232,7 +255,9 @@ def test_walker_bites_on_real_violations(tmp_path: Path) -> None:
     named = "\n".join(_rule79_violations(rogue_modules))
     assert "rogue: import sqlite3 (ARCH-D1)" in named
     assert "dpl.stg.lib (stage boundary)" in named
-    assert "dpl.secrets (secrets/vault boundary)" in named
+    # B-010: the walker records dpl.secrets imports PER-NAME, so the
+    # rogue's stg_keys reach is named with full precision
+    assert "dpl.secrets.stg_keys (secrets/vault boundary)" in named
 
     seam = "\n".join(_rule10_violations(rogue_modules))
     assert "rogue: imports duckdb outside the engine seam" in seam

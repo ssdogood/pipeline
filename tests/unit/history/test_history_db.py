@@ -127,9 +127,11 @@ def fake_settings(landing_root: Path) -> dict:
 def test_init_creates_all_three_tables(tmp_path: Path) -> None:
     db = tmp_path / "hist.db"
     init_once(db)
+    # B-010: the exports audit table joins the schema (v2.4, additive)
     assert table_names(db) == [
         "email_attempts",
         "email_sends",
+        "exports",
         "folder_runs",
         "runs",
         "table_runs",
@@ -140,9 +142,11 @@ def test_init_is_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "hist.db"
     init_once(db)
     init_once(db)  # re-run must be a no-op, not an error
+    # B-010: the exports audit table joins the schema (v2.4, additive)
     assert table_names(db) == [
         "email_attempts",
         "email_sends",
+        "exports",
         "folder_runs",
         "runs",
         "table_runs",
@@ -322,9 +326,11 @@ def test_init_cli_creates_schema(tmp_path: Path) -> None:
     db = tmp_path / "cli_hist.db"
     rc = cli_main(["--db", str(db)])
     assert rc == 0, "install script must exit 0 on success"
+    # B-010: the exports audit table joins the schema (v2.4, additive)
     assert table_names(db) == [
         "email_attempts",
         "email_sends",
+        "exports",
         "folder_runs",
         "runs",
         "table_runs",

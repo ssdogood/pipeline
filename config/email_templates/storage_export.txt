@@ -1,0 +1,18 @@
+DPL data export completed - audit record.
+
+Export ID:    ${export_id}
+Timestamp:    ${timestamp}
+Source:       ${source}
+Destination:  ${destination}
+Rows:         ${rows}
+Columns:      ${columns}
+File(s):      ${file_count} (${total_bytes} bytes)
+
+This email is the audit alert for a data export performed through the
+dpl export gate. A matching record exists in the history database
+(exports table). The export file is password-protected; its one-time
+key was delivered to the operator's console only - never by email,
+never stored anywhere.
+
+If this export was not expected, contact the operator named in the
+history record and preserve the destination directory.

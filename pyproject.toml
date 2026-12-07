@@ -144,4 +144,10 @@ strict = [
     "src/dpl/storage/formats.py",
     "tests/unit/storage/test_export_mode.py",
     "tests/unit/storage/test_format_registry.py",
+    # T-003 B-010: export control plane (DD-012 gate + runner) born strict;
+    # history_db touched lines already strict since B-008.
+    "src/dpl/storage/export.py",
+    "tests/unit/storage/test_export_gate.py",
+    "tests/unit/storage/test_export_audit_record.py",
+    "tests/unit/storage/test_export_guards.py",
 ]

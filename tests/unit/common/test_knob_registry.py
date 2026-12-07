@@ -49,6 +49,7 @@ def test_registry_covers_every_live_section():
         "writer",
         "extraction",
         "pause",
+        "storage",  # B-010: the export-gate section
     }
 
 

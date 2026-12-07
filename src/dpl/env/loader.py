@@ -49,6 +49,15 @@ def build_settings_schema() -> Schema:
         if t == "zstd_level":  # special: int 1-22
             return And(int, lambda n: 1 <= n <= 22)
         checks = [t]
+        # list-typed knobs validate their ITEMS (registry pairing:
+        # 'item_type' - see validate_knob_registry)
+        if t is list:
+            item = spec.get("item_type", str)
+            checks.append(
+                lambda xs, _item=item: all(
+                    isinstance(x, _item) and len(x.strip()) > 0 for x in xs
+                )
+            )
         if spec.get("positive"):
             checks.append(lambda n: n > 0)
         if "min" in spec:
@@ -58,7 +67,10 @@ def build_settings_schema() -> Schema:
             c = spec["choices"]
             checks.append(lambda s: s in c)
         if spec.get("nonempty"):
-            checks.append(lambda s: isinstance(s, str) and len(s.strip()) > 0)
+            if t is list:
+                checks.append(lambda xs: len(xs) > 0)
+            else:
+                checks.append(lambda s: isinstance(s, str) and len(s.strip()) > 0)
         return And(*checks)
 
     schema_dict: dict = {}

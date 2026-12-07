@@ -17,6 +17,12 @@ Contract lines (DD):
 - Format registry (formats.py): declared capability record per output
   format (R-019, DD-011 rev. 2); parquet ships, csv is deferred, and a
   third format plugs in with ZERO orchestration change. Born in B-009.
+- Export control plane (export.py): the OPERATOR entry point - gate
+  (default-deny, settings-blessed via dpl.env), pending-first exports
+  audit row (dpl.history), exactly-one audit email (dpl.email, park/
+  drain), vault day-key read (dpl.secrets stg_keys - the one sanctioned
+  secrets consumer inside this package, runner-side only; the writer
+  itself stays vault-blind). Born in B-010 (DD-012).
 - Engine seam (engine.py): the ONLY modules that may import duckdb.
   Everything above the adapter line is orchestration; the engine is a
   replaceable detail (R-012, DD-002). Ships in B-001.
@@ -58,6 +64,7 @@ from dpl.storage.errors import (
     StorageVerificationError,
     UnknownKeyLabel,
 )
+from dpl.storage.export import ExportGate, export_dataset, resolve_export_gate
 from dpl.storage.formats import (
     FORMAT_REGISTRY,
     PARQUET_ENCODER,
@@ -90,4 +97,7 @@ __all__ = [
     "get_encoder",
     "register_format",
     "set_default_engine",
+    "ExportGate",
+    "export_dataset",
+    "resolve_export_gate",
 ]
