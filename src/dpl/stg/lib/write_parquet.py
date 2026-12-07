@@ -568,6 +568,7 @@ class ParquetWriter:
                         compression=str(self.stats["compression"]),
                         compression_level=writer_cfg.get("compression_level"),
                         max_part_mb=int(writer_cfg.get("max_file_mb", 512)),
+                        order_sql=order_by,
                         scratch_root=self.scratch_root,
                         memory_limit=duck_cfg.get("memory_limit"),
                         threads=duck_cfg.get("threads"),
@@ -580,15 +581,9 @@ class ParquetWriter:
                     # to_arrow_reader; we stay on the compatible API
                     warnings.simplefilter("ignore", DeprecationWarning)
                     reader = rel.fetch_record_batch(_STREAM_BATCH_ROWS)
-                    # pl.from_arrow has partially-unknown overload types
-                    # in this polars stub; an Arrow RecordBatch is always
-                    # tabular (probe 2026-12-05) - bind Any and narrow
-                    from_arrow_any: Any = pl.from_arrow  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType] - polars stub gap at this seam; narrowed below
                     for record_batch in reader:
                         if record_batch.num_rows > 0:
-                            chunk_any: Any = from_arrow_any(record_batch)
-                            assert isinstance(chunk_any, pl.DataFrame)
-                            sw.append(chunk_any)
+                            sw.append_arrow(record_batch)
                 sw_stats = sw.close()
                 sw = None  # closed cleanly inside the stack
             del sw

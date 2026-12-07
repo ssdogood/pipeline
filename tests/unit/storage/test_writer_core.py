@@ -21,9 +21,11 @@ All offline: tmp_path worlds, no network, no vault.
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import polars as pl
 import pytest
 
@@ -61,6 +63,29 @@ def _writer(
 def _published_paths(dest: Path) -> list[Path]:
     """Sorted list of the dataset's {prefix}-NNNN parts on disk."""
     return sorted(dest.glob("data-*.parquet"))
+
+
+def _arrow_batch(df: pl.DataFrame) -> Any:
+    """The FIRST Arrow record batch of a frame, sourced through duckdb
+    (strict-zone-safe: pyarrow ships no stubs, so tests build batches
+    via the typed engine - production's own fetch_record_batch posture).
+    Raises ValueError on an empty frame: an empty relation yields NO
+    batches at all (R-017: zero rows costs nothing)."""
+    con = duckdb.connect()
+    con.register("df", df)
+    try:
+        rel = con.sql("SELECT * FROM df")
+        with warnings.catch_warnings():
+            # DuckDB 2.x deprecates fetch_record_batch in favour of
+            # to_arrow_reader; we stay on the compatible API
+            warnings.simplefilter("ignore", DeprecationWarning)
+            reader = rel.fetch_record_batch(10_000)
+            batch = next(iter(reader), None)
+        if batch is None:
+            raise ValueError("empty relation yields no Arrow batch")
+        return batch
+    finally:
+        con.close()
 
 
 class TestPlainRoundTrip:
@@ -493,10 +518,15 @@ class TestRowCountMismatchPurges:
         def copy_plus_extra(con: SessionHandle, sql: str, path: Path) -> None:
             real(con, sql, path)
             # a SECOND, bigger relation also lands in the same file
+            # (post-T-003 rev. 3: _assemble is gone; self-join the
+            # just-written part to manufacture the extra rows)
+            dbl = path.with_suffix(".dbl")
             con.execute(
-                f"COPY (SELECT * FROM _assemble, _assemble AS dup) "
-                f"TO '{path.as_posix()}' (FORMAT PARQUET)"
+                f"COPY (SELECT * FROM read_parquet('{path.as_posix()}'), "
+                f"read_parquet('{path.as_posix()}') AS dup) "
+                f"TO '{dbl.as_posix()}' (FORMAT PARQUET)"
             )
+            dbl.replace(path)
 
         w._copy_to_parquet = copy_plus_extra  # type: ignore[method-assign, assignment]
         with pytest.raises(StorageVerificationError) as ei:
@@ -504,3 +534,127 @@ class TestRowCountMismatchPurges:
         assert "row count mismatch" in str(ei.value)
         assert not _published_paths(dest)
         assert not any(scratch.rglob("*.parquet"))
+
+
+class TestAppendArrowAndSlicingInvariants:
+    """T-003 rev. 3 (perf fix) invariants: Arrow-direct staging (F-2),
+    sample-sized split (F-3), deterministic total-order slicing (F-4),
+    and the reserved tiebreak column's refusals."""
+
+    def test_arrow_round_trip_matches_polars_path(self, tmp_path: Path) -> None:
+        """Same data via append_arrow() lands identical to append()."""
+        dest, scratch = tmp_path / "dest", tmp_path / "scratch"
+        w = _writer(dest, scratch)
+        w.append_arrow(_arrow_batch(pl.DataFrame({"id": [1, 2, 3], "name": ["a", "b", "c"]})))
+        stats = w.close()
+
+        landed = _published_paths(dest)
+        assert len(landed) == 1 and stats["rows_written"] == 3
+        assert pl.read_parquet(landed[0]).equals(
+            pl.DataFrame({"id": [1, 2, 3], "name": ["a", "b", "c"]})
+        )
+
+    def test_mixed_append_paths_keep_values(self, tmp_path: Path) -> None:
+        """append() then append_arrow() in ONE writer: both paths stage
+        the identical column order (visible columns, hidden tiebreak
+        last) - the positional-misalignment regression stays dead."""
+        dest, scratch = tmp_path / "dest", tmp_path / "scratch"
+        w = _writer(dest, scratch)
+        w.append(pl.DataFrame({"id": [10, 20], "name": ["x", "y"]}))
+        w.append_arrow(_arrow_batch(pl.DataFrame({"id": [30, 40], "name": ["p", "q"]})))
+        stats = w.close()
+
+        assert stats["rows_written"] == 4
+        # value-level assertions: avoids polars sort/filter stub gaps
+        # (reportUnknownMemberType in the strict zone)
+        raw = pl.read_parquet(_published_paths(dest)[0])
+        pairs = dict(zip(raw["id"].to_list(), raw["name"].to_list()))
+        assert pairs == {10: "x", 20: "y", 30: "p", 40: "q"}
+
+    def test_reserved_column_refused_by_name(self, tmp_path: Path) -> None:
+        """A caller column named _sw_seq is refused (collision with the
+        hidden tiebreak) - both append paths, before any I/O."""
+        w = _writer(tmp_path / "d1", tmp_path / "s1")
+        with pytest.raises(ValueError, match="reserved tiebreak"):
+            w.append(pl.DataFrame({"_sw_seq": [1], "id": [2]}))
+        w2 = _writer(tmp_path / "d2", tmp_path / "s2")
+        with pytest.raises(ValueError, match="reserved tiebreak"):
+            w2.append_arrow(_arrow_batch(pl.DataFrame({"_sw_seq": [1], "id": [2]})))
+
+    def test_malformed_order_sql_refused(self, tmp_path: Path) -> None:
+        """Constructor refusal: order_sql lacking its ORDER BY keyword
+        is a caller bug caught eagerly, never a mid-close engine error."""
+        with pytest.raises(ValueError, match="order_sql"):
+            StorageWriter(
+                tmp_path / "dest", scratch_root=tmp_path / "scratch", order_sql="id ASC"
+            )
+
+    def test_closed_writer_rejects_append_arrow(self, tmp_path: Path) -> None:
+        """append_arrow() after close() raises exactly like append()."""
+        dest, scratch = tmp_path / "dest", tmp_path / "scratch"
+        w = _writer(dest, scratch)
+        w.append_arrow(_arrow_batch(pl.DataFrame({"id": [1]})))
+        w.close()
+        with pytest.raises(RuntimeError, match="already closed"):
+            w.append_arrow(_arrow_batch(pl.DataFrame({"id": [2]})))
+
+    def test_empty_arrow_batch_costs_nothing(self, tmp_path: Path) -> None:
+        """A 0-row Arrow batch is ignored: no session forced, nothing
+        published - the R-017 posture extends to the Arrow path. The
+        empty batch comes from the helper's ValueError contract: the
+        WRITER's guard (num_rows == 0) is pinned on a batch-shaped
+        object, which the empty-relation case exercises via a 1-row
+        frame that the writer stages, then a synthetic empty batch
+        built from that frame's schema (0-row batches never exist from
+        duckdb, so the guard is pinned directly on the schema shape)."""
+        dest, scratch = tmp_path / "dest", tmp_path / "scratch"
+        w = _writer(dest, scratch)
+        # a genuinely empty batch: 0-row frame through duckdb yields no
+        # batch; craft one from the empty frame's to_arrow() shape
+        empty_df = pl.DataFrame({"id": []}, schema={"id": pl.Int64})
+        with pytest.raises(ValueError, match="empty relation"):
+            _arrow_batch(empty_df)
+        # the writer's own guard fires on any 0-num_rows batch object
+        w.append_arrow(_empty_arrow_like())
+        stats = w.close()
+        assert stats["published"] is False
+        assert not _published_paths(dest)
+
+
+    def test_arrow_failure_tears_down_and_reraises(self, tmp_path: Path) -> None:
+        """append_arrow()'s failure branch: an engine death mid-stage
+        sweeps scratch and re-raises - never swallowed (mirrors
+        append()'s identical teardown contract)."""
+        from unittest.mock import MagicMock
+
+        w = _writer(tmp_path / "dest", tmp_path / "scratch")
+        w.append_arrow(_arrow_batch(pl.DataFrame({"id": [1]})))
+
+        mock_engine = MagicMock()
+        mock_engine.create_session.side_effect = RuntimeError("engine died mid-append")
+        w._engine = mock_engine  # pyright: ignore[reportPrivateUsage]
+        # force a fresh session path: null the live one so the next
+        # append goes through create_session and hits the failure
+        w._con = None  # pyright: ignore[reportPrivateUsage]
+        w._have_stage = False  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(RuntimeError, match="engine died mid-append"):
+            w.append_arrow(_arrow_batch(pl.DataFrame({"id": [2]})))
+        # teardown ran: scratch swept, session handle dropped
+        assert w._con is None  # pyright: ignore[reportPrivateUsage]
+        assert not any((tmp_path / "scratch").rglob("*.parquet"))
+
+
+def _empty_arrow_like() -> Any:
+    """A genuine 0-row Arrow batch: a 1-row duckdb-sourced batch sliced
+    to zero rows (native slice keeps the schema; duckdb never emits
+    0-row batches, so the slice manufactures the R-017 guard's input)."""
+    con = duckdb.connect()
+    try:
+        rel = con.sql("SELECT 1 AS id")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            reader = rel.fetch_record_batch(10_000)
+            batch = next(iter(reader))
+        return batch.slice(0, 0)
+    finally:
+        con.close()

@@ -40,6 +40,7 @@ import secrets as _secrets
 import shutil
 import sys
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -53,6 +54,20 @@ StatsBag = dict[str, Any]
 #: opaque engine session handle - engine-owned type, never named here
 #: (naming it would leak the engine past the seam, boundary rule 10)
 SessionHandle = Any
+
+#: sample-write row cap for bytes-per-row estimation (F-3): the split
+#: sizing write touches at most this many rows instead of the whole table
+_SAMPLE_ROWS = 5_000
+
+#: floor for the sample-derived bytes-per-row (guards against the corner
+#: where a highly compressible sample makes rows_per_part explode)
+_MIN_BYTES_PER_ROW = 16
+
+#: hidden arrival-sequence column staged with every batch (F-4): the
+#: writer's own total-order tiebreak, mirroring stg's proven _stage_seq
+#: pattern. Dropped from all published parquet by the write-time
+#: projection; reserved - a caller column with this name is refused
+_SW_SEQ = "_sw_seq"
 
 from dpl.logging import get_run_logger
 from dpl.storage.engine import get_default_engine
@@ -100,6 +115,27 @@ def _sql_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _normalize_order_sql(clause: str) -> str:
+    """Sanitize a caller-supplied ORDER BY clause for slice embedding.
+
+    Accepts '' or a clause starting with the ORDER BY keyword (case-
+    insensitive, whitespace-tolerant); returns the normalized clause or
+    ''. Anything else is a caller bug and refused BY NAME (R-013) -
+    a malformed clause embedded into a slice SQL would surface as a
+    confusing engine error mid-close, so it is caught at construction.
+    """
+    stripped = " ".join((clause or "").strip().split())
+    if not stripped:
+        return ""
+    upper = stripped.upper()
+    if upper == "ORDER BY" or not upper.startswith("ORDER BY "):
+        raise ValueError(
+            "StorageWriter refused: order_sql must be '' or a full "
+            f"'ORDER BY ...' clause; got {clause!r}"
+        )
+    return stripped
+
+
 class StorageWriter:
     """Streaming parquet writer: append() batches; close() publishes atomically.
 
@@ -125,6 +161,7 @@ class StorageWriter:
         compression: str = "zstd",
         compression_level: int | None = None,
         max_part_mb: int = 512,
+        order_sql: str = "",
         scratch_root: Path | str,
         memory_limit: str | None = None,
         threads: int | None = None,
@@ -210,6 +247,12 @@ class StorageWriter:
         # measured split aims at 90% (stg-proven headroom vs the limit)
         self.max_part_bytes = max(1, max_part_mb) * 1024 * 1024
 
+        # ---- deterministic part slicing (F-4, NFR-007) ----------------------
+        # caller-supplied ORDER BY clause, applied OUTERMOST in every
+        # LIMIT/OFFSET slice so identical staged frames + config yield
+        # identical part contents; '' means the caller has no sort
+        self._order_sql = _normalize_order_sql(order_sql)
+
         # ---- run context for the central log (R-015, NFR-005) -------------
         if run_id:
             self._log = get_run_logger("dpl.storage.writer", run_id=run_id)
@@ -262,6 +305,7 @@ class StorageWriter:
             raise RuntimeError("StorageWriter already closed")
         if df.height == 0:
             return
+        self._reserve_check(df.columns)
 
         con: SessionHandle
         try:
@@ -274,11 +318,72 @@ class StorageWriter:
                 )
                 self._register_key_into(self._con)
             con = self._con
+            # register the row-indexed frame explicitly (same shape as
+            # append_arrow): deterministic binding, no replacement-scan
+            # reliance on local variable names. The column ORDER fix is
+            # a SQL projection, not a Polars select (polars puts the
+            # index column FIRST; both append paths must stage visible
+            # columns first, hidden tiebreak LAST - a mixed-path writer
+            # would otherwise misalign INSERT alignment positionally)
+            con.register("tagged", df.with_row_index(_SW_SEQ, offset=self._rows_staged))
+            col_list = ", ".join(
+                [_sql_ident(c) for c in df.columns if c != _SW_SEQ] + [_sql_ident(_SW_SEQ)]
+            )
             if not self._have_stage:
-                con.execute("CREATE TABLE _stage AS SELECT * FROM df LIMIT 0")
+                con.execute(f"CREATE TABLE _stage AS SELECT {col_list} FROM tagged LIMIT 0")
                 self._have_stage = True
-            con.execute("INSERT INTO _stage SELECT * FROM df")
+            con.execute(f"INSERT INTO _stage SELECT {col_list} FROM tagged")
+            con.unregister("tagged")
             self._rows_staged += df.height
+            self.stats["rows_staged"] = self._rows_staged
+        except Exception:  # opaque engine handle: any failure tears down, then re-raises (never swallowed)
+            self._release(keep=False)  # no dangling engine locks on failure
+            raise
+
+    def append_arrow(self, batch: Any) -> None:
+        """Stage one Arrow record batch directly (F-2, T-003 rev. 3).
+
+        ``batch`` is an Arrow RecordBatch, typed ``Any`` at this seam by
+        design (R-012 mirror of SessionHandle: pyarrow ships no stubs,
+        naming the concrete type would flood the module with Unknown -
+        boundary rule 10). Same contract as append(): empty batches
+        ignored, 0-row batches never force a session into existence,
+        any failure tears down and re-raises. The batch registers as an
+        Arrow relation and inserts straight into _stage - no Polars
+        detour, no second staging copy; consumers streaming from an
+        engine relation skip the Arrow -> Polars -> Arrow round-trip
+        entirely.
+        """
+        if self._closed:
+            raise RuntimeError("StorageWriter already closed")
+        if batch.num_rows == 0:
+            return
+        self._reserve_check(batch.schema.names)
+
+        con: SessionHandle
+        try:
+            if self._con is None:
+                self._scratch_dir.mkdir(parents=True, exist_ok=True)
+                self._con = self._engine.create_session(
+                    scratch_dir=self._scratch_dir,
+                    memory_limit=self._memory_limit,
+                    threads=self._threads,
+                )
+                self._register_key_into(self._con)
+            con = self._con
+            # register the batch as an Arrow view, then insert straight
+            # into _stage WITH the arrival-sequence tiebreak column:
+            # engine-native copy, no Polars detour, total order kept
+            con.register("ab", batch)
+            if not self._have_stage:
+                con.execute(f"CREATE TABLE _stage AS SELECT *, 0::BIGINT AS {_SW_SEQ} FROM ab LIMIT 0")
+                self._have_stage = True
+            con.execute(
+                f"INSERT INTO _stage SELECT *, {self._rows_staged}::BIGINT + "
+                f"row_number() OVER () - 1 AS {_SW_SEQ} FROM ab"
+            )
+            con.unregister("ab")
+            self._rows_staged += batch.num_rows
             self.stats["rows_staged"] = self._rows_staged
         except Exception:  # opaque engine handle: any failure tears down, then re-raises (never swallowed)
             self._release(keep=False)  # no dangling engine locks on failure
@@ -306,15 +411,23 @@ class StorageWriter:
                 )
                 return self._finish()
 
-            self._con.execute("CREATE TABLE _assemble AS SELECT * FROM _stage")
+            # No _assemble copy (perf fix, T-003 rev. 3 F-1): the staged
+            # _stage table IS the relation; rows_written is the count
+            # append() already accumulated - no full-table copy, no
+            # second full scan.
+            self.stats["rows_written"] = self._rows_staged
 
-            self.stats["rows_written"] = self._con.execute(
-                "SELECT count(*) FROM _assemble"
-            ).fetchone()[0]
-
-            # ---- write part(s) into scratch (R-009 two-pass split) -------
+            # ---- write part(s) into scratch (R-009; sample-sized split) ------
+            # write-time projection: everything except the hidden
+            # arrival-sequence tiebreak (_sw_seq drives deterministic
+            # slicing but is NEVER published)
             self._scratch_dir.mkdir(parents=True, exist_ok=True)
-            landed = self._write_parts("SELECT * FROM _assemble")
+            select_list = ", ".join(
+                _sql_ident(r[0])
+                for r in self._con.execute("DESCRIBE _stage").fetchall()
+                if r[0] != _SW_SEQ
+            )
+            landed = self._write_parts(select_list)
 
             # ---- verify BEFORE declaring published (R-006) ---------------
             # verify reads back from SCRATCH (pre-publish posture); the
@@ -391,6 +504,22 @@ class StorageWriter:
         return False
 
     # ------------------------------------------------------------- internals
+    def _reserve_check(self, columns: Sequence[str]) -> None:
+        """Refuse a caller column colliding with the reserved tiebreak.
+
+        A caller column named _sw_seq would collide with the hidden
+        arrival-sequence column the writer stages for deterministic
+        slicing - refused BY NAME (R-013) at append time, before any
+        I/O, exactly like constructor refusals.
+        """
+        lowered = {c.lower() for c in columns}
+        if _SW_SEQ in lowered:
+            raise ValueError(
+                "StorageWriter refused: a caller column collides with the "
+                f"reserved tiebreak column {_SW_SEQ!r} (deterministic part "
+                "slicing, NFR-007) - rename the caller column"
+            )
+
     def _register_key_into(self, con: SessionHandle) -> None:
         """Register the caller-built key into a session (memory-only; the
         label is what SQL may carry, material never is - NFR-002)."""
@@ -420,34 +549,59 @@ class StorageWriter:
                 )
         con.execute(f"COPY ({sql}) TO '{path.as_posix()}' ({opts})")
 
-    def _write_parts(self, from_sql: str) -> list[Path]:
+    def _write_parts(self, select_list: str) -> list[Path]:
         """Write {prefix}-NNNN.parquet parts into scratch (R-009).
 
-        Single part below max_part_bytes; above it, parts are sized from
-        the MEASURED bytes-per-row of a first full write (stg-proven
-        two-pass split), each slice cut with LIMIT/OFFSET so part
-        contents are deterministic for identical staged frames and
-        configuration (NFR-007).
+        Single part below max_part_bytes; above it, parts are sized
+        from a SAMPLE write's measured bytes-per-row (perf fix F-3,
+        T-003 rev. 3: no throwaway full write), each slice cut with
+        ORDER BY ... LIMIT/OFFSET so part contents are deterministic
+        for identical staged frames and configuration (NFR-007).
+
+        Deterministic slicing needs a TOTAL order: every slice's ORDER
+        BY is the caller's clause (self._order_sql, '' when unsorted)
+        plus the hidden arrival-sequence tiebreak (_sw_seq ASC). The
+        tiebreak is only in scope in the inner query - the outer
+        projection publishes the visible columns and drops it.
         """
+        assert self._con is not None  # close() guarantees the session here
+        seq_ident = _sql_ident(_SW_SEQ)
+        # total order: caller clause first, arrival-sequence tiebreak last;
+        # the bare-tiebreak branch needs its own ORDER BY keyword
+        order_full = (
+            f"{self._order_sql}, {seq_ident} ASC"
+            if self._order_sql
+            else f"ORDER BY {seq_ident} ASC"
+        )
+        base = f"SELECT {select_list}, {seq_ident} FROM _stage"
+
+        def slice_sql(rows: int, offset: int) -> str:
+            return (
+                f"SELECT {select_list} FROM "
+                f"({base} {order_full} LIMIT {rows} OFFSET {offset})"
+            )
+
         single = self._scratch_dir / (
             f"{self.name_prefix}-0001{self._encoder.extension}"
         )
-        self._copy_to_parquet(self._con, from_sql, single)
+        self._copy_to_parquet(self._con, f"SELECT {select_list} FROM _stage", single)
 
         size = single.stat().st_size
         if size <= self.max_part_bytes:
             return [single]
 
-        # --- split: measure, then rewrite as parts (90% target) ---
+        # --- split: sample-measure, then write parts once (90% target) ---
         single.unlink()
 
-        # count on the unordered base - cheaper; ordering is irrelevant
-        # to the count
-        assert self._con is not None  # close() guarantees the session here
-        total_rows = self._con.execute(f"SELECT count(*) FROM ({from_sql})").fetchone()[
-            0
-        ]
-        bytes_per_row = size / max(total_rows, 1)
+        total_rows = self._rows_staged
+        sample_rows = min(_SAMPLE_ROWS, max(1, total_rows))
+        sample = self._scratch_dir / f"_sw_sample{self._encoder.extension}"
+        try:
+            self._copy_to_parquet(self._con, slice_sql(sample_rows, 0), sample)
+            sample_size = sample.stat().st_size
+        finally:
+            sample.unlink(missing_ok=True)
+        bytes_per_row = max(sample_size / sample_rows, _MIN_BYTES_PER_ROW)
         rows_per_part = max(1, int(self.max_part_bytes * 0.9 / bytes_per_row))
         num_parts = max(2, -(-total_rows // rows_per_part))  # ceil
 
@@ -458,9 +612,7 @@ class StorageWriter:
                 f"{self.name_prefix}-{i + 1:04d}{self._encoder.extension}"
             )
             self._copy_to_parquet(
-                self._con,
-                f"{from_sql} LIMIT {rows_per_part} OFFSET {offset}",
-                part,
+                self._con, slice_sql(rows_per_part, offset), part
             )
             parts.append(part)
 
@@ -479,8 +631,11 @@ class StorageWriter:
         """
         verify_con = self._engine.create_session(
             scratch_dir=self._scratch_dir,
-            memory_limit=None,
-            threads=None,
+            # cap the verification engine like the writer's own (F-5,
+            # T-003 rev. 3): memory_limit=None let DuckDB default to 80%
+            # of system RAM - the multi-part memory spikes
+            memory_limit=self._memory_limit,
+            threads=self._threads,
         )
         try:
             self._register_key_into(verify_con)
