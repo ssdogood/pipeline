@@ -150,4 +150,6 @@ strict = [
     "tests/unit/storage/test_export_gate.py",
     "tests/unit/storage/test_export_audit_record.py",
     "tests/unit/storage/test_export_guards.py",
+    # T-003 B-011: engine-swap proof born strict (stub adapter corpus).
+    "tests/unit/storage/test_engine_swap.py",
 ]
