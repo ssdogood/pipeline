@@ -57,11 +57,14 @@ Quick driver (full version + failure scenarios in the Runbook):
 ```python
 from dpl.storage import export_dataset, resolve_export_gate
 
-gate = resolve_export_gate()          # reads settings.yaml of the env
+gate = resolve_export_gate()  # reads settings.yaml of the env
 stats = export_dataset(
-    "<TABLE>", connection="<CONN>",
-    landing_root="data/staging", dest_dir="<EXPORT_FOLDER>",
-    scratch_root="data/scratch", gate=gate,
+    "<TABLE>",
+    connection="<CONN>",
+    landing_root="data/staging",
+    dest_dir="<EXPORT_FOLDER>",
+    scratch_root="data/scratch",
+    gate=gate,
 )
 ```
 

@@ -1015,6 +1015,75 @@ class TestPersistFaults:
 class TestDrainFaults:
     """Drain-side disk/DB faults: one park's problem stops nothing."""
 
+    def test_credential_fault_aborts_cycle_parks_survive(
+        self, tmp: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """G1-HEALTH-001: a vault/credential outage during an
+        opportunistic drain must retire NOTHING - credentials resolve
+        once per cycle, the cycle aborts loudly, and every park stays
+        in place for the next drain (skip-don't-destroy doctrine).
+        Regression pin: the old per-park _credentials placement moved
+        each park to failed/ (terminal, never swept) on one outage."""
+        db = fresh_db(tmp)
+        parked: list[Any] = []
+        servers: list[ServerConfig] = []
+        for _ in range(3):
+            composed, server = park_one(tmp, monkeypatch, db)
+            parked.append(composed)
+            servers.append(server)
+        assert len({s.outbox_dir for s in servers}) == 1
+        server = servers[0]
+
+        def _boom(server: object) -> tuple[str, str]:
+            """Scripted fault injector: simulated vault outage mid-drain."""
+            raise transport.TransportFailure(
+                "internal_error", "simulated vault outage", transient=False
+            )
+
+        monkeypatch.setattr(transport, "_credentials", _boom)
+        summary = drain_outbox(server, db_path=db)
+        # the whole cycle is skipped; attempted/drained/expired all zero
+        assert summary["attempted"] == 0
+        assert summary["drained"] == 0
+        assert summary["expired"] == 0
+        assert summary["skipped"] == 3
+        # every park survives in place - nothing in failed/
+        for composed in parked:
+            assert (server.outbox_dir / "parked" / f"{composed.send_id}.eml").is_file()
+        failed_dir = server.outbox_dir / "failed"
+        if failed_dir.is_dir():
+            assert not any(p.suffix == ".eml" for p in failed_dir.glob("*"))
+
+    def test_credentials_resolved_once_per_cycle(
+        self, tmp: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """G1-HEALTH-001 (hoist half): with N parks and a healthy vault,
+        credentials resolve exactly ONCE - not N times (the wasteful
+        re-resolution the old per-park placement caused)."""
+        db = fresh_db(tmp)
+
+        parked: list[Any] = []
+        servers: list[ServerConfig] = []
+        for _ in range(3):
+            composed, server = park_one(tmp, monkeypatch, db)
+            parked.append(composed)
+            servers.append(server)
+        server = servers[0]
+
+        resolved: list[ServerConfig] = []
+
+        def _counting(sv: ServerConfig) -> tuple[str, str]:
+            resolved.append(sv)
+            result: tuple[str, str] = orig_credentials(sv)
+            return result
+
+        orig_credentials = transport._credentials  # pyright: ignore[reportPrivateUsage] - counting shim around the real resolver
+        monkeypatch.setattr(transport, "_credentials", _counting)
+        patch_smtp_script(monkeypatch, [None, None, None])
+        summary = drain_outbox(server, db_path=db)
+        assert summary["drained"] == 3
+        assert len(resolved) == 1
+
     def test_transition_fault_is_swallowed(
         self, tmp: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -545,7 +545,9 @@ class TestAppendArrowAndSlicingInvariants:
         """Same data via append_arrow() lands identical to append()."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
         w = _writer(dest, scratch)
-        w.append_arrow(_arrow_batch(pl.DataFrame({"id": [1, 2, 3], "name": ["a", "b", "c"]})))
+        w.append_arrow(
+            _arrow_batch(pl.DataFrame({"id": [1, 2, 3], "name": ["a", "b", "c"]}))
+        )
         stats = w.close()
 
         landed = _published_paths(dest)
@@ -619,7 +621,6 @@ class TestAppendArrowAndSlicingInvariants:
         stats = w.close()
         assert stats["published"] is False
         assert not _published_paths(dest)
-
 
     def test_arrow_failure_tears_down_and_reraises(self, tmp_path: Path) -> None:
         """append_arrow()'s failure branch: an engine death mid-stage

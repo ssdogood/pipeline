@@ -172,7 +172,12 @@ def _build_message(
 
 
 def _write_outbox(msg: EmailMessage, send_id: str, outbox_dir: Path) -> None:
-    """Write a dry-run .eml artifact into the outbox (never raises upward)."""
+    """Write a dry-run .eml artifact into the outbox.
+
+    Raises _Fault(EC_OUTBOX) on OSError (destination unwritable) — the
+    compose boundary catches it and converts it to a terminal failed
+    SendResult (compose_email never raises outward).
+    """
     try:
         outbox_dir.mkdir(parents=True, exist_ok=True)
         dest = outbox_dir / f"{send_id}.eml"
@@ -285,6 +290,15 @@ def compose_email(
     try:
         if data is None:
             data = {}  # no call-time values: caller config data only
+        elif not isinstance(data, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance] - runtime defense-in-depth for untyped callers; statically always-Mapping by design
+            # defense-in-depth on a public API (G1-HEALTH-002): without
+            # this guard a non-Mapping lands in the broad boundary as
+            # 'unexpected TypeError' instead of this precise fault
+            raise _Fault(
+                EC_INTERNAL,
+                "data must be a mapping (key -> value) or None; got "
+                f"{type(data).__name__} - fix the caller's send call",
+            )
         merged: dict[str, object] = {**caller.data, **data}
         reserved = stamp_reserved(caller.name, send_id, created_at)
 

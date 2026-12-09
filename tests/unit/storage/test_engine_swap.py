@@ -214,13 +214,9 @@ class TestProtocolMinimality:
         exercises with caps set). Verifies the SET statements run by
         reading the configured values back from the session."""
         stub = StubEngine()
-        ses = stub.create_session(
-            scratch_dir=tmp_path, memory_limit="2GB", threads=3
-        )
+        ses = stub.create_session(scratch_dir=tmp_path, memory_limit="2GB", threads=3)
         try:
-            got_mem = ses.execute(
-                "SELECT current_setting('memory_limit')"
-            ).fetchone()
+            got_mem = ses.execute("SELECT current_setting('memory_limit')").fetchone()
             got_thr = ses.execute("SELECT current_setting('threads')").fetchone()
             assert got_mem is not None and got_thr is not None
             # DuckDB echoes decimal GB as binary GiB ("2GB" -> "1.8 GiB");
@@ -239,9 +235,7 @@ class TestProtocolMinimality:
         a second close raises nothing, mirroring DuckDBEngine's
         teardown posture the protocol documents."""
         stub = StubEngine()
-        ses = stub.create_session(
-            scratch_dir=tmp_path, memory_limit=None, threads=None
-        )
+        ses = stub.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         stub.close(ses)
         stub.close(ses)  # second close: swallowed, not raised
 
@@ -251,7 +245,9 @@ class TestStubRunsWriterCorpus:
     """The writer corpus, all under the stub: the SAME tests the
     default engine runs, zero consumer-test change (AC-009)."""
 
-    def test_plain_round_trip_through_stub(self, tmp_path: Path, stub_engine: Any) -> None:
+    def test_plain_round_trip_through_stub(
+        self, tmp_path: Path, stub_engine: Any
+    ) -> None:
         """Plain write->read-back under the stub produces the exact
         staged frame (R-002 kin)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -291,7 +287,7 @@ class TestStubRunsWriterCorpus:
         # ~1.5MB incompressible: 60k rows x 25 random bytes - enough to
         # breach max_part_mb=1 after compression/encryption overheads
         raw = os.urandom(60_000 * 25)
-        blob = [raw[i * 25:(i + 1) * 25] for i in range(60_000)]
+        blob = [raw[i * 25 : (i + 1) * 25] for i in range(60_000)]
 
         # explicit accumulator type: stats values ride the Any stats
         # bag (R-015), so the strict zone needs the declared shape
@@ -308,9 +304,7 @@ class TestStubRunsWriterCorpus:
             # incompressible payloads: 600 rows x 40B random force a
             # genuine multi-part split at max_part_mb=1 (compressible
             # office data would stay a single part)
-            w.append(
-                pl.DataFrame({"id": list(range(60_000)), "payload": blob})
-            )
+            w.append(pl.DataFrame({"id": list(range(60_000)), "payload": blob}))
             stats = w.close()
             parts = stats["parts"]
             assert isinstance(parts, int)
@@ -364,7 +358,9 @@ class TestStubRunsReaderCorpus:
     """The reader corpus under the stub, including the DD-006 dent:
     a QUERY-MODE FILTERED READ through the swapped engine."""
 
-    def test_convenience_read_through_stub(self, tmp_path: Path, stub_engine: Any) -> None:
+    def test_convenience_read_through_stub(
+        self, tmp_path: Path, stub_engine: Any
+    ) -> None:
         """Convenience-mode full read reassembles the frame under the
         stub (R-003 kin)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"
@@ -390,7 +386,9 @@ class TestStubRunsReaderCorpus:
         got = r.read()
         assert got["id"].to_list() == [0, 1, 2]
 
-    def test_encrypted_query_through_stub(self, tmp_path: Path, stub_engine: Any) -> None:
+    def test_encrypted_query_through_stub(
+        self, tmp_path: Path, stub_engine: Any
+    ) -> None:
         """Query mode + key under the stub: the filtered read works on
         encrypted parts with the key registered by label (DD-006)."""
         dest, scratch = tmp_path / "dest", tmp_path / "scratch"

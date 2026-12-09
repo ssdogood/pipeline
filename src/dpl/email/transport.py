@@ -621,6 +621,10 @@ def drain_outbox(
       - permanent failure at drain time: moved to failed/, transition
         parked->failed_permanent immediately
       - one park's failure never stops the others
+      - credential/config faults are CYCLE-level (G1-HEALTH-001):
+        credentials resolve once per drain; if resolution fails the
+        cycle aborts loudly and ALL parks stay in place for the next
+        drain - never retired one park at a time
       - B-010: on a DRAINED send the export-audit hook fires - the
         exports row citing this send_id (if any) gains drained_at;
         non-export emails simply have no exports row (hook is a no-op)
@@ -633,6 +637,26 @@ def drain_outbox(
         parks = sorted(parked_dir.glob("*.eml"))
     except OSError as exc:
         log.error("cannot list parked dir %s: %s", parked_dir, exc)
+        return summary
+
+    # Credentials resolve ONCE per drain cycle (G1-HEALTH-001): a vault/
+    # config outage during an opportunistic drain must not retire the
+    # whole parked queue one park at a time — that contradicted this
+    # function's own skip-don't-destroy doctrine. On resolution
+    # failure the cycle aborts LOUDLY, every park stays in place, and
+    # the next drain retries as usual. Resolved here, INSIDE the
+    # never-raises boundary, so the caller's own flow is unaffected.
+    try:
+        drain_user, drain_pw = _credentials(server)
+    except Exception as exc:  # noqa: BLE001 - never-raises boundary
+        log.error(
+            "drain aborted: credentials unavailable (%s) - all %d parked "
+            "email(s) left in place; retry after the credential source "
+            "recovers",
+            exc,
+            len(parks),
+        )
+        summary["skipped"] += len(parks)
         return summary
 
     for path in parks:
@@ -680,8 +704,7 @@ def drain_outbox(
 
         summary["attempted"] += 1
         try:
-            user, pw = _credentials(server)
-            _send_once(server, user, pw, msg, recipients)
+            _send_once(server, drain_user, drain_pw, msg, recipients)
         except Exception as exc:  # noqa: BLE001 - never-raises boundary
             tf = classify_error(exc)
             _record_attempt(send_id, "drain", tf.error_class, tf.summary, db_path)

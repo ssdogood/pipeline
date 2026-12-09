@@ -327,10 +327,13 @@ class StorageWriter:
             # would otherwise misalign INSERT alignment positionally)
             con.register("tagged", df.with_row_index(_SW_SEQ, offset=self._rows_staged))
             col_list = ", ".join(
-                [_sql_ident(c) for c in df.columns if c != _SW_SEQ] + [_sql_ident(_SW_SEQ)]
+                [_sql_ident(c) for c in df.columns if c != _SW_SEQ]
+                + [_sql_ident(_SW_SEQ)]
             )
             if not self._have_stage:
-                con.execute(f"CREATE TABLE _stage AS SELECT {col_list} FROM tagged LIMIT 0")
+                con.execute(
+                    f"CREATE TABLE _stage AS SELECT {col_list} FROM tagged LIMIT 0"
+                )
                 self._have_stage = True
             con.execute(f"INSERT INTO _stage SELECT {col_list} FROM tagged")
             con.unregister("tagged")
@@ -376,7 +379,9 @@ class StorageWriter:
             # engine-native copy, no Polars detour, total order kept
             con.register("ab", batch)
             if not self._have_stage:
-                con.execute(f"CREATE TABLE _stage AS SELECT *, 0::BIGINT AS {_SW_SEQ} FROM ab LIMIT 0")
+                con.execute(
+                    f"CREATE TABLE _stage AS SELECT *, 0::BIGINT AS {_SW_SEQ} FROM ab LIMIT 0"
+                )
                 self._have_stage = True
             con.execute(
                 f"INSERT INTO _stage SELECT *, {self._rows_staged}::BIGINT + "
@@ -611,9 +616,7 @@ class StorageWriter:
             part = self._scratch_dir / (
                 f"{self.name_prefix}-{i + 1:04d}{self._encoder.extension}"
             )
-            self._copy_to_parquet(
-                self._con, slice_sql(rows_per_part, offset), part
-            )
+            self._copy_to_parquet(self._con, slice_sql(rows_per_part, offset), part)
             parts.append(part)
 
         return parts
