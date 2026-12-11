@@ -96,7 +96,7 @@ every stale pause with its reason and day count. Two kinds go stale: **indefinit
 (blank-end) pauses aged from their start date, and **expired** tags nobody removed,
 aged from their end date. One email per day, one line per pause — not one email per
 pause; no stale pauses means no email at all. Recipients are the `pause_stale` caller's
-`to:` list in `config/email_service.yaml` (live since Commit 2, 2026-11-19).
+`to:` list in `config/<env>/email/email_service.yaml` (live since Commit 2, 2026-11-19).
 
 ---
 

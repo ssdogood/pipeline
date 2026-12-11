@@ -1,4 +1,4 @@
-# dpl/lib/timefmt.py
+# dpl/common/timefmt.py
 """
 Canonical time formatting for the dpl pipeline (spec FR-20).
 

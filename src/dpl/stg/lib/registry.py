@@ -19,7 +19,7 @@ from schema import SchemaError
 
 from dpl.common.contract import CELL_SEPARATOR, parse_dedup_spec, parse_sort_spec
 from dpl.env.loader import CONFIG_DIR
-from dpl.logging import get_run_logger  # moves to dpl.logging at B-010
+from dpl.logging import get_run_logger
 
 log = get_run_logger()
 
@@ -363,7 +363,7 @@ def validate_master_vs_config(cfg: dict, schema_master: dict, source_type: str) 
         if entry is None:
             problems.append(
                 f"configured table '{key}' absent from master CSV "
-                f"- run: python -m lib.generate_schemas --force"
+                f"- run: python -m dpl.stg.lib.generate_schemas --force"
             )
             continue
         if entry["connection"].lower() != t["connection"].lower():

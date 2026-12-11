@@ -1,4 +1,4 @@
-# dpl/lib/manifest_compare.py
+# dpl/ops/one_time/manifest_compare.py
 """Equivalence comparator for extraction manifest folders.
 
 Purpose: the Phase 4 equivalence drill. Two runs on the same day, same

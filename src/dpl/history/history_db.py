@@ -1,4 +1,4 @@
-# dpl/lib/history_db.py
+# dpl/history/history_db.py
 """
 SQLite history database - the ONLY database-touching module (ARCH-D1).
 

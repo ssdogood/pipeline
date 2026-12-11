@@ -1,4 +1,4 @@
-# dpl/lib/knob_registry.py
+# dpl/common/knob_registry.py
 """
 The knob registry: the single authority for every legal knob in
 settings.yaml.

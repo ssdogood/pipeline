@@ -1,4 +1,4 @@
-# dpl/extractors/oracle_to_stg.py
+# dpl/stg/extractors/oracle_to_stg.py
 """Oracle ETL extractor - glue between oracle_connect, writer, and manifests.
 
 Usage:
@@ -228,7 +228,7 @@ def _declared_schema_for(
     if entry is None:
         raise ValueError(
             f"table '{key}' not in schema master - run: "
-            f"python -m lib.generate_schemas --force"
+            f"python -m dpl.stg.lib.generate_schemas --force"
         )
     # dict preserves the CSV row order == source column order == cursor order
     return {col: resolve_dtype(dt) for col, dt in entry["columns"].items()}

@@ -1,4 +1,4 @@
-# dpl/lib/generate_schemas.py
+# dpl/stg/lib/generate_schemas.py
 """Schema generator - introspect configured queries, emit the master CSV.
 
 Generic since PT-034: this module serves ANY registered connector type.
@@ -574,7 +574,7 @@ def generate_schemas(
     with tmp_path.open("w", newline="", encoding="utf-8") as fh:
         fh.write(
             "# generated - do not edit by hand "
-            "(regenerate: python -m lib.generate_schemas --force)\n"
+            "(regenerate: python -m dpl.stg.lib.generate_schemas --force)\n"
         )
         writer = csv.DictWriter(
             fh, fieldnames=SCHEMA_MASTER_COLUMNS, extrasaction="ignore"

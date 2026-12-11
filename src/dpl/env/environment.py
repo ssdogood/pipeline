@@ -1,4 +1,4 @@
-# dpl/lib/environment.py
+# dpl/env/environment.py
 """
 Environment resolution: the single place that knows WHICH environment
 this machine runs.

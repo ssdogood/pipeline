@@ -169,4 +169,10 @@ strict = [
     # MODIFIED legacy script, not a new module - it migrates with the
     # scripts/ tree in a future ratchet pass, not inside a findings batch.
     "tests/unit/scripts/test_build_release_classifier.py",
+    # T-005 Batch C (C1-HEALTH-003/010/005): the repo-wide grep gates
+    # (stale invocation hints + peek_/poke_/forge_ seam usage) are born
+    # strict (new test file, ratchet rule). NOTE for the merges: batch-a
+    # carries its own strict-list entry (test_build_release_classifier.py)
+    # in the same region - keep BOTH when the branches land on main.
+    "tests/unit/test_repo_grep_gates.py",
 ]

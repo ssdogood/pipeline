@@ -43,7 +43,7 @@ import yaml
 
 from dpl.common.paths import get_project_root
 
-# lib/ is one directory below the project root
+# get_project_root() derives the repo root from the package location - not from path depth.
 PROJECT_ROOT = get_project_root()
 LOG_DIR = Path(os.environ.get("DPL_LOG_DIR", PROJECT_ROOT / "logs"))
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "logging.yaml"

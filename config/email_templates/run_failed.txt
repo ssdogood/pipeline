@@ -8,4 +8,4 @@ Failed pipes: ${failed_pipes}
 
 Full log: grep "run_id=${run_id}" logs/dpl_pipeline.log
 History repair (if status=history_error):
-    python -m wrapper.update_history
+    python -m dpl.wrapper.update_history

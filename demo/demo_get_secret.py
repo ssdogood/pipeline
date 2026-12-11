@@ -11,10 +11,13 @@ def mask(value: str) -> str:
 
 # One line of setup. No paths, no method, no key - the ACTIVE
 # ENVIRONMENT FOLDER (config/environment.yaml) decides everything.
-# PT-040 4a: the vault config is <env-folder>/pass_mgr.yaml.
+# PT-040 4a: the vault config is <env-folder>/secrets/pass_mgr.yaml
+# (the contract spelled in dpl.secrets.init's own docstring).
 from dpl.env.environment import resolve_environment
 
-pass_mgr.init(resolve_environment().folder / "pass_mgr.yaml")
+pass_mgr.init(resolve_environment().folder / "secrets" / "pass_mgr.yaml")
 
-for name in ("ora_db.user_name.password",):
+# The NAMES are machine-local config (the active env's secrets mapping);
+# this demo shows the pattern - swap in the names your vault defines.
+for name in ("ora_db.user1.password",):
     print(f"{name:45s} -> {mask(pass_mgr.get_secret(name))}")

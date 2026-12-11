@@ -1,4 +1,4 @@
-# dpl/extractors/ad_to_stg.py
+# dpl/stg/extractors/ad_to_stg.py
 """Active Directory extractor - glue between ldap_connect, writer, and manifests.
 
 Usage:
@@ -87,8 +87,8 @@ __func_msg__ = {
 
 log = get_run_logger("dpl.ad_to_stg")
 
-CONFIG_FILE = "config/<env>/stg/ad_to_stg.yaml"
-SETTINGS_FILE = "config/settings.laptop.yaml"
+CONFIG_FILE = "<env-folder>/stg/ad_to_stg.yaml"
+SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).

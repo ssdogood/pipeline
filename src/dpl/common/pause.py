@@ -1,4 +1,4 @@
-# dpl/lib/pause.py
+# dpl/common/pause.py
 """PT-014: pause-window evaluation - the single source of pause truth.
 
 Contract (design locked 2026-11-18):

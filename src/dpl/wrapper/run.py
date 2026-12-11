@@ -425,7 +425,7 @@ Non-date files at this root (like this README) are never pruned.
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m wrapper.run",
+        prog="python -m dpl.wrapper.run",
         description="DPL orchestration wrapper (default profile: inc)",
     )
     parser.add_argument(
@@ -916,7 +916,7 @@ def main(argv: list[str] | None = None) -> int:
     # Append wrapper final state to each envelope (design note rev2 §7).
     # Runs AFTER exit_code is known; the residual gap (wrapper dies
     # before this rewrite) is the documented accepted caveat - a manual
-    # `python -m wrapper.update_history` repairs the DB side.
+    # `python -m dpl.wrapper.update_history` repairs the DB side.
     # ------------------------------------------------------------------
     for folder in manifests:
         try:
@@ -964,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
         except (DbError, OSError, ValueError) as exc:
             log.error(
                 "post-run history ingest failed: %s - repair with "
-                "`python -m wrapper.update_history`",
+                "`python -m dpl.wrapper.update_history`",
                 exc,
             )
             history_failed = True
@@ -1060,7 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
         run_id,
         args.profile,
         exit_code,
-        " (run `python -m wrapper.update_history` to repair history)"
+        " (run `python -m dpl.wrapper.update_history` to repair history)"
         if exit_code == EXIT_HISTORY
         else "",
     )

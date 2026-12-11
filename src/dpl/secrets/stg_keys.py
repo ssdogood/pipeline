@@ -13,7 +13,7 @@ Storage:
 
 Envelope (Fernet-sealed JSON, AES-128-CBC + HMAC-SHA256):
     {"version": 1,
-     "entries": {"<connection>@<yyyymmdd>": "<32-char AES-256 material>"}}
+     "entries": {"<connection>@<yyyymmdd>": "<32-char (192-bit) material>"}}
 
 Internal entries carry the date so ~10 days x N connections coexist.
 The EXTERNAL key name - what DuckDB registers, what the manifest

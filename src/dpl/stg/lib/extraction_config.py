@@ -1,4 +1,4 @@
-# dpl/lib/extraction_config.py
+# dpl/stg/lib/extraction_config.py
 """Extraction concurrency knobs: validation, serial groups, run plan.
 
 Phase 1 of the parallel-extraction design (design v3, LOCKED). This module

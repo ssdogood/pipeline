@@ -1,4 +1,4 @@
-# dpl/lib/asof.py
+# dpl/common/asof.py
 """As-of semantics: lag parsing, anchor arithmetic, coverage statements.
 
 PT-015 (design LOCKED). A connection declares its publishing lag:
