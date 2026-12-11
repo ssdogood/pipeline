@@ -150,6 +150,7 @@ def _build_stats(
     output_path: str | None = None,
     anchor_date: date | None = None,
     verification_passed: bool | None = None,
+    compression: str | None = None,
 ) -> dict[str, Any]:
     """Assemble a manifest-ready stats entry for one table.
 
@@ -160,6 +161,11 @@ def _build_stats(
     including not_scheduled/paused/skipped - so the manifest states
     what the batch WOULD have covered. Fields are additive: absent
     only when the caller passes no anchor (none exists today).
+
+    DD-007 (T-003 B-006): compression is forwarded from the writer's
+    stats per published table - additive like verification_passed:
+    absent when nothing was published (zero rows, pauses, skips),
+    present on the extracted path. Old manifests untouched and valid.
     """
     stats: dict[str, Any] = {
         "connection": table_cfg["connection"],
@@ -178,6 +184,8 @@ def _build_stats(
     # (true|false) only when the writer actually published parts.
     if verification_passed is not None:
         stats["verification_passed"] = verification_passed
+    if compression is not None:
+        stats["compression"] = compression
     if anchor_date is not None:
         table_type = asof.validate_table_type(
             table_cfg.get("type"),
@@ -388,6 +396,7 @@ def _task_for(
             output_path=wstats.get("output_dir"),
             anchor_date=anchor_date,
             verification_passed=wstats.get("verification_passed"),
+            compression=wstats.get("compression"),
         )
 
     return attempt

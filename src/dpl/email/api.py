@@ -19,7 +19,7 @@ Contract (requirements spec + ratified 2026-11-11 decisions):
     finished_at, history)
   - every terminal outcome is recorded in history exactly once;
     a DB failure is logged loudly and swallowed (the isolation wall
-    is transport._write_history, shared here)
+    is transport.write_history, shared here)
 
 Config is LOADED PER CALL, deliberately: the per-caller 'enabled'
 toggle must be honored as of call time (spec Section 9), and email
@@ -52,13 +52,17 @@ from dpl.email.result import (
     EC_BAD_CONFIG,
     EC_DISABLED,
     EC_INTERNAL,
+    EC_NONE,
     OUTCOME_COMPOSED,
     OUTCOME_DRY_RUN,
     OUTCOME_FAILED,
+    OUTCOME_PENDING,
+    OUTCOME_SENT,
     OUTCOME_SKIPPED,
     SendResult,
 )
-from dpl.email.transport import _write_history, deliver_email
+from dpl.email.transport import deliver_email, drain_outbox, write_history
+from dpl.history.history_db import record_email_pending
 from dpl.logging import get_run_logger
 
 log = get_run_logger("dpl.email.api")
@@ -83,7 +87,6 @@ def _early_terminal(
     skipped-disabled, unknown caller, config faults. Recorded in
     history like every terminal outcome (isolated against DB
     failure through the shared wall)."""
-    caller = caller if isinstance(caller, str) else str(caller)
     send_id, created_at = _stamp()
     if outcome == OUTCOME_SKIPPED:
         log.debug(
@@ -113,11 +116,71 @@ def _early_terminal(
         envelope_recipients=(),
         finished_at=now_utc_z(),
     )  # early paths are terminal NOW
-    return _write_history(result, db_path)
+    return write_history(result, db_path)
 
 
 def _mode_of(cfg_dry_run: bool) -> str:
+    """Config dry_run flag -> history mode token."""
     return "dry_run" if cfg_dry_run else "live"
+
+
+def _insert_pending(composed: SendResult, db_path: Path | None) -> bool:
+    """B-008 lifecycle step one (owner ruling): the email_sends row is
+    inserted BEFORE any socket exists, with outcome='pending' - a crash
+    mid-send leaves a visible forensics row. Returns True when the
+    pending row landed; False on any fault (isolation wall: transport
+    then falls back to the legacy terminal INSERT, so history is
+    never lost either way)."""
+    pending = SendResult(
+        send_id=composed.send_id,
+        caller=composed.caller,
+        created_at=composed.created_at,
+        mode=composed.mode,
+        outcome=OUTCOME_PENDING,
+        error_class=EC_NONE,
+        attempts_used=0,
+        recipient_count=composed.recipient_count,
+        subject=composed.subject,
+        error_summary=None,
+        run_id=composed.run_id,
+        message=None,
+        envelope_recipients=composed.envelope_recipients,
+        finished_at=None,
+    )
+    try:
+        record_email_pending(pending.to_history_row(), db_path=db_path)
+        return True
+    except Exception as exc:  # noqa: BLE001 - isolation wall
+        log.warning(
+            "pending history row failed (send_id=%s): %s - "
+            "terminal INSERT fallback will carry the record",
+            composed.send_id,
+            exc,
+        )
+        return False
+
+
+def _drain_on_success(server: object, db_path: Path | None) -> None:
+    """Opportunistic drain after a successful send (B-008/DD-012): the
+    send that just succeeded proves SMTP reachability, so parked mail
+    gets its drain chance now, failure-isolated - drain problems must
+    never perturb the send result the caller already holds."""
+    from dpl.email.config import ServerConfig  # local: typing seam only
+
+    assert isinstance(server, ServerConfig)
+    try:
+        summary = drain_outbox(server, db_path=db_path)
+        if summary["attempted"] or summary["expired"]:
+            log.info(
+                "post-send drain: attempted=%d drained=%d left=%d expired=%d skipped=%d",
+                summary["attempted"],
+                summary["drained"],
+                summary["left"],
+                summary["expired"],
+                summary["skipped"],
+            )
+    except Exception as exc:  # noqa: BLE001 - isolation wall
+        log.error("post-send drain failed (isolated): %s", exc)
 
 
 def send_email(
@@ -198,21 +261,28 @@ def send_email(
 
         # ---- terminal-at-compose outcomes: record + return -----------
         if composed.outcome in (OUTCOME_DRY_RUN, OUTCOME_FAILED):
-            return _write_history(composed, db_path)
+            return write_history(composed, db_path)
 
-        # ---- live: hand to transport (writes the final row) ----------
+        # ---- live: pending row FIRST (B-008 owner ruling), then transport,
+        # then opportunistic drain when the send proved reachability ------
         assert composed.outcome == OUTCOME_COMPOSED
-        return deliver_email(cfg.server, composed, db_path=db_path)
+        pending_row = _insert_pending(composed, db_path)
+        result = deliver_email(
+            cfg.server, composed, db_path=db_path, pending_row=pending_row
+        )
+        if result.outcome == OUTCOME_SENT:
+            _drain_on_success(cfg.server, db_path)
+        return result
 
     except Exception as exc:
         # The last resort boundary. Nothing above should leak, but if
         # it ever does, the pipeline still must not feel it.
         log.exception("send_email internal error (caller=%s)", caller)
         send_id, created_at = _stamp()
-        return _write_history(
+        return write_history(
             SendResult(
                 send_id=send_id,
-                caller=str(caller),
+                caller=caller,
                 created_at=created_at,
                 mode="live",
                 outcome=OUTCOME_FAILED,

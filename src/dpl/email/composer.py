@@ -76,12 +76,14 @@ class _Fault(Exception):
     """Internal only: carries an error_class + summary to the boundary."""
 
     def __init__(self, error_class: str, summary: str) -> None:
+        """Store the classified error class alongside the message."""
         super().__init__(summary)
         self.error_class = error_class
         self.summary = summary
 
 
 def _new_send_id() -> str:
+    """Fresh send id: S- prefix + 12 hex chars (log-safe, unique enough)."""
     return f"S-{uuid.uuid4().hex[:12]}"
 
 
@@ -93,6 +95,7 @@ def _sanitize_subject(value: object) -> str:
 
 
 def _resolve_path(path_str: str) -> Path:
+    """Resolve relative paths against the project root."""
     p = Path(path_str)
     return p if p.is_absolute() else PROJECT_ROOT / p
 
@@ -137,6 +140,7 @@ def _build_message(
     html_body: str | None,
     attachments: list[Path],
 ) -> EmailMessage:
+    """Build the EmailMessage: headers, bodies, Bcc handling."""
     msg = EmailMessage()
     msg["From"] = server.sender
     msg["To"] = ", ".join(caller.to)
@@ -168,6 +172,12 @@ def _build_message(
 
 
 def _write_outbox(msg: EmailMessage, send_id: str, outbox_dir: Path) -> None:
+    """Write a dry-run .eml artifact into the outbox.
+
+    Raises _Fault(EC_OUTBOX) on OSError (destination unwritable) — the
+    compose boundary catches it and converts it to a terminal failed
+    SendResult (compose_email never raises outward).
+    """
     try:
         outbox_dir.mkdir(parents=True, exist_ok=True)
         dest = outbox_dir / f"{send_id}.eml"
@@ -178,6 +188,61 @@ def _write_outbox(msg: EmailMessage, send_id: str, outbox_dir: Path) -> None:
         raise _Fault(
             EC_OUTBOX, f"cannot write dry-run .eml to {outbox_dir}: {exc}"
         ) from exc
+
+
+PARKED_SUBDIR = "parked"
+FAILED_SUBDIR = "failed"
+
+
+def _parked_subdir(outbox_dir: Path, subdir: str) -> Path:
+    """Sanctioned park destinations: <outbox>/parked and <outbox>/failed
+    (B-008 owner ruling). Reuses the dry-run outbox mechanics; only the
+    destination subdir differs."""
+    dest = outbox_dir / subdir
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def write_parked_eml(
+    msg: EmailMessage,
+    send_id: str,
+    outbox_dir: Path,
+    subdir: str,
+) -> Path | None:
+    """Write one .eml into parked/ or failed/ (B-008).
+
+    Reuses the exact _write_outbox mechanics (mkdir parents, wb write,
+    OSError -> EC_OUTBOX fault). The message carries a temporary
+    X-dpl-Envelope-To header holding the FULL envelope (To+Cc+Bcc);
+    drain strips it before any SMTP transaction, so the no-Bcc-in-
+    visible-headers doctrine is preserved on the wire while the parked
+    artifact on the same trust domain as logs keeps envelope fidelity.
+
+    Returns the written path; None when the write failed (the caller
+    decides whether parking is load-bearing - a park failure during a
+    transport failure never masks the send result).
+    """
+    if subdir not in (PARKED_SUBDIR, FAILED_SUBDIR):
+        raise ValueError(
+            f"write_parked_eml: subdir must be {PARKED_SUBDIR!r} or "
+            f"{FAILED_SUBDIR!r}, got {subdir!r}"
+        )
+    try:
+        dest = _parked_subdir(outbox_dir, subdir) / f"{send_id}.eml"
+        with open(dest, "wb") as fh:
+            fh.write(msg.as_bytes())
+        log.info("parked: message written to %s", dest)
+        return dest
+    except OSError as exc:
+        log.error(
+            "cannot write parked .eml for send_id=%s to %s/%s: %s "
+            "(send outcome unchanged; park lost)",
+            send_id,
+            outbox_dir,
+            subdir,
+            exc,
+        )
+        return None
 
 
 def compose_email(
@@ -201,6 +266,7 @@ def compose_email(
     mode = "dry_run" if server.dry_run else "live"
 
     def fail(error_class: str, summary: str) -> SendResult:
+        """Log + build the terminal failed compose result (never raises)."""
         log.warning(
             "compose failed (caller=%s, send_id=%s): %s", caller.name, send_id, summary
         )
@@ -224,9 +290,14 @@ def compose_email(
     try:
         if data is None:
             data = {}  # no call-time values: caller config data only
-        if not isinstance(data, Mapping):
+        elif not isinstance(data, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance] - runtime defense-in-depth for untyped callers; statically always-Mapping by design
+            # defense-in-depth on a public API (G1-HEALTH-002): without
+            # this guard a non-Mapping lands in the broad boundary as
+            # 'unexpected TypeError' instead of this precise fault
             raise _Fault(
-                EC_INTERNAL, f"data must be a mapping, got {type(data).__name__}"
+                EC_INTERNAL,
+                "data must be a mapping (key -> value) or None; got "
+                f"{type(data).__name__} - fix the caller's send call",
             )
         merged: dict[str, object] = {**caller.data, **data}
         reserved = stamp_reserved(caller.name, send_id, created_at)
@@ -345,4 +416,8 @@ def extract_placeholders(text: str) -> tuple[str, ...]:
     return tuple(seen)
 
 
-__all__ = ["compose_email", "extract_placeholders"]
+__all__ = [
+    "compose_email",
+    "extract_placeholders",
+    "write_parked_eml",
+]

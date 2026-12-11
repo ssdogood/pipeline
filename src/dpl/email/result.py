@@ -40,6 +40,14 @@ OUTCOME_SENT = "sent"  # terminal: delivered to the server
 OUTCOME_DRY_RUN = "dry_run"  # terminal: composed, logged, .eml
 OUTCOME_FAILED = "failed"  # terminal: did not (and will not) send
 OUTCOME_SKIPPED = "skipped_disabled"  # terminal: caller toggle is off
+# B-008 park/drain lifecycle outcomes (email_sends rows carry these
+# too; TERMINAL_EMAIL_OUTCOMES in history_db is the authoritative list):
+OUTCOME_PENDING = "pending"  # row exists, transport not yet attempted
+OUTCOME_PARKED = "parked"  # live send failed transiently; .eml in parked/
+OUTCOME_DRAINED = "drained"  # a parked send was re-delivered by drain
+OUTCOME_FAILED_PERMANENT = (
+    "failed_permanent"  # retry limit hit: .eml moved to failed/, terminal
+)
 
 # error classes ---------------------------------------------------------
 EC_NONE = "none"
@@ -114,6 +122,10 @@ __all__ = [
     "OUTCOME_DRY_RUN",
     "OUTCOME_FAILED",
     "OUTCOME_SKIPPED",
+    "OUTCOME_PENDING",
+    "OUTCOME_PARKED",
+    "OUTCOME_DRAINED",
+    "OUTCOME_FAILED_PERMANENT",
     "EC_NONE",
     "EC_BAD_TEMPLATE",
     "EC_BAD_SUBJECT",

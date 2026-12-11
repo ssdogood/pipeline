@@ -230,6 +230,44 @@ def test_connectors_never_import_stages(modules) -> None:
     assert not violations, "connectors<->stage imports:\n" + "\n".join(violations)
 
 
+# ------------------------------------------------------------ rule 7 --
+
+
+#: B-010 owner-sanctioned exception (control-plane ruling, 2026-12-07):
+#: the export RUNNER (dpl.storage.export) reads vault day keys through
+#: dpl.secrets.stg_keys - the nightly-proven stg acquisition path. The
+#: writer/engine/reader/formats stay vault-blind; ONLY this module and
+#: ONLY stg_keys. This mirrors tests/unit/storage/test_boundary.py rule 8
+#: (SANCTIONED_SECRETS_IMPORTS) at the repo-root boundary tier.
+SANCTIONED_EXPORT_SECRETS_REACH = "dpl.storage.export"
+
+
+def test_storage_never_imports_stages_or_secrets(modules) -> None:
+    """T-003 R-001/NFR-006, DD-001: dpl.storage is a cross-cutting
+    family like connectors - importing any stage (stg/trf/dwh) or the
+    secrets/vault subsystem would smuggle stage doctrine or key-store
+    coupling into root-level generic code. Key material arrives only
+    as caller-built EncryptionKey objects (DD-003).
+
+    B-010 exception: the export runner (dpl.storage.export) may reach
+    dpl.secrets.stg_keys ONLY - pinned by module name; any other vault
+    reach from any storage module still fails this rule."""
+    violations: list[str] = []
+    for _path, dotted, tree in modules:
+        owner = _owning_package(dotted)
+        if owner != "storage":
+            continue
+        for mod in _imports_of(tree):
+            target = _owning_package(mod)
+            if _is_stage(target) or target == "secrets":
+                if dotted == SANCTIONED_EXPORT_SECRETS_REACH and mod == "dpl.secrets":
+                    # the pinned runner reach: 'from dpl.secrets import
+                    # stg_keys' records as the parent package here
+                    continue
+                violations.append(f"{dotted} imports {mod}")
+    assert not violations, "storage boundary violations:\n" + "\n".join(violations)
+
+
 # -------------------------------------------------------------- meta checks --
 
 

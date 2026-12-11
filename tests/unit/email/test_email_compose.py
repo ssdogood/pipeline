@@ -89,6 +89,8 @@ def make_server(tmp: Path, **over: object) -> ServerConfig:
         "dry_run": False,
         "templates_dir": tmp / "templates",
         "outbox_dir": tmp / "outbox",
+        "park_retry_limit": 10,
+        "outbox_retention_days": 30,
     }
     base.update(over)
     return ServerConfig(**base)  # type: ignore[arg-type]
@@ -300,6 +302,18 @@ def test_non_mapping_data_never_raises(tmp: Path) -> None:
     assert r.outcome == OUTCOME_FAILED
     assert r.error_class == EC_INTERNAL
     assert r.message is None, "no half-built message escapes"
+
+
+def test_non_mapping_data_fails_with_precise_fault(tmp: Path) -> None:
+    """G1-HEALTH-002: the restored isinstance guard names the defect
+    precisely instead of surfacing as 'unexpected TypeError' from the
+    broad boundary (diagnostic quality on a public API)."""
+    for bad in (["not", "a", "map"], "a string", 42):
+        r = compose_email(make_server(tmp), make_caller(tmp), bad)  # type: ignore[arg-type]
+        assert r.outcome == OUTCOME_FAILED
+        assert r.error_class == EC_INTERNAL
+        assert "data must be a mapping" in (r.error_summary or "")
+        assert type(bad).__name__ in (r.error_summary or "")
 
 
 def test_none_data_uses_config_data_only(tmp: Path) -> None:

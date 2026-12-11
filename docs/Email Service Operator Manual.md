@@ -140,6 +140,8 @@ Top level (`email:`):
 | `attachments.allowed_extensions` | list | Whitelist: csv, xlsx, log, txt, parquet. Anything else fails loudly at compose time. |
 | `attachments.max_total_mb` | number, default 10 | Total cap across all attachments of one send. Exceeding fails the send (loudly, before the socket opens). |
 | `retries` | small integer, default 2 | Retries for *transient* errors only (timeouts, resets, 4xx). Non-transient errors (auth refused, sender refused, 5xx) fail fast — retrying a permanent refusal only wastes time and fills the relay's logs. |
+| `park_retry_limit` | integer, default 10 | B-008: drain-time retry cap per parked message; reaching it moves the park to `failed/` (terminal — see §9a). |
+| `outbox_retention_days` | integer, default 30 | B-008: age gate for sweeping **dry-run** `.eml` files only — never `parked/` or `failed/` (see §9a). |
 | `timeout_sec` | number, default 30 | Socket timeout per attempt. |
 | `dry_run` | **required key — no default** | `true` = outbox mode. The absence of the key is an error precisely so that going live is a deliberate act. |
 | `templates_dir` | required | Path to templates. Missing directory fails at load. |
@@ -242,6 +244,51 @@ With `dry_run: true` (shipping default):
 Going live is the deliberate flip: `dry_run: false`, after §10's
 checklist. Because the key is required with no default, there is no
 state between "never sends" and "clearly live".
+
+### 9a. Park, drain, and the failed/ terminal state (B-008)
+
+Live sends that exhaust their retries on **transient** errors (relay
+down, network reset, 4xx) are not lost and not failed — they are
+**parked**: the fully composed message is written as `.eml` into
+`logs/email_outbox/parked/`, the history row stops at `parked`, and the
+send result carries outcome `parked`.
+
+The **drain** rides every successful send: after any live send
+completes, the outbox drain re-attempts every parked message whose
+retry budget remains. Rules:
+
+- `park_retry_limit` (default **10**) caps drain-time attempts per
+  parked message. Reaching the limit moves the message to
+  `logs/email_outbox/failed/` and flips its history row to
+  `failed_permanent`.
+- **`failed/` is terminal and never swept.** Nothing in it is retried
+  or deleted automatically; it is the operator's queue to inspect,
+  deliver manually, or clear deliberately.
+- An unparseable or unreadable park is quarantined to `failed/`
+  (never silently destroyed); a history hiccup skips the park for
+  this cycle — the drain never *guesses* a budget.
+- **Sweep is blocked while anything is parked** (`sweep_outbox` runs
+  drain-first/sweep-last): the age-based cleanup of dry-run `.eml`
+  files never runs ahead of pending live mail.
+- A credential/config outage during a drain aborts the whole cycle
+  loudly and leaves **every** park in place (never retires them one by
+  one) — the outage is the operator's to fix, not the queue's to pay
+  for.
+- `outbox_retention_days` (default **30**) is the age gate for
+  sweeping **dry-run** `.eml` files only — never `parked/`, never
+  `failed/`.
+
+**Auditing:** the drain writes an attempt row per attempt; a parked
+send that later drains transitions its row to `drained` and deletes
+the artifact. The `storage_export` caller (T-003 B-010) additionally
+stamps the matching `exports` row's `drained_at` — one email, three
+audit channels, no key material anywhere.
+
+**Operator posture:** `parked/` growing day over day means the relay
+is chronically unreachable during drains — check §14's mail rows
+before blaming the pipeline. `failed/` non-empty means either the
+retry budget was truly spent or a park was quarantined; both deserve
+eyes before the next live window.
 
 ## 10. Going-live checklist (deployment time)
 

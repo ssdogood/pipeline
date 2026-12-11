@@ -83,6 +83,25 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
             "landing date-dir",
         },
     },
+    "storage": {
+        "export_enabled": {
+            "type": bool,
+            "required": False,
+            "description": "master switch for data-export writes (the "
+            "operator entry point refuses export work when absent or "
+            "false - default-DENY, R-020/DD-012); enabling REQUIRES "
+            "export_notify_recipients",
+        },
+        "export_notify_recipients": {
+            "type": list,
+            "required": False,
+            "nonempty": True,
+            "item_type": str,
+            "description": "mailboxes that receive exactly one audit "
+            "email per export; REQUIRED (non-empty) when "
+            "storage.export_enabled is true",
+        },
+    },
     "duckdb": {
         "memory_limit": {
             "type": str,
@@ -185,6 +204,7 @@ def validate_knob_registry() -> None:
         "min",
         "choices",
         "nonempty",
+        "item_type",
     }
     # SECTION-LEVEL retirement check FIRST (bug found 2026-11-20: the
     # old knob-level overlap compared knob names against retired
@@ -200,6 +220,13 @@ def validate_knob_registry() -> None:
             raise ValueError(f"registry: bad section name {section!r}")
         for knob, spec in knobs.items():
             extra = set(spec) - allowed_keys
+            # a list-typed knob MUST declare the item type; the schema
+            # builder enforces list[str] through this pairing
+            if spec.get("type") is list and "item_type" not in spec:
+                raise ValueError(
+                    f"registry: {section}.{knob}: list-typed knob must "
+                    f"declare 'item_type'"
+                )
             if extra:
                 raise ValueError(
                     f"registry: {section}.{knob}: unknown spec key(s) {sorted(extra)}"

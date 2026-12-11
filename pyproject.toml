@@ -110,4 +110,46 @@ strict = [
     "src/dpl/stg/lib/missed_days.py", "tests/unit/stg/lib/test_missed_days.py",
     "src/dpl/secrets/stg_keys.py", "tests/unit/secrets/test_stg_keys.py",
     "tests/unit/secrets/test_stg_keys_edge.py",
+    # T-003 (agreement 2026-12-05): dpl.storage is born STRICT — the
+    # whole new package and every file in its test home, from B-001 on.
+    "src/dpl/storage/__init__.py", "src/dpl/storage/engine.py",
+    "src/dpl/storage/errors.py", "src/dpl/storage/keys.py",
+    "tests/unit/storage/test_boundary.py",
+    "tests/unit/storage/test_errors.py",
+    "tests/unit/storage/test_keys.py",
+    "tests/unit/storage/test_engine.py",
+    "src/dpl/storage/writer.py", "tests/unit/storage/test_writer_core.py",
+    "tests/unit/storage/test_writer_scale.py",
+    "src/dpl/storage/reader.py", "tests/unit/storage/test_reader_convenience.py",
+    "tests/unit/storage/test_reader_query.py",
+    # T-003 B-006: stg adapter + migrated verification tests born strict.
+    # write_parquet was rewritten as a strict module; both verification
+    # test files join the zone now that write_parquet is their closure.
+    "src/dpl/stg/lib/write_parquet.py",
+    "tests/unit/stg/lib/test_write_parquet_verification.py",
+    "tests/unit/secrets/test_stg_verification.py",
+    # T-003 B-008: email park/drain extension born strict. Production
+    # modules and the new park/drain test home join the zone together;
+    # touched email/history tests carry the additions too.
+    "src/dpl/email/api.py",
+    "src/dpl/email/composer.py",
+    "src/dpl/email/config.py",
+    "src/dpl/email/result.py",
+    "src/dpl/email/transport.py",
+    "src/dpl/history/history_db.py",
+    "tests/unit/email/test_park_drain.py",
+    # T-003 B-009: format registry + export mode (DD-011 rev. 2) born strict.
+    # The new formats module and both new test homes join the zone with
+    # writer.py's touched lines (already strict since B-002).
+    "src/dpl/storage/formats.py",
+    "tests/unit/storage/test_export_mode.py",
+    "tests/unit/storage/test_format_registry.py",
+    # T-003 B-010: export control plane (DD-012 gate + runner) born strict;
+    # history_db touched lines already strict since B-008.
+    "src/dpl/storage/export.py",
+    "tests/unit/storage/test_export_gate.py",
+    "tests/unit/storage/test_export_audit_record.py",
+    "tests/unit/storage/test_export_guards.py",
+    # T-003 B-011: engine-swap proof born strict (stub adapter corpus).
+    "tests/unit/storage/test_engine_swap.py",
 ]

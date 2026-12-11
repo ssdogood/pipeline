@@ -190,6 +190,7 @@ def test_live_config_hands_off_to_transport(
         composed: object,
         db_path: object = None,
         backoff_sec: float = 30.0,
+        pending_row: bool = False,
     ) -> object:
         captured.append(composed)
         return composed
