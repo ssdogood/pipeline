@@ -152,4 +152,11 @@ strict = [
     "tests/unit/storage/test_export_guards.py",
     # T-003 B-011: engine-swap proof born strict (stub adapter corpus).
     "tests/unit/storage/test_engine_swap.py",
+    # T-004 B-002: session freshness born strict - session_pool.py joins
+    # the zone with its new test home (Review B-002: the one-arg
+    # probe_fn(conn) interface is now checker-enforced too). The legacy
+    # connector package migrates package-by-package later, per the
+    # 2026-11-25 ratchet convention; these two files lead from here.
+    "src/dpl/connectors/session_pool.py",
+    "tests/unit/stg/lib/test_session_freshness.py",
 ]
