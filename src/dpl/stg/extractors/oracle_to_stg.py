@@ -53,6 +53,7 @@ from dpl.connectors.oracle_connect import (
     DTypeLike,
     connect,
     iter_batches,
+    liveness_probe_factory,
     resolve_dtype,
 )
 from dpl.connectors.session_pool import run_folder_tables
@@ -61,6 +62,7 @@ from dpl.env.loader import load_config, load_settings
 from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import missed_days
+from dpl.stg.lib.extraction_config import validate_global_extraction
 from dpl.stg.lib.layout import write_manifest
 from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
@@ -140,7 +142,7 @@ def _check_exists(
 
 
 def _build_stats(
-    table_cfg: dict,
+    table_cfg: dict[str, Any],
     load_date: date,
     status: str,
     rows_read: int = 0,
@@ -403,8 +405,8 @@ def _task_for(
 
 
 def prepare_run(
-    cfg: dict,
-    settings: dict,
+    cfg: dict[str, Any],
+    settings: dict[str, Any],
     only_tables: list[str] | None = None,
     run_id: str = "-",
     paused_override: bool = False,
@@ -647,8 +649,8 @@ def prepare_run(
 
 def extract_folder(
     ctx: dict[str, Any],
-    cfg: dict,
-    settings: dict,
+    cfg: dict[str, Any],
+    settings: dict[str, Any],
     load_date: date,
     folder: str,
     force: bool = False,
@@ -750,16 +752,33 @@ def extract_folder(
     retries = conn_cfg.get("retries", 2)
     backoff = conn_cfg.get("retry_backoff_seconds", 5)
 
+    # T-004 (DD-001/DD-002/DD-003): session-survival knobs, normalized
+    # through the SAME loud validation as every other knob - a malformed
+    # value refuses here with the key named, on every path (wrapper exit 3
+    # upstream, manual CLI here). Missing block -> GLOBAL_DEFAULTS (5/true).
+    gk = validate_global_extraction(settings)
+    idle_recycle = gk["session_idle_recycle_minutes"]
+    # Corporate-policy escape hatch (DD-002 rev. 3): probe knob off ->
+    # probe_factory None -> the probe arm is invisible to the session
+    # (zero SQL); idle-gap recycling operates unchanged.
+    probe_factory = liveness_probe_factory() if gk["session_liveness_probe"] else None
+
     def factory(_cn=conn_name, _ka=keepalive):
         return connect(cfg, _cn, expire_time=_ka)
 
+    # Knob echo in every folder head (DD-005): runs stay analyzable from
+    # the log alone - the two new arms' operating points travel with the
+    # run's first line per folder.
     rlog.info(
-        "[%s] extracting %d table(s) (lanes=%d, retries=%d, keepalive=%s min)",
+        "[%s] extracting %d table(s) (lanes=%d, retries=%d, keepalive=%s min, "
+        "idle_recycle=%s, probe=%s)",
         folder,
         len(folder_tables),
         table_conc,
         retries,
         keepalive,
+        f"{idle_recycle} min" if idle_recycle else "off(0=unbounded)",
+        probe_factory is not None,
     )
 
     total_tables = len(folder_tables)
@@ -792,6 +811,12 @@ def extract_folder(
         retries=retries,
         backoff_seconds=backoff,
         classify=classify_session_error,
+        # T-004: the two freshness arms. Defaults inside session_pool are
+        # zero-effect, so only this call site changes behavior - and only
+        # when the knobs say so (idle>0 arms the gap recycle; probe knob
+        # on arms the safety net).
+        idle_recycle_minutes=idle_recycle,
+        probe_factory=probe_factory,
     )
 
     results: list[dict[str, Any]] = []

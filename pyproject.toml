@@ -159,4 +159,8 @@ strict = [
     # 2026-11-25 ratchet convention; these two files lead from here.
     "src/dpl/connectors/session_pool.py",
     "tests/unit/stg/lib/test_session_freshness.py",
+    # T-004 B-003: the connector-probe and knob-wiring test homes are
+    # born strict (new test files join the zone per the ratchet rule).
+    "tests/unit/connectors/test_oracle_probe.py",
+    "tests/unit/stg/lib/test_oracle_to_stg_wiring.py",
 ]
