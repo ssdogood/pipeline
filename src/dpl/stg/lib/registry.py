@@ -10,6 +10,7 @@ no logic edits. See Tracker/items/T-002/b007-dissolution-table.md.
 from __future__ import annotations
 
 import csv
+import os
 from datetime import date
 from pathlib import Path
 
@@ -384,6 +385,17 @@ def validate_master_vs_config(cfg: dict, schema_master: dict, source_type: str) 
 # ---------------------------------------------------- pending ledger (D5)
 
 
+def _atomic_write_yaml(path: Path, data: dict) -> None:
+    """tmp + os.replace - the tree's atomic-write discipline (C1-HEALTH-007;
+    same pattern as vault_ops). A crashed write must never leave a torn
+    pending ledger behind: every other writer in the tree replaces
+    atomically; these two sites were the outliers.
+    """
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(yaml.safe_dump(data, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def read_pending(path: str | Path | None = None) -> dict:
     """Read config/_pending.yaml (or an explicit path). Empty if absent."""
     p = Path(path) if path else PENDING_FILE
@@ -407,9 +419,9 @@ def update_pending(findings: list[dict], path: str | Path | None = None) -> dict
         e["last_seen"] = today
         e["occurrences"] += 1
         pending[key] = e
-    Path(path).write_text(
-        yaml.safe_dump(pending, sort_keys=True)
-    ) if path else PENDING_FILE.write_text(yaml.safe_dump(pending, sort_keys=True))
+    # C1-HEALTH-007: atomic write (and the conditional-expression-as-
+    # statement is gone - an explicit target, one writer).
+    _atomic_write_yaml(Path(path) if path else PENDING_FILE, pending)
     return pending
 
 
@@ -428,8 +440,7 @@ def reconcile_pending(schema_master: dict, path: str | Path | None = None) -> li
             del pending[key]
             resolved.append(key)
     if resolved or pending:
-        p = Path(path) if path else PENDING_FILE
-        p.write_text(yaml.safe_dump(pending, sort_keys=True))
+        _atomic_write_yaml(Path(path) if path else PENDING_FILE, pending)
     return resolved
 
 

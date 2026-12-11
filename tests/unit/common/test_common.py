@@ -19,14 +19,20 @@ Run with:  pytest tests/unit/common/test_common.py -v
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import yaml
 from schema import SchemaError
 
 import dpl.secrets.layout as common_layout  # validate_secrets_layout home
-from dpl.common.contract import landing_dir, parse_dedup_spec, parse_sort_spec, runs_dir
+from dpl.common.contract import (
+    landing_dir,
+    make_run_id,
+    parse_dedup_spec,
+    parse_sort_spec,
+    runs_dir,
+)
 from dpl.env.loader import SETTINGS_SCHEMA, load_config, load_settings
 from dpl.stg.lib.layout import (
     clean_scratch,
@@ -562,3 +568,18 @@ def test_validate_secrets_layout_still_refuses_foreign_files(tmp_path, monkeypat
     (tmp_path / "passwords.txt").write_bytes(b"x")
     with pytest.raises(ValueError, match="unexpected entries"):
         common_layout.validate_secrets_layout()
+
+
+def test_make_run_id_renders_utc():
+    """C1-HEALTH-012: the run_id timestamp follows the persistence-plane
+    UTC doctrine (history_db require_utc_z, wrapper _utc_now_iso, timefmt).
+    On any non-UTC machine this fails the moment a local-time rendering
+    creeps back in; on a UTC machine it still pins the format.
+    """
+    rid = make_run_id(prefix="run_")
+    assert rid.startswith("run_")
+    stamped = datetime.strptime(rid[len("run_") :].strip(), "%Y%m%d_%H%M%S")
+    now_utc = datetime.now(UTC).replace(tzinfo=None)
+    # second-boundary straddle + scheduler jitter; a timezone offset is
+    # hours, so the assertion still discriminates local vs UTC rendering.
+    assert abs((stamped - now_utc).total_seconds()) <= 5

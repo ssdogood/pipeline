@@ -643,8 +643,10 @@ class TestRealRootDerivation:
     under src/dpl/ops/ at import time."""
 
     def test_project_root_is_real_repo_root(self):
-        assert vault_ops.PROJECT_ROOT.name == "pipeline"
+        # C1-TEST-006: assert STRUCTURE, not the checkout's name - a
+        # renamed clone or worktree proves the same derivation.
         assert (vault_ops.PROJECT_ROOT / "pyproject.toml").is_file()
+        assert (vault_ops.PROJECT_ROOT / "config").is_dir()
 
     def test_runtime_dirs_not_created_under_src(self):
         # No secrets/ tree may ever appear inside the package itself.

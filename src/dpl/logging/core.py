@@ -97,7 +97,10 @@ def _default_config() -> dict:
         "handlers": {
             "console": {
                 "class": "logging.StreamHandler",
-                "level": "INFO",
+                # C1-CONF-006 ≡ C1-SEC-002: the fallback must mirror the
+                # deployed config/logging.yaml (console WARNING) - one
+                # level, pinned by test_logger_utc.py's parity test.
+                "level": "WARNING",
                 "formatter": "standard",
                 "stream": "ext://sys.stdout",
             },

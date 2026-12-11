@@ -306,12 +306,7 @@ def format_schedule_visibility(conns: dict[str, dict], plan_date: dt.date) -> li
     block: schedule says WHEN, as_of says HOW FAR BACK - and dry-run
     shows due-set, not coverage math.
     """
-    import datetime as dt_
-    import textwrap
-
     from dpl.common import schedule as schedule_mod
-
-    del dt_, textwrap  # placeholders dropped; only schedule_mod needed
 
     due: list[str] = []
     not_due: list[str] = []

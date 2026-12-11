@@ -92,3 +92,15 @@ def test_tid_renders_on_real_record_and_matches_current_thread() -> None:
     m = re.search(r"tid=(\d+)", out)
     assert m, out
     assert int(m.group(1)) == threading.get_ident()
+
+
+def test_fallback_console_level_matches_deployed_yaml() -> None:
+    """C1-CONF-006 ≡ C1-SEC-002: one console level, two sources of truth.
+
+    The fallback (_default_config) and the deployed config/logging.yaml
+    must never drift apart again; whichever level ops chooses, both move
+    together or this test fails.
+    """
+    fb = _default_config()["handlers"]["console"]["level"]
+    cfg = yaml.safe_load(Path("config/logging.yaml").read_text(encoding="utf-8"))
+    assert fb == cfg["handlers"]["console"]["level"], (fb, cfg)
