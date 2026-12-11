@@ -45,6 +45,20 @@ def test_global_defaults_when_block_missing():
     assert validate_global_extraction({}) == {
         "max_parallel_connections": 1,
         "keepalive_minutes": 10,
+        "session_idle_recycle_minutes": 5,
+        "session_liveness_probe": True,
+    }
+
+
+def test_global_defaults_partial_block():
+    """T-004: old-shape files (pre-T-004 keys only) stay valid, code defaults fill in."""
+    assert validate_global_extraction(
+        {"extraction": {"max_parallel_connections": 4, "keepalive_minutes": 4}}
+    ) == {
+        "max_parallel_connections": 4,
+        "keepalive_minutes": 4,
+        "session_idle_recycle_minutes": 5,
+        "session_liveness_probe": True,
     }
 
 
@@ -56,7 +70,46 @@ def test_global_missing_block_warns(caplog):
 def test_global_explicit_values_roundtrip():
     assert validate_global_extraction(
         _settings(max_parallel_connections=2, keepalive_minutes=15)
-    ) == {"max_parallel_connections": 2, "keepalive_minutes": 15}
+    ) == {
+        "max_parallel_connections": 2,
+        "keepalive_minutes": 15,
+        "session_idle_recycle_minutes": 5,
+        "session_liveness_probe": True,
+    }
+
+
+def test_global_t004_roundtrip():
+    assert validate_global_extraction(
+        _settings(session_idle_recycle_minutes=9, session_liveness_probe=False)
+    ) == {
+        "max_parallel_connections": 4,
+        "keepalive_minutes": 10,
+        "session_idle_recycle_minutes": 9,
+        "session_liveness_probe": False,
+    }
+
+
+def test_global_idle_recycle_zero_is_unbounded_sentinel():
+    """T-004 (DD-003): 0 is the legal unbounded sentinel, not an error."""
+    assert (
+        validate_global_extraction(_settings(session_idle_recycle_minutes=0))[
+            "session_idle_recycle_minutes"
+        ]
+        == 0
+    )
+
+
+@pytest.mark.parametrize("bad", [-1, True, "5", 2.5, None])
+def test_global_bad_idle_recycle_fails_loud(bad):
+    with pytest.raises(ValueError, match="session_idle_recycle_minutes"):
+        validate_global_extraction(_settings(session_idle_recycle_minutes=bad))
+
+
+@pytest.mark.parametrize("bad", [1, 0, "true", None])
+def test_global_bad_liveness_probe_fails_loud(bad):
+    """T-004 (DD-003): strict bool - truthy ints and strings refuse."""
+    with pytest.raises(ValueError, match="session_liveness_probe"):
+        validate_global_extraction(_settings(session_liveness_probe=bad))
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, "4", 2.5, None])

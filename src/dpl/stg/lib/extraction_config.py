@@ -56,7 +56,17 @@ log = get_run_logger("dpl.extraction_config")
 
 # Code-level defaults are the SAFE ones; the shipped settings file
 # expresses the agreed operating point explicitly (see settings snippet).
-GLOBAL_DEFAULTS = {"max_parallel_connections": 1, "keepalive_minutes": 10}
+# T-004 (DD-003): session-survival knobs join the globals - code
+# defaults apply when absent so deployed settings files stay
+# byte-identical (A/B legs differ by code only). 0 = unbounded
+# sentinel for the recycle threshold; the probe is a corporate-policy
+# escape hatch.
+GLOBAL_DEFAULTS = {
+    "max_parallel_connections": 1,
+    "keepalive_minutes": 10,
+    "session_idle_recycle_minutes": 5,
+    "session_liveness_probe": True,
+}
 CONN_DEFAULTS = {
     "table_concurrency": 1,
     "retries": 2,
@@ -73,6 +83,31 @@ def _int_ge(value: object, key: str, ctx: str, minimum: int) -> int:
         )
     if value < minimum:
         raise ValueError(f"{ctx}: '{key}' must be >= {minimum}, got {value!r}")
+    return value
+
+
+def _int_ge_or_sentinel_zero(value: object, key: str, ctx: str) -> int:
+    """T-004 (DD-003): int >= 1, with 0 allowed as the unbounded sentinel."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"{ctx}: '{key}' must be an integer >= 1 "
+            f"(0 = unbounded sentinel), got {value!r}"
+        )
+    if value == 0:
+        return 0
+    if value < 1:
+        raise ValueError(
+            f"{ctx}: '{key}' must be >= 1 (0 = unbounded sentinel), got {value!r}"
+        )
+    return value
+
+
+def _strict_bool(value: object, key: str, ctx: str) -> bool:
+    """T-004 (DD-003): strict boolean knob - truthy scalars refuse loudly."""
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"{ctx}: '{key}' must be a boolean (true/false), got {value!r}"
+        )
     return value
 
 
@@ -120,6 +155,27 @@ def validate_global_extraction(settings: dict) -> dict:
             "keepalive_minutes",
             ctx,
             1,
+        ),
+        # T-004 (DD-003): 0 is the UNBOUNDED sentinel - recycle never
+        # fires on idle gap (the probe safety net, if enabled, still
+        # runs). Every other value must be >= 1.
+        "session_idle_recycle_minutes": _int_ge_or_sentinel_zero(
+            block.get(
+                "session_idle_recycle_minutes",
+                GLOBAL_DEFAULTS["session_idle_recycle_minutes"],
+            ),
+            "session_idle_recycle_minutes",
+            ctx,
+        ),
+        # T-004 (DD-002/DD-003): strict bool; a truthy 1/"true" must
+        # not slip through.
+        "session_liveness_probe": _strict_bool(
+            block.get(
+                "session_liveness_probe",
+                GLOBAL_DEFAULTS["session_liveness_probe"],
+            ),
+            "session_liveness_probe",
+            ctx,
         ),
     }
 

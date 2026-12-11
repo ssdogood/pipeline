@@ -76,9 +76,20 @@ writer:
 #                          (1 = sequential). Renamed from max_parallel_folders.
 # keepalive_minutes       : Oracle expire_time probe interval; keep BELOW the
 #                           network firewall idle timeout.
+# T-004 session survival (optional - absent keys use the CODE defaults, so
+# existing settings files stay valid unchanged):
 extraction:
   max_parallel_connections: 1
   keepalive_minutes: 10
+  # session_idle_recycle_minutes: 5   # close+reopen a lane's session when its
+  #                         measured idle gap before a new table exceeds this
+  #                         many minutes. 0 = unbounded sentinel (never
+  #                         recycle on idle). Default: 5.
+  # session_liveness_probe: true      # pre-fetch liveness probe safety net -
+  #                         read-only SQL on the EXISTING session (never a
+  #                         network/ICMP ping). false when corporate DB policy
+  #                         constrains probe-shaped SQL; idle-recycle keeps
+  #                         working. Default: true.
 
 # --- storage (optional section) ------------------------------------------------
 # T-003 B-010 export gate (R-020, DD-012) - DEFAULT-DENY: with the section
