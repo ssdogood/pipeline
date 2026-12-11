@@ -29,6 +29,8 @@ Both tiers use plain threads, not async: extraction is I/O-bound (socket waits r
 |---|---|---|
 | `max_parallel_connections` | `settings.yaml: extraction:` | folders in flight simultaneously |
 | `keepalive_minutes` | `settings.yaml: extraction:` | Oracle expire_time refresh (see pool doc) |
+| `session_idle_recycle_minutes` | `settings.yaml: extraction:` | idle-gap recycle threshold for Oracle lanes; default 5, 0 = unbounded (see pool doc) |
+| `session_liveness_probe` | `settings.yaml: extraction:` | pre-fetch liveness probe safety net; default true, false = policy escape hatch (see pool doc) |
 | `table_concurrency` | extractor YAML, per connection | lanes per folder: 1 or 2 |
 | `retries` | extractor YAML, per connection | retry attempts on session-class failures |
 | `retry_backoff_seconds` | extractor YAML, per connection | pause before a retry |

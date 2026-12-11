@@ -46,6 +46,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from types import TracebackType
 from typing import Any, Self
 
 from dpl.logging import get_run_logger
@@ -139,27 +140,148 @@ class FolderSession:
     connect_factory: zero-arg callable returning the connector's context
     manager (e.g. partial(oracle_connect.connect, cfg, "ora_db")). Wire the
     keepalive through the factory (see oracle_connect.connect expire_time).
+
+    T-004 session survival (DD-001/DD-002): the session tracks when its
+    connection last completed work (_last_used, monotonic clock -
+    injectable for tests). ensure_fresh() runs before every new table
+    EXCEPT the lane's first (a never-used session has no idle gap - and
+    a lane stuck at the parallelism cap holds nothing by laziness).
+    Verdicts, in order:
+      1. IDLE-GAP (primary): gap > idle_recycle_minutes -> swap now.
+         0 (unbounded sentinel, the default here) disables this arm.
+      2. PROBE (safety net): probe_fn(conn) is the CONNECTOR-SUPPLIED
+         ONE-ARG callable - the session hands it its LIVE connection at
+         call time, so a connector closure can never bind stale across
+         swaps (the SQL literal and its bounded call_timeout live in the
+         connector - DD-008; session_pool never sees SQL). Returns ->
+         alive. Raises -> swap now. None (default) disables this arm: a
+         connection family without a probe concept, or the knob turned
+         off (corporate-policy escape hatch), skips it.
+    A swap = reset() (bounded best-effort close; a corpse is never
+    waited on) + open() (fresh connect) - DD-004: single slot, the
+    pool never holds two usable handles. Every verdict logs (DD-005).
     """
 
     def __init__(
-        self, connect_factory: Callable[[], AbstractContextManager], label: str = "-"
+        self,
+        connect_factory: Callable[[], AbstractContextManager[Any]],
+        label: str = "-",
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        idle_recycle_minutes: int = 0,
+        probe_fn: Callable[[Any], None] | None = None,
     ) -> None:
         self._factory = connect_factory
-        self._label = label
-        self._cm: AbstractContextManager | None = None
+        # Public like conn/opens/recycles: run_with_retry (a module
+        # function, not the class) logs the lane label under strict
+        # pyright - protected access across the module boundary is a
+        # reportPrivateUsage error, and this attribute is pure identity.
+        self.label = label
+        self._clock = clock
+        self._idle_recycle_seconds: float | None = (
+            float(idle_recycle_minutes) * 60.0 if idle_recycle_minutes else None
+        )
+        self._probe_fn = probe_fn
+        self._cm: AbstractContextManager[Any] | None = None
         self.conn: Any = None
         self.opens = 0
+        # None = never used: exempt from idle-gap checks (first use has
+        # no gap by definition).
+        self._last_used: float | None = None
+        self.recycles = 0  # DD-005 observability: countable from logs/tests
 
     # ------------------------------------------------------------- lifecycle
     def open(self) -> Any:
         """Return the live connection, opening it if this is first use."""
         if self.conn is not None:
             return self.conn
-        log.info("[%s] opening session (open #%d)", self._label, self.opens + 1)
+        log.info("[%s] opening session (open #%d)", self.label, self.opens + 1)
         self._cm = self._factory()
         self.conn = self._cm.__enter__()
         self.opens += 1
         return self.conn
+
+    def mark_used(self) -> None:
+        """Stamp the monotonic clock after a table's attempt completes.
+
+        Called by the lane worker whether the attempt succeeded or
+        failed: a failed attempt still proves the clock should restart
+        (the retry loop resets+reopens the session itself).
+        """
+        self._last_used = self._clock()
+
+    # ------------------------------------------------------ T-004 freshness
+    def ensure_fresh(self) -> Any:
+        """Pre-fetch freshness gate (DD-001/DD-002). Return a live conn.
+
+        Cheap when everything is healthy: one clock read when the
+        idle arm is armed, one probe round trip when enabled. Any
+        'stale'/'dead' verdict performs reset()+reopen NOW - the swap
+        that converts a mid-fetch session kill (Dec-10's DPY-4011/
+        4033 pattern, ~10-15 min/run of retry+re-extract waste) into a
+        zero-cost pre-fetch event. Never raises on a verdict; only an
+        OPEN failure propagates (run_with_retry's connect-retry owns
+        that path exactly as today).
+        """
+        # First use: no idle gap exists; lazy open proceeds untouched.
+        if self.conn is None:
+            return self.open()
+
+        # Arm 1 - DD-001 primary: measured idle gap beyond threshold.
+        # A session that SAT through a partner lane's 15-29-min giant
+        # fetch is the observed kill pattern; swap it before it can
+        # inherit the next table. 0/unset = arm disabled (sentinel).
+        if (
+            self._idle_recycle_seconds is not None
+            and self._last_used is not None
+            and (idle := self._clock() - self._last_used) > self._idle_recycle_seconds
+        ):
+            log.info(
+                "[%s] idle %.1f min > %.0f min - recycling session "
+                "(open #%d becomes #%d after reopen)",
+                self.label,
+                idle / 60.0,
+                self._idle_recycle_seconds / 60.0,
+                self.opens,
+                self.opens + 1,
+            )
+            self._swap()
+            return self.conn
+
+        # Arm 2 - DD-002 safety net: connector-supplied probe, knob-
+        # gated. ONE-ARG: the session passes its LIVE handle, so the
+        # probe always resolves the current connection - a connector
+        # cannot bind a stale one across swaps (Review B-002 F1).
+        # Alive -> return; any raise (probe maps its own timeouts to
+        # exceptions - DD-008) -> swap. Disabled arm (probe_fn None)
+        # is invisible here: zero SQL, zero round trips.
+        if self._probe_fn is not None:
+            try:
+                self._probe_fn(self.conn)
+            except Exception as exc:  # noqa: BLE001 - a probe verdict IS the signal; the swap is the story
+                log.info(
+                    "[%s] liveness probe failed - replacing session "
+                    "(open #%d becomes #%d after reopen): %s",
+                    self.label,
+                    self.opens,
+                    self.opens + 1,
+                    str(exc)[:200],
+                )
+                self._swap()
+        return self.conn
+
+    def _swap(self) -> None:
+        """Best-effort close, then reopen into the same slot (DD-004).
+
+        reset() never waits on a corpse (a hanging close on a killed
+        transport must not stall the lane - NFR-1); the stale handle
+        is dereferenced by the single-slot reopen. The pool NEVER
+        holds two usable handles; an abandoned socket is unreferenced
+        OS state, not a dispatchable session.
+        """
+        self.reset()
+        self.open()
+        self.recycles += 1
 
     def reset(self) -> None:
         """Best-effort close, then forget. Next open() reconnects.
@@ -173,7 +295,7 @@ class FolderSession:
                 self._cm.__exit__(None, None, None)
             except Exception as exc:  # noqa: BLE001 - teardown of a possibly-dead transport; the triggering failure is the story, not this
                 log.debug(
-                    "[%s] close during reset raised (ignored): %s", self._label, exc
+                    "[%s] close during reset raised (ignored): %s", self.label, exc
                 )
         self._cm = None
         self.conn = None
@@ -185,7 +307,12 @@ class FolderSession:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool:
         self.close()
         return False
 
@@ -200,11 +327,19 @@ def run_with_retry(
     backoff_seconds: int = 5,
     classify: Callable[[BaseException], str] = classify_error,
     sleeper: Callable[[float], None] = time.sleep,
+    pre_attempt: Callable[[FolderSession], Any] | None = None,
 ) -> tuple[Any, int]:
     """Run attempt_fn(conn); on session-class failure reset + retry.
 
     attempt_fn MUST be fresh per call (new writer, new generator) - the
     write_parquet contract: "a retry is simply a new call".
+
+    pre_attempt (T-004): optional gate invoked before EACH attempt; it
+    returns the connection to use (default None -> session.open(),
+    today's exact behavior). The freshness gate passes ensure_fresh
+    here on attempt 1; subsequent attempts after a reset+backoff keep
+    session.open() (a freshly-reset session needs no gate, and the
+    gate's own swap must not eat retry attempts).
 
     Returns (result, attempts). RAISES the last exception when:
       - the error is data-class (no retry, attempts == 1), or
@@ -219,14 +354,19 @@ def run_with_retry(
     while True:
         attempts += 1
         try:
-            return attempt_fn(session.open()), attempts
+            conn = (
+                pre_attempt(session)
+                if attempts == 1 and pre_attempt
+                else session.open()
+            )
+            return attempt_fn(conn), attempts
         except Exception as exc:
             if classify(exc) != "session":
                 raise
             if attempts > retries:
                 log.error(
                     "[%s] session-class failure persisted after %d attempt(s): %s",
-                    session._label,
+                    session.label,
                     attempts,
                     exc,
                 )
@@ -234,7 +374,7 @@ def run_with_retry(
             log.warning(
                 "[%s] session-class failure (attempt %d/%d), "
                 "resetting session and retrying in %ss: %s",
-                session._label,
+                session.label,
                 attempts,
                 retries + 1,
                 backoff_seconds,
@@ -254,12 +394,18 @@ def run_folder_tables(
     # arg, the connection); the looser annotation avoids the checker's
     # lambda/closure inference limitation. Tests enforce the real shape.
     tasks: list[tuple[str, Callable[..., Any]]],
-    connect_factory: Callable[[], AbstractContextManager],
+    connect_factory: Callable[[], AbstractContextManager[Any]],
     table_concurrency: int = 1,
     retries: int = 2,
     backoff_seconds: int = 5,
     classify: Callable[[BaseException], str] = classify_error,
     sleeper: Callable[[float], None] = time.sleep,
+    # T-004 session survival (DD-001/DD-002): pre-fetch freshness gate.
+    # Defaults are zero-effect (arm disabled) so AD/introspection call
+    # sites keep today's exact behavior without touching them.
+    idle_recycle_minutes: int = 0,
+    probe_factory: Callable[[], Callable[[Any], None]] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[dict[str, Any]]:
     """Serve one folder's table queue with 1-2 long-lived sessions.
 
@@ -306,7 +452,11 @@ def run_folder_tables(
 
     def worker(worker_id: int) -> None:
         session = FolderSession(
-            connect_factory, label=f"{folder_label}/lane{worker_id}"
+            connect_factory,
+            label=f"{folder_label}/lane{worker_id}",
+            clock=clock,
+            idle_recycle_minutes=idle_recycle_minutes,
+            probe_fn=probe_factory() if probe_factory is not None else None,
         )
         try:
             while True:
@@ -316,11 +466,21 @@ def run_folder_tables(
                 name, task_fn = tasks[idx]
                 calls = {"n": 0}
 
-                def counted(conn, _fn=task_fn, _calls=calls):
+                def counted(
+                    conn: Any,
+                    _fn: Callable[..., Any] = task_fn,
+                    _calls: dict[str, int] = calls,
+                ) -> Any:
                     _calls["n"] += 1
                     return _fn(conn)
 
                 try:
+                    # T-004: freshness gate BEFORE the first attempt;
+                    # a stale/dead session is swapped here, so the task
+                    # starts on a live connection at attempts=1. An
+                    # open() failure inside the gate is a ConnectionError
+                    # - session-class, run_with_retry's connect-retry
+                    # owns it exactly as today.
                     result, attempts = run_with_retry(
                         session,
                         counted,
@@ -328,7 +488,9 @@ def run_folder_tables(
                         backoff_seconds=backoff_seconds,
                         classify=classify,
                         sleeper=sleeper,
+                        pre_attempt=FolderSession.ensure_fresh,
                     )
+                    session.mark_used()
                     outcomes[idx] = {
                         "name": name,
                         "status": "ok",
@@ -337,6 +499,7 @@ def run_folder_tables(
                         "attempts": attempts,
                     }
                 except Exception as exc:  # noqa: BLE001 - lane isolation: record the failure, keep serving the queue
+                    session.mark_used()
                     log.warning(
                         "[%s] table '%s' failed after %d attempt(s) - continuing queue",
                         folder_label,

@@ -12,7 +12,9 @@ Settings:   config/settings.*.yaml (batch_rows etc.)
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from contextlib import contextmanager
+from typing import Any
 
 import oracledb
 import polars as pl
@@ -94,9 +96,82 @@ ORACLE_CONFIG_SCHEMA = Schema(
 )
 
 
+# --- T-004 liveness probe (DD-002/DD-008) ---------------------------------
+# The connector owns ALL Oracle dialect knowledge: the probe SQL literal and
+# the bounded call_timeout set/restore live HERE. session_pool.py calls the
+# probe blind (no SQL string, no driver import - doctrine guard tested).
+#
+# ONE-ARG shape (Review B-002 Finding 1): probe(conn) receives the session's
+# LIVE connection at call time, so a stale binding across swaps is
+# structurally impossible.
+
+#: Bounded per-call timeout for the probe (and the DD-004 swap close),
+#: in the driver's own unit: oracledb's call_timeout is MILLISECONDS
+#: (int-typed setter - verified against the installed driver). A
+#: half-open (firewall-dropped) socket would otherwise block until TCP
+#: retransmission gives up - minutes - stalling the lane (NFR-1). The
+#: bound is 2 s, NOT a free parameter: BR AC-1 requires the swap to
+#: cost < 5 s, and the probe wait is the swap's worst-case component -
+#: 10 s would breach AC-1 by construction (Review B-003 Finding 1).
+#: A healthy probe is single-digit ms, so 2 s is still ~100x patience
+#: over need; it only ever fires on a corpse.
+PROBE_TIMEOUT_MS = 2_000
+
+PROBE_SQL = "SELECT 1 FROM DUAL"
+
+
+def make_liveness_probe(
+    timeout_ms: int = PROBE_TIMEOUT_MS,
+) -> Callable[[Any], None]:
+    """Build the one-arg liveness probe for ONE lane's session.
+
+    probe(conn): set conn.call_timeout to the bound (driver unit:
+    milliseconds), run PROBE_SQL, restore the original call_timeout
+    (0 by driver default) before returning - the bound NEVER leaks into
+    the fetch path (DD-002: giants are unbounded by design). Any
+    exception (dead socket, DPY-4011, timeout) propagates: the probe's
+    raise IS the dead verdict; FolderSession.ensure_fresh swaps.
+    """
+
+    def probe(conn: Any) -> None:
+        original = conn.call_timeout
+        conn.call_timeout = timeout_ms
+        try:
+            cursor = conn.cursor()
+            try:
+                cursor.execute(PROBE_SQL)
+                cursor.fetchone()
+            finally:
+                cursor.close()
+        finally:
+            # Restore FIRST, then let any probe exception propagate: the
+            # restore must never be skipped by the verdict path.
+            conn.call_timeout = original
+
+    return probe
+
+
+def liveness_probe_factory(
+    timeout_ms: int = PROBE_TIMEOUT_MS,
+) -> Callable[[], Callable[[Any], None]]:
+    """Zero-arg factory matching run_folder_tables' probe_factory seam.
+
+    Called once per lane worker. The probe is stateless (the connection
+    arrives as its argument - Review B-002 Finding 1), so one closure
+    serves every lane; the per-call shape keeps the seam honest and the
+    timeout tunable per connector family later.
+    """
+    probe = make_liveness_probe(timeout_ms)
+
+    def _factory() -> Callable[[Any], None]:
+        return probe
+
+    return _factory
+
+
 # connect
 @contextmanager
-def connect(cfg: dict, connection_name: str, expire_time: int | None = None):
+def connect(cfg: dict[str, Any], connection_name: str, expire_time: int | None = None):
     """
     Yield an open Oracle connection; always closed on exit.
     with connect(cfg, "ora_db") as conn:
@@ -153,6 +228,16 @@ def connect(cfg: dict, connection_name: str, expire_time: int | None = None):
     try:
         yield conn
     finally:
+        # T-004 (DD-004): BOUNDED close. A close on a firewall-killed
+        # socket must not hang the lane worker: call_timeout bounds any
+        # round trip the close makes; FolderSession.reset()'s documented
+        # best-effort swallow owns the raise, and the stale handle is
+        # dereferenced by the single-slot reopen. Same bound as the probe
+        # (DD-004: "the same temporary call_timeout bounding").
+        try:
+            conn.call_timeout = PROBE_TIMEOUT_MS
+        except Exception as exc:  # noqa: BLE001 - a corpse may refuse even an attribute set; close() below is the story
+            log.debug("bounding the close failed (ignored): %s", exc)
         conn.close()
 
 

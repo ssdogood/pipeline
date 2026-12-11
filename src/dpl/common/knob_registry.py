@@ -166,6 +166,27 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
             "description": "Oracle expire_time probe interval in minutes; "
             "below the firewall idle timeout",
         },
+        # T-004 (DD-003): session-survival knobs. Both optional; the
+        # deployed settings files stay byte-identical (code defaults
+        # apply when absent) so the A/B legs differ by code only.
+        "session_idle_recycle_minutes": {
+            "type": int,
+            "required": False,
+            "default": 5,
+            "min": 0,  # 0 = unbounded sentinel (DD-003); otherwise >= 1
+            "description": "close+reopen a lane's session when its "
+            "measured idle gap before a new table exceeds this many "
+            "minutes (0 = never recycle on idle)",
+        },
+        "session_liveness_probe": {
+            "type": bool,
+            "required": False,
+            "default": True,
+            "description": "pre-fetch liveness probe safety net "
+            "(read-only SQL on the EXISTING session - never a network/"
+            "ICMP ping); false when corporate DB policy constrains "
+            "probe-shaped SQL; idle-recycle keeps working without it",
+        },
     },
     "pause": {
         "stale_days": {
