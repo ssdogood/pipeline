@@ -163,4 +163,10 @@ strict = [
     # born strict (new test files join the zone per the ratchet rule).
     "tests/unit/connectors/test_oracle_probe.py",
     "tests/unit/stg/lib/test_oracle_to_stg_wiring.py",
+    # T-005 Batch A (C1-CONF-002): the release-classifier regression
+    # home is born strict (new test file joins the zone per the ratchet
+    # rule, 2026-11-25 convention). scripts/build_release.py itself is a
+    # MODIFIED legacy script, not a new module - it migrates with the
+    # scripts/ tree in a future ratchet pass, not inside a findings batch.
+    "tests/unit/scripts/test_build_release_classifier.py",
 ]
