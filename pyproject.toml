@@ -68,6 +68,13 @@ filterwarnings = [
     "ignore::DeprecationWarning:ldap3.*",
 ]
 
+# C1-TEST-003 (owner ruling 2026-12-12): the coverage ratchet floor.
+# Total coverage may never silently drop below this; the floor ratchets
+# UP each cycle (baseline 88 = the integer current coverage as at 2026-12-12; total is 88.91%). New files must show
+# 100% coverage at gate time (Coding-Standards §12).
+[tool.coverage.report]
+fail_under = 88
+
 [tool.ruff.lint]
 ignore = [
     # TRY004: ValueError is deliberate here (wrapper incident 2026-11-05,
@@ -163,4 +170,23 @@ strict = [
     # born strict (new test files join the zone per the ratchet rule).
     "tests/unit/connectors/test_oracle_probe.py",
     "tests/unit/stg/lib/test_oracle_to_stg_wiring.py",
+    # T-005 Batch A (C1-CONF-002): the release-classifier regression
+    # home is born strict (new test file joins the zone per the ratchet
+    # rule, 2026-11-25 convention). scripts/build_release.py itself is a
+    # MODIFIED legacy script, not a new module - it migrates with the
+    # scripts/ tree in a future ratchet pass, not inside a findings batch.
+    "tests/unit/scripts/test_build_release_classifier.py",
+    # T-005 Batch C (C1-HEALTH-003/010/005): the repo-wide grep gates
+    # (stale invocation hints + peek_/poke_/forge_ seam usage) are born
+    # strict (new test file, ratchet rule). NOTE for the merges: batch-a
+    # carries its own strict-list entry (test_build_release_classifier.py)
+    # in the same region - keep BOTH when the branches land on main.
+    "tests/unit/test_repo_grep_gates.py",
+    # T-005 Batch D (C1-TEST-004/005): the wrapper-entry smoke home and
+    # the compare-runs CLI home are born strict (new test files, ratchet
+    # rule). NOTE for the merges: batch-a (test_build_release_classifier)
+    # and batch-c (test_repo_grep_gates) carry their own entries in this
+    # same region - keep ALL of them when the branches land on main.
+    "tests/unit/test_wrapper_main_smoke.py",
+    "tests/unit/ops/one_time/test_compare_runs.py",
 ]

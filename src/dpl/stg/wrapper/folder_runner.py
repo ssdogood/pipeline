@@ -1,4 +1,4 @@
-# dpl/lib/folder_runner.py
+# dpl/stg/wrapper/folder_runner.py
 """Bounded-concurrency folder scheduler for parallel extraction.
 
 Phase 3 of the parallel-extraction design (design v3, LOCKED).

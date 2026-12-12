@@ -5,15 +5,14 @@ Home of the pass_mgr vault providers and the staging parquet key bin
 transit config files, logs, or paths (Coding-Standards §9).
 
 Import spell after T-002 B-005: ``from dpl import secrets as pass_mgr``
-(formerly ``from dpl import secrets as pass_mgr``) — API unchanged.
+(formerly top-level ``import pass_mgr`` - the B-005 relocation).
 
----
 pass_mgr - the single authority for retrieving secrets by name.
 
 Public surface:
 
-    import pass_mgr
-    pass_mgr.init(env_folder)                    # once, at startup
+    from dpl import secrets as pass_mgr
+    pass_mgr.init(pass_mgr_yaml)                   # once, at startup
     value = pass_mgr.get_secret("oracle.stg_pass")
 
 Callers (connectors) pass a secret NAME and nothing else. They know no

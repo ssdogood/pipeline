@@ -1,4 +1,4 @@
-# dpl/extractors/oracle_to_stg.py
+# dpl/stg/extractors/oracle_to_stg.py
 """Oracle ETL extractor - glue between oracle_connect, writer, and manifests.
 
 Usage:
@@ -228,7 +228,7 @@ def _declared_schema_for(
     if entry is None:
         raise ValueError(
             f"table '{key}' not in schema master - run: "
-            f"python -m lib.generate_schemas --force"
+            f"python -m dpl.stg.lib.generate_schemas --force"
         )
     # dict preserves the CSV row order == source column order == cursor order
     return {col: resolve_dtype(dt) for col, dt in entry["columns"].items()}
@@ -833,11 +833,14 @@ def extract_folder(
                 "failed",
                 error=oc["error"],
                 anchor_date=anchor_date,
-                verification_passed=(
-                    False
-                    if "post-publish verification failed" in (oc["error"] or "")
-                    else None
-                ),
+                # C1-HEALTH-006 remainder (Gate-1): the dead substring
+                # check is gone - T-003 changed the writer's message, so
+                # "post-publish verification failed" is produced by NOTHING
+                # and the check could never match. Verification failure =
+                # nothing published = NULL (the legal DB value for "nothing
+                # published"); retry classification is TYPE-based now
+                # (classify_session_error via StorageVerificationError).
+                verification_passed=None,
             )
         stats["attempts"] = oc["attempts"]
         results.append(stats)

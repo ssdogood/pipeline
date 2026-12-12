@@ -1,4 +1,4 @@
-# dpl/lib/extraction_config.py
+# dpl/stg/lib/extraction_config.py
 """Extraction concurrency knobs: validation, serial groups, run plan.
 
 Phase 1 of the parallel-extraction design (design v3, LOCKED). This module
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import os
 import re
 
 from dpl.logging import get_run_logger
@@ -180,6 +181,103 @@ def validate_global_extraction(settings: dict) -> dict:
     }
 
 
+# --------------------------------------------- C1-PERF-001: memory ---
+_MEMORY_UNITS = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
+
+
+def parse_memory_limit_bytes(text: object) -> int | None:
+    """Parse a DuckDB-style memory limit into bytes.
+
+    "10GB" / "512 MB" / "1073741824" -> bytes; DuckDB scopes GB as
+    binary (1024^3), so the parser matches. None when the value does
+    not parse - callers skip the worst-case check rather than guess.
+    """
+    if not isinstance(text, str):
+        return None
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([A-Za-z]*)\s*", text)
+    if not m:
+        return None
+    number, unit = m.group(1), m.group(2).upper()
+    if unit == "":
+        return int(float(number))
+    mult = _MEMORY_UNITS.get(unit)
+    if mult is None:
+        return None
+    return int(float(number) * mult)
+
+
+def total_system_memory_bytes() -> int | None:
+    """Best-effort total physical memory; None when the platform hides it.
+
+    POSIX: sysconf(SC_PHYS_PAGES) x SC_PAGE_SIZE. Windows: the ctypes
+    GlobalMemoryStatusEx path. Anything else (or any failure) -> None,
+    and the caller skips the worst-case check instead of guessing.
+    """
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError, AttributeError):
+        pass
+    try:
+        import ctypes
+
+        class _MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = _MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        # windll is Windows-only; on POSIX it is absent (getattr keeps the
+        # checkers quiet on every platform) and the path returns None.
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None and windll.kernel32.GlobalMemoryStatusEx(
+            ctypes.byref(status)
+        ):
+            return int(status.ullTotalPhys)
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def duckdb_memory_worst_case_warning(
+    memory_limit: object, worst_case_sessions: int
+) -> str | None:
+    """C1-PERF-001: the AGGREGATE is what infrastructure feels, not the knob.
+
+    DuckDB scopes memory_limit PER CONNECTION (per session), so the
+    worst-case aggregate is memory_limit x worst_case_sessions - the
+    plan's hard ceiling (max_parallel_connections x table_concurrency,
+    printed by --dry-run). Returns the warning text when that product
+    exceeds ~50% of total system memory; None when either side is
+    unknown (unparseable limit, hidden platform memory) or within
+    budget. A warning, never a refusal: the ceiling is the operator's
+    to weigh.
+    """
+    limit = parse_memory_limit_bytes(memory_limit)
+    total = total_system_memory_bytes()
+    if limit is None or total is None or worst_case_sessions <= 0:
+        return None
+    product = limit * worst_case_sessions
+    if product > total // 2:
+        return (
+            f"duckdb.memory_limit={limit} x worst_case_sessions="
+            f"{worst_case_sessions} = {product / 1024**3:.1f} GiB "
+            f"aggregate - over ~50% of the {total / 1024**3:.1f} GiB "
+            "system memory. memory_limit is PER CONNECTION: the aggregate, "
+            "not the knob, is what infrastructure feels. Lower "
+            "memory_limit, max_parallel_connections, or table_concurrency."
+        )
+    return None
+
+
 # ------------------------------------------------------------ connections ---
 def _table_concurrency(value: object, ctx: str) -> int:
     """table_concurrency must be an int 1 or 2 - a HARD session ceiling.
@@ -306,12 +404,7 @@ def format_schedule_visibility(conns: dict[str, dict], plan_date: dt.date) -> li
     block: schedule says WHEN, as_of says HOW FAR BACK - and dry-run
     shows due-set, not coverage math.
     """
-    import datetime as dt_
-    import textwrap
-
     from dpl.common import schedule as schedule_mod
-
-    del dt_, textwrap  # placeholders dropped; only schedule_mod needed
 
     due: list[str] = []
     not_due: list[str] = []

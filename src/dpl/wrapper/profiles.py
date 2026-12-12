@@ -1,4 +1,4 @@
-# wrapper/profiles.py
+# dpl/wrapper/profiles.py
 """Profile resolution: wrapper.yaml -> ordered step list. Mapping only.
 
 If a profile ever needs logic an extractor doesn't expose, the logic

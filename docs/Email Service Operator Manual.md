@@ -1,6 +1,6 @@
 # dpl Email Service — Operator Manual
 
-Version 0.2.0 · November 2026
+Version 0.3.0 · December 2026
 
 For operators of the dpl data pipeline. Written in plain language: every
 command is copy-pasteable, every setting is explained with its rule and
@@ -12,10 +12,11 @@ enforced by the code and pinned by tests.
 ## 1. What the email service is
 
 The email service sends operational mail about pipeline runs: failure
-alerts, completion notices, start notices. It is a library inside the
-pipeline (`dpl.email`), called by the wrapper at three
-well-defined moments of every run. It is **not** a general-purpose mail
-tool: it sends only the events configured in `config/email_service.yaml`,
+alerts, completion notices, start notices, and two conditional digest
+reports (stale pauses; missed schedule days). It is a library inside the
+pipeline (`dpl.email`), called by the wrapper at well-defined moments of
+every run. It is **not** a general-purpose mail
+tool: it sends only the events configured in `config/<env>/email/email_service.yaml`,
 to the recipients configured there, and it refuses to send anything a
 config author did not explicitly set up.
 
@@ -43,7 +44,7 @@ All modules live in `src/dpl/email/`:
 | Module | Responsibility |
 |---|---|
 | `api.py` | The single entry point `send_email(caller, data=..., run_id=..., config_path=..., db_path=...)`, re-exported from the package `__init__`. Load-or-send errors become structured results here. |
-| `config.py` | Loads and validates `config/email_service.yaml`. Collects *all* errors before failing. Enforces protected callers. |
+| `config.py` | Loads and validates `config/<env>/email/email_service.yaml`. Collects *all* errors before failing. Enforces protected callers. |
 | `mask.py` | Masks recipient addresses (first four characters and last four survive) and renders templates: `${placeholder}` substitution, reserved stamping, escaping in HTML. |
 | `template.py` | Reads `.txt` / `.html` template files, extracts required placeholders. |
 | `composer.py` | Builds the MIME message: multipart/alternative when an HTML twin is used, attachments, dry-run outbox writer. |
@@ -53,13 +54,14 @@ All modules live in `src/dpl/email/`:
 
 Supporting files elsewhere:
 
-- `config/email_service.yaml` — the whole operator surface (server, gates, callers).
-- `config/smtp/smtp.yaml` — *not read by the email service*. It is a
+- `config/<env>/email/email_service.yaml` — the whole operator surface (server, gates, callers).
+- `config/<env>/email/smtp.yaml` — *not read by the email service*. It is a
   pseudo-connection file consumed only by the vault scanner, so the
   scanner knows a secret named `smtp.password.secret` must exist
   (see §8).
 - `config/email_templates/` — one `.txt` (and optionally one `.html`)
-  per caller: `selftest`, `run_started`, `run_completed`, `run_failed`.
+  per caller: `selftest`, `run_started`, `run_completed`, `run_failed`,
+  `pause_stale`, `schedule_missed`, `storage_export`.
 - `tests/email_acceptance.py` — offline acceptance harness (§13).
 - `tests/integration/test_email_live.py` — the live relay drill (§13).
 
@@ -87,13 +89,15 @@ Supporting files elsewhere:
 7. One `email_sends` row is written either way — sent, failed, skipped,
    or composed-dry.
 
-## 4. The three events and their tiers
+## 4. The five run events and their tiers
 
 | Event | Tier | When it fires | Default state | Can be disabled? |
 |---|---|---|---|---|
 | `run_failed` | 1 — always-on | Once, on any non-zero exit after start | enabled | **No.** `enabled: false` on `run_failed` is rejected at config load. |
 | `run_completed` | 2 — opt-in | Once, on clean exit (exit 0) | enabled | Yes |
 | `run_started` | Tier 3 — dormant-by-default | Once, at run_id creation | enabled | Yes |
+| `pause_stale` | digest report | Once per run, ONLY when stale pauses exist at the threshold | fires when non-empty | Yes (caller gate) |
+| `schedule_missed` | digest report | Once per run, ONLY when any folder missed scheduled day(s) | fires when non-empty | Yes (caller gate) |
 
 The tier system is a **mail budget doctrine**: one caller per event,
 commented in the YAML with its tier and budget. Tier 1 mail arrives even
@@ -109,6 +113,8 @@ Data keys each event receives (supplied by the wrapper, available as
 - `run_started`: `run_id`, `profile`, `tables`
 - `run_completed`: `run_id`, `profile`, `pipes`, `status`
 - `run_failed`: `run_id`, `profile`, `status`, `exit_code`, `failed_pipes`
+- `pause_stale`: `run_id`, `stale_threshold`, `stale_count`, `stale_lines`
+- `schedule_missed`: `run_id`, `missed_count`, `missed_folders`, `missed_lines`
 
 `run_id` is the join key: the same identifier that names the landing/runs
 directories and the history rows for that execution.
@@ -127,13 +133,13 @@ Top level (`email:`):
 
 | Key | Rule | Meaning |
 |---|---|---|
-| `host` | required, string | Relay hostname. Ships as CHANGE-ME. |
+| `host` | required, string | Relay hostname. The `_example` starter ships `smtp.invalid` (intentionally unreachable — dry-run only). |
 | `port` | required, integer 1–65535 | Ships 465. Defaults per mode exist (ssl→465, starttls→587, plain→25) but the key is validated if present. |
 | `mode` | one of `ssl` \| `starttls` \| `plain` | `plain` is opt-in and **warns on every send** — the warning is doctrine, not noise: an unencrypted submission is a deliberate, visible decision. |
 | `auth.scheme` | `basic` \| `none` | `none`: no username, no refs — anything else on the auth block is rejected. `basic`: needs `password_ref`, plus exactly one of `username` (literal) or `username_ref` (vault) — never both. |
 | `auth.username` | string | Public identity. A literal is acceptable *because it is public*: knowing the username gains an attacker nothing without the password. |
 | `auth.password_ref` | vault reference | Mandatory under `basic`. The password itself never enters this file — a literal `password:` key is a loud load error. |
-| `sender` | required, valid address | The From address. Ships as CHANGE-ME. |
+| `sender` | required, valid address | The From address. The `_example` starter ships `dpl-pipeline@invalid`. |
 | `allow_html` | bool | Global capability ceiling for HTML mail. Both this AND the caller's `use_html` must be true for HTML; otherwise plain. |
 | `allow_bcc` | bool, default false | Capability gate. BCC entries on any caller are rejected while false. |
 | `allowed_recipient_domains` | list | `[]` = any domain. Non-empty restricts every To/CC/BCC address to those domains — a typo-protection guard, since `ops@yourdomain.org` should never silently mail `ops@yourdomain.com`. |
@@ -208,7 +214,7 @@ The rule: **the username may be public, the password is sacred.**
   design** — the file must never become a place where a password
   accidentally accumulates.
 - The vault slot for the SMTP password is registered for the scanner by
-  `config/smtp/smtp.yaml`, a pseudo-connection entry. This file is
+  `config/<env>/email/smtp.yaml`, a pseudo-connection entry. This file is
   consumed only by `./vault.sh scan` — the email service never reads
   it. **Do not delete or comment out its entry** even when auth is
   `none`: the scanner would stop registering the slot, pruning it from
@@ -219,8 +225,8 @@ The rule: **the username may be public, the password is sacred.**
 **Auth modes in practice:**
 
 - Authenticated relay (`basic`): the password enters the vault via the
-  masked prompt during `./vault.sh scan <env>`; the scanner discovers
-  the need from `config/smtp/smtp.yaml`. At send time the transport
+  masked prompt during `./vault.sh scan`; the scanner discovers
+  the need from `config/<env>/email/smtp.yaml`. At send time the transport
   fetches it by ref through `pass_mgr`. A vault outage is classified as
   internal (not an auth failure) and never crashes the run.
 - Unauthenticated internal relay (`none`): no username, no refs, no
@@ -228,6 +234,8 @@ The rule: **the username may be public, the password is sacred.**
   many site relays (submission trusted by network location). With
   `mode: plain` on port 25, every send logs the unencrypted-connection
   WARNING — accepted trade on an internal LAN, kept visible on purpose.
+  Owner decision 2026-12-12: accepted risk — no config gate; the per-send
+  WARNING is the control.
 
 ## 9. Dry-run and the outbox
 
@@ -295,13 +303,13 @@ eyes before the next live window.
 1. Confirm InfoSec/deployment approvals. The live relay drill is a
    **deployment-time activity by design** — offline certification cannot
    cover a site-specific relay.
-2. Fill the real values in `config/email_service.yaml`:
+2. Fill the real values in `config/<env>/email/email_service.yaml`:
    - `host`, `port`, `mode` (ssl+465 recommended; starttls+587; plain+25
      only with the WARNING doctrine consciously accepted)
    - `auth.scheme` (+ `username`/`password_ref`, or `none`)
    - `sender`
    - every caller's `to:` recipients
-3. If `basic`: run `./vault.sh scan <env>` first and type the password
+3. If `basic`: run `./vault.sh scan` first and type the password
    at the masked prompt.
 4. Keep `dry_run: true` and run one full pipeline execution; open the
    `.eml` files in the outbox and verify rendering (especially HTML
@@ -313,7 +321,8 @@ eyes before the next live window.
 6. Run a real `python -m dpl.wrapper.run` and confirm the inbox receives the
    tier mail; verify the `email_sends` rows join to the run via
    `run_id` (queries in §11).
-7. The shipped git config stays the **CHANGE-ME starter**: real relay
+7. The shipped starter config stays **placeholder-only** (`smtp.invalid`
+   / `@invalid` in `config/_example/`): real relay
    hostnames and internal addresses are per-machine edits, deliberately
    never committed — the release bundle and repo history stay free of
    internal infrastructure details.
@@ -345,7 +354,7 @@ progress and is stamped (canonical UTC-Z) on every terminal outcome,
 including failures — a send stuck with NULL `finished_at` across restarts
 is itself a diagnostic. All timestamps everywhere (DB, email bodies, log
 asctime) are ISO-8601 UTC with literal `Z`, no fractional seconds;
-`scripts/check_timestamps.py` verifies the DB read-only (exit 0 clean /
+`src/dpl/ops/operational/check_timestamps.py` verifies the DB read-only (exit 0 clean /
 2 violations found / 3 cannot check) and should be run after any
 suspicion of timestamp trouble.
 
@@ -421,14 +430,16 @@ truth; the inbox is a downstream consequence.
 
 ## 15. Testing and the safety net
 
-The offline suite carries 151 email-focused tests across seven files
-(api, compose, config, mask/template, transport, timefmt, logger-UTC),
-plus run-notify and timestamp-verifier tests — the service cannot ship
+The offline suite carries 217 email-focused tests across eight files
+(api, compose, config, mask/template, transport, unit, park/drain,
+run-notify), plus timestamp-verifier tests — the service cannot ship
 with a regression its suite catches. Integration tests (live drill, LDAP,
-Oracle) are deselected by default (`pytest` runs `-m 'not integration'`);
-the current precondition is **351 passed, 7 deselected**. The receiver's
-test kit runs the same suites (Fernet-only vault) ones: GREEN
-(FERNET-ONLY), 326 passed, 25 skipped.
+Oracle) are deselected by default (`pytest` runs `-m 'not integration'`).
+Counts are pinned, not chased: as at main @ `e7d63be` (2026-12-11) the
+full offline suite was **1163 passed**; this line is the only place
+snapshot counts are recorded, so every cycle refreshes exactly one line.
+The receiver's test kit runs the same suites (Fernet-only vault); clean-
+room certification requires the honest FERNET-ONLY GREEN.
 
 Known, accepted imperfections: the package docstring's quick-start
 signature lags the real one (the real one is §2's); one deliberate
@@ -451,3 +462,7 @@ pyrefly warning guards the never-raises boundary; priority mail headers
 
 *End of manual. Corrections belong in this file's own history: if
 behavior and text disagree, the code wins — and the text gets fixed.*
+
+*Verified against main @ `e7d63be` · 2026-12-11 — refresh: the five run
+events, the environment-folder config paths, the current vault surface,
+structure-not-name test claims.*

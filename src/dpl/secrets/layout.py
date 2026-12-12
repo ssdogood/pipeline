@@ -24,7 +24,7 @@ def validate_secrets_layout() -> None:
     Passwords live ONLY in the vaults. Hidden files (macOS .DS_Store,
     the tool's transient .tmp files) are ignored; everything else that
     is not the two vault files, a PT-048 staging-key bin
-    (stg_keys-<env>.bin), or backups//logs/ raises, naming the
+    (stg_keys-<env>.bin), or backups/ or logs/ raises, naming the
     offenders. Raises ValueError; called by the extractors at startup.
     """
     if not SECRET_DIR.is_dir():

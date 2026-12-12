@@ -368,8 +368,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"history update failed: {exc}", file=sys.stderr)
         return 2
 
-    # exit codes align with the wrapper contract: 2 = history failure
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

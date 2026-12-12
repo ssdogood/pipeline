@@ -30,25 +30,96 @@ TWO PROJECT FIXTURES (choose deliberately):
 
 from __future__ import annotations
 
+import atexit
 import datetime
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 import yaml
 
+# --- C1-TEST-001: the hermetic home (set BEFORE any dpl import) -------------
+# dpl modules resolve the project root at IMPORT time (env/loader.py,
+# vault_ops.py, logging/core.py), so DPL_HOME must already be the seed by
+# the time the first test module is collected - conftest is imported
+# first, and this block runs at conftest import, before the dpl imports
+# below.
+
+#: The repo that CONTAINS this file - the harness's own anchor. The test
+#: harness must never depend on the environment under test, so it anchors
+#: by module location; the CODE under test anchors by DPL_HOME (the seed).
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: Machine-steerable env vars that could leak host state into the suite.
+_MACHINE_ENV_VARS = ("DPL_SETTINGS", "DPL_LOG_DIR", "DPL_HISTORY_DB")
+
+
+def _seed_hermetic_home() -> Path:
+    """Throwaway session tree mirroring the repo's TRACKED config shape.
+
+    resolve_environment() refuses when the declared env folder is missing
+    and tells the operator to copy config/_templates/ to it - the seed
+    does exactly that, plus the tracked template/example/template-mail
+    trees the parity suites read and a parseable pyproject.toml (the CLI
+    version-lookup tests read one). Everything here is throwaway: atexit
+    removes it and no test ever writes the machine's real tree.
+    """
+    root = Path(tempfile.mkdtemp(prefix="dpl-hermetic-home-"))
+    cfg = root / "config"
+    cfg.mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (cfg / "environment.yaml").write_text(
+        "environment: development\n", encoding="utf-8"
+    )
+    for name in ("_templates", "_example", "email_templates"):
+        shutil.copytree(_REPO_ROOT / "config" / name, cfg / name)
+    # the shape resolve_environment()'s own error message commands
+    shutil.copytree(cfg / "_templates", cfg / "development")
+    shutil.copy2(_REPO_ROOT / "config" / "logging.yaml", cfg / "logging.yaml")
+    # the CLI/registry introspection tests read source files through
+    # PROJECT_ROOT (env-driven); the seed carries the source tree too
+    shutil.copytree(
+        _REPO_ROOT / "src", root / "src", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    for sub in ("secrets", "logs", "data"):
+        (root / sub).mkdir()
+    return root
+
+
+_HERMETIC_HOME = _seed_hermetic_home()
+os.environ["DPL_HOME"] = str(_HERMETIC_HOME)
+for _var in _MACHINE_ENV_VARS:
+    os.environ.pop(_var, None)
+atexit.register(shutil.rmtree, _HERMETIC_HOME, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """C1-TEST-001: re-pin DPL_HOME around EVERY test and keep the
+    machine-steerable settings-path env vars absent - a test that leaks
+    os.environ changes cannot poison the next one, and the machine's
+    environment can never reach the gate. Tests that build their own
+    world monkeypatch per-test as they already do (restored after)."""
+    monkeypatch.setenv("DPL_HOME", str(_HERMETIC_HOME))
+    for _var in _MACHINE_ENV_VARS:
+        monkeypatch.delenv(_var, raising=False)
+
+
 # --- make the real pass_mgr importable -------------------------------------
 # The module lives at src/dpl/secrets/. For the module name to be
 # 'pass_mgr', the directory DIRECTLY CONTAINING it must be on sys.path.
-# Marker-based root (CR-002, T-002 B-013): depth anchors broke at every
-# move; get_project_root() walks up for pyproject.toml + config/.
-from dpl.common.paths import get_project_root
-
-PROJECT_ROOT = get_project_root()
-
 from dpl.secrets import reset as _reset_pass_mgr
+
+#: Harness anchor: the repo that contains tests/ (module location - stable
+#: across moves, never the environment under test).
+PROJECT_ROOT = _REPO_ROOT
 
 # Binaries live in the real bin/, with their exact upstream release names.
 BIN_DIR = PROJECT_ROOT / "bin"

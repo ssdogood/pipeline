@@ -1,4 +1,4 @@
-# dpl/lib/schema_dispatch.py
+# dpl/stg/lib/schema_dispatch.py
 """Operator-declared schema ownership and the per-pipe dispatch matrix.
 
 PT-034 doctrine, encoded in one place so no caller re-implements it:

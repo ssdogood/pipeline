@@ -43,7 +43,7 @@ import yaml
 
 from dpl.common.paths import get_project_root
 
-# lib/ is one directory below the project root
+# get_project_root() derives the repo root from the package location - not from path depth.
 PROJECT_ROOT = get_project_root()
 LOG_DIR = Path(os.environ.get("DPL_LOG_DIR", PROJECT_ROOT / "logs"))
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "logging.yaml"
@@ -97,7 +97,10 @@ def _default_config() -> dict:
         "handlers": {
             "console": {
                 "class": "logging.StreamHandler",
-                "level": "INFO",
+                # C1-CONF-006 ≡ C1-SEC-002: the fallback must mirror the
+                # deployed config/logging.yaml (console WARNING) - one
+                # level, pinned by test_logger_utc.py's parity test.
+                "level": "WARNING",
                 "formatter": "standard",
                 "stream": "ext://sys.stdout",
             },

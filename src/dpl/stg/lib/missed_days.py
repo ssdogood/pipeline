@@ -1,4 +1,4 @@
-# dpl/lib/missed_days.py
+# dpl/stg/lib/missed_days.py
 """PT-032 B7: missed-scheduled-day detection - pure core, thin history read.
 
 For every connection WITH a schedule block, compares the days that

@@ -1,4 +1,4 @@
-# lib/write_parquet.py
+# dpl/stg/lib/write_parquet.py
 """Parquet writer: DuckDB staging, cleansing, sorting — dpl.storage publish.
 
 Adapter architecture (T-003 B-006, DD-005 "thin adapter"):

@@ -7,6 +7,10 @@ Doctrine (locked in design, 2026-11):
     the release tree. Everything not explicitly listed is excluded.
     The dry-run makes every exclusion visible, because a filter you
     cannot see is a filter you cannot trust.
+  * LIVE ENV FOLDERS NEVER SHIP: config/development|test|production are
+    machine-local (the exact set .gitignore protects, PT-040 4a). The
+    classifier denies them and the staging re-verifier braces the same
+    rule (C1-CONF-002).
   * NO hidden file ships at any depth (belt: the classifier denies
     them; braces: the staging verifier re-checks every staged file).
   * TEST CODE NEVER SHIPS TO PRODUCTION. tests/ AND the green
@@ -64,6 +68,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 #: Directories copied RECURSIVELY - every file inside ships.
 WHOLE_DIR_ALLOWLIST = ("config", "docs", "scripts")
+
+#: Live-environment folders are machine-local (PT-040 4a): .gitignore
+#: protects exactly these three, and they carry THIS machine's real
+#: hostnames/recipients/vault-config pointers. A bundle must never ship
+#: what the VCS protects (C1-CONF-002). The rule lives in classify() -
+#: the ONE decision function - so the staging copy and the staging
+#: re-verifier share it by construction.
+LIVE_ENV_FOLDERS = frozenset(("development", "test", "production"))
 
 #: Root-level files that ship. NOTE: run_offline_tests.* live in the
 #: TEST KIT, not here - certification is test tooling.
@@ -302,6 +314,9 @@ def classify(rel: Path) -> tuple[bool, str]:
         return False, "bytecode/cache (hygiene)"
     if any(part.startswith(".") for part in parts):
         return False, "hidden entry at any depth (default-deny)"
+
+    if top == "config" and len(parts) >= 2 and parts[1] in LIVE_ENV_FOLDERS:
+        return False, "live env folder (machine-local; mirrors .gitignore)"
 
     if top in WHOLE_DIR_ALLOWLIST:
         return True, f"{top}/ (recursive allowlist)"
@@ -753,6 +768,14 @@ def dry_run(project_root: Path, verbose: bool) -> None:
         if verbose:
             for rel, _inc, reason in denied:
                 print(f"      {rel.as_posix()}  ({reason})")
+        else:
+            # Denials are inventory too: group by reason so every exclusion
+            # rule is visible by default (C1-CONF-002 visibility half).
+            deny_groups: dict[str, int] = {}
+            for _rel, _inc, reason in denied:
+                deny_groups[reason] = deny_groups.get(reason, 0) + 1
+            for reason in sorted(deny_groups):
+                print(f"  [{reason}] x{deny_groups[reason]}")
         print()
 
     print("dpl release bundle - DRY RUN (nothing is written)")

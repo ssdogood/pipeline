@@ -1,4 +1,4 @@
-# dpl/extractors/ad_to_stg.py
+# dpl/stg/extractors/ad_to_stg.py
 """Active Directory extractor - glue between ldap_connect, writer, and manifests.
 
 Usage:
@@ -87,8 +87,8 @@ __func_msg__ = {
 
 log = get_run_logger("dpl.ad_to_stg")
 
-CONFIG_FILE = "config/<env>/stg/ad_to_stg.yaml"
-SETTINGS_FILE = "config/settings.laptop.yaml"
+CONFIG_FILE = "<env-folder>/stg/ad_to_stg.yaml"
+SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
@@ -915,11 +915,14 @@ def extract_folder(
                 "failed",
                 error=oc["error"],
                 anchor_date=anchor_date,
-                verification_passed=(
-                    False
-                    if "post-publish verification failed" in (oc["error"] or "")
-                    else None
-                ),
+                # C1-HEALTH-006 remainder (Gate-1): the dead substring
+                # check is gone - T-003 changed the writer's message, so
+                # "post-publish verification failed" is produced by NOTHING
+                # and the check could never match. Verification failure =
+                # nothing published = NULL (the legal DB value for "nothing
+                # published"); retry classification is TYPE-based now
+                # (classify_session_error via StorageVerificationError).
+                verification_passed=None,
             )
         stats["attempts"] = oc["attempts"]
         results.append(stats)

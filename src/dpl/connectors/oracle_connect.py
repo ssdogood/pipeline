@@ -251,7 +251,7 @@ def _column_names(cursor, lowercase: bool = True) -> list[str]:
 
 def _batch_rows(settings: dict) -> int:
     """
-    Pull the configured batch size, falling back to DEFAULT_BATCH_ROWS.
+    Pull the configured batch size, falling back to DEFAULT_BATCH_SIZE.
     """
     if settings and settings.get("polars", {}).get("batch_rows"):
         return settings["polars"]["batch_rows"]
@@ -283,7 +283,7 @@ def iter_batches(
         raise ValueError(
             "iter_batches: a declared schema is REQUIRED - Polars type "
             "inference from data is disabled by design. Regenerate with: "
-            "python -m lib.generate_schemas --force"
+            "python -m dpl.stg.lib.generate_schemas --force"
         )
     cur = conn.cursor()
     try:

@@ -1,4 +1,4 @@
-# dpl/lib/knob_registry.py
+# dpl/common/knob_registry.py
 """
 The knob registry: the single authority for every legal knob in
 settings.yaml.
@@ -107,8 +107,11 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
             "type": str,
             "required": True,
             "nonempty": True,
-            "description": "hard cap on DuckDB buffer usage per table "
-            "write, e.g. '10GB'",
+            "description": "hard cap on DuckDB buffer usage PER CONNECTION "
+            "(DuckDB scopes memory_limit per session), e.g. '10GB'. "
+            "C1-PERF-001: worst-case aggregate = memory_limit x "
+            "worst_case_sessions (the plan ceiling, printed by --dry-run); "
+            "the wrapper warns past ~50% of system RAM.",
         },
         "threads": {
             "type": int,

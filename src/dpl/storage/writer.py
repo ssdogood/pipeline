@@ -55,12 +55,9 @@ StatsBag = dict[str, Any]
 #: (naming it would leak the engine past the seam, boundary rule 10)
 SessionHandle = Any
 
-#: sample-write row cap for bytes-per-row estimation (F-3): the split
-#: sizing write touches at most this many rows instead of the whole table
-_SAMPLE_ROWS = 5_000
-
-#: floor for the sample-derived bytes-per-row (guards against the corner
-#: where a highly compressible sample makes rows_per_part explode)
+#: floor for the ordered-materialisation-derived bytes-per-row (guards
+#: against the corner where a highly compressible table makes
+#: rows_per_part explode)
 _MIN_BYTES_PER_ROW = 16
 
 #: hidden arrival-sequence column staged with every batch (F-4): the
@@ -557,17 +554,33 @@ class StorageWriter:
     def _write_parts(self, select_list: str) -> list[Path]:
         """Write {prefix}-NNNN.parquet parts into scratch (R-009).
 
-        Single part below max_part_bytes; above it, parts are sized
-        from a SAMPLE write's measured bytes-per-row (perf fix F-3,
-        T-003 rev. 3: no throwaway full write), each slice cut with
-        ORDER BY ... LIMIT/OFFSET so part contents are deterministic
-        for identical staged frames and configuration (NFR-007).
+        Single part below max_part_bytes; above it, parts are sized from
+        the ordered materialisation's measured bytes-per-row.
 
-        Deterministic slicing needs a TOTAL order: every slice's ORDER
-        BY is the caller's clause (self._order_sql, '' when unsorted)
-        plus the hidden arrival-sequence tiebreak (_sw_seq ASC). The
-        tiebreak is only in scope in the inner query - the outer
-        projection publishes the visible columns and drops it.
+        C1-PERF-002 (Gate-1; shape (a), Reviewer-delegated): the split
+        path evaluates its TOTAL order exactly ONCE. The old shape cut
+        every part with ORDER BY ... LIMIT/OFFSET against the staged
+        frame - K+1 order evaluations. Now the ordered relation is
+        materialised ONCE to a scratch file, and each part is a
+        contiguous row range (LIMIT/OFFSET) read from that already-
+        ordered file: sequential reads with row-group skipping, zero
+        re-sorts. The split reads the file per slice (K+1 sequential
+        reads) because DuckDB has no single-pass multi-file writer
+        outside COPY...PART_BY; shape (b) was rejected - duckdb>=2.0.0
+        is a floor, not a pin, and PART_BY's file-naming/order contracts
+        are version-dependent.
+
+        One recorded deviation (dispositions, 'modified'): the sample-
+        measure sizing (T-003 F-3) is folded into the ordered
+        materialisation - its file size / row count IS the bytes-per-row
+        measure, removing the sample's second order evaluation entirely
+        (exactly one, per the Gate-1 armor spec).
+
+        Part contents stay deterministic for identical staged frames +
+        configuration (NFR-007): the total order is the caller's clause
+        (self._order_sql, '' when unsorted) plus the hidden
+        arrival-sequence tiebreak (_sw_seq ASC); the tiebreak is the
+        discriminator that makes slices reproducible.
         """
         assert self._con is not None  # close() guarantees the session here
         seq_ident = _sql_ident(_SW_SEQ)
@@ -578,14 +591,6 @@ class StorageWriter:
             if self._order_sql
             else f"ORDER BY {seq_ident} ASC"
         )
-        base = f"SELECT {select_list}, {seq_ident} FROM _stage"
-
-        def slice_sql(rows: int, offset: int) -> str:
-            return (
-                f"SELECT {select_list} FROM "
-                f"({base} {order_full} LIMIT {rows} OFFSET {offset})"
-            )
-
         single = self._scratch_dir / (
             f"{self.name_prefix}-0001{self._encoder.extension}"
         )
@@ -595,42 +600,58 @@ class StorageWriter:
         if size <= self.max_part_bytes:
             return [single]
 
-        # --- split: sample-measure, then write parts once (90% target) ---
+        # --- split: materialise the TOTAL order ONCE (C1-PERF-002),
+        # size from its own bytes, then slice the ordered file ---
         single.unlink()
-
         total_rows = self._rows_staged
-        sample_rows = min(_SAMPLE_ROWS, max(1, total_rows))
-        sample = self._scratch_dir / f"_sw_sample{self._encoder.extension}"
+
+        ordered = self._scratch_dir / f"_sw_ordered{self._encoder.extension}"
+        self._copy_to_parquet(
+            self._con, f"SELECT {select_list} FROM _stage {order_full}", ordered
+        )
         try:
-            self._copy_to_parquet(self._con, slice_sql(sample_rows, 0), sample)
-            sample_size = sample.stat().st_size
-        finally:
-            sample.unlink(missing_ok=True)
-        bytes_per_row = max(sample_size / sample_rows, _MIN_BYTES_PER_ROW)
-        rows_per_part = max(1, int(self.max_part_bytes * 0.9 / bytes_per_row))
-        num_parts = max(2, -(-total_rows // rows_per_part))  # ceil
+            ordered_size = ordered.stat().st_size
+            bytes_per_row = max(ordered_size / max(1, total_rows), _MIN_BYTES_PER_ROW)
+            rows_per_part = max(1, int(self.max_part_bytes * 0.9 / bytes_per_row))
+            num_parts = max(2, -(-total_rows // rows_per_part))  # ceil
 
-        parts: list[Path] = []
-        for i in range(num_parts):
-            offset = i * rows_per_part
-            part = self._scratch_dir / (
-                f"{self.name_prefix}-{i + 1:04d}{self._encoder.extension}"
+            # encrypted read-back carries the same footer_key config the
+            # verifier uses; the key is registered on this session.
+            cfg = (
+                f"encryption_config={{footer_key: {_sql_str(self._key.label)}}}"
+                if self._key is not None
+                else ""
             )
-            self._copy_to_parquet(self._con, slice_sql(rows_per_part, offset), part)
-            parts.append(part)
+            cfg_sql = f", {cfg}" if cfg else ""
 
+            parts: list[Path] = []
+            for i in range(num_parts):
+                offset = i * rows_per_part
+                part = self._scratch_dir / (
+                    f"{self.name_prefix}-{i + 1:04d}{self._encoder.extension}"
+                )
+                self._copy_to_parquet(
+                    self._con,
+                    f"SELECT {select_list} FROM read_parquet('{ordered.as_posix()}'{cfg_sql}) "
+                    f"LIMIT {rows_per_part} OFFSET {offset}",
+                    part,
+                )
+                parts.append(part)
+        finally:
+            ordered.unlink(missing_ok=True)
         return parts
 
     def _verify_parts(self, landed: list[Path], *, expected_rows: int) -> None:
         """Lightweight mandatory read-back verification (R-006).
 
         A FRESH in-memory session (never the writer's own) re-reads every
-        part: row count (forces footer/metadata decode) + sum(hash())
-        over the first VARCHAR column (proves column-chunk ciphertext
-        decrypts). Counts must total rows_written. Any failure -> the
-        unverified artifacts are purged and StorageVerificationError is
-        raised; the destination stays clean (R-005: verified data or
-        nothing).
+        part: row count + sum(hash()) over the first VARCHAR column, in
+        ONE aggregate per part (C1-PERF-003: the part is scanned once,
+        not twice - the count forces footer/metadata decode, the hash
+        proves column-chunk ciphertext decrypts). Counts must total
+        rows_written. Any failure -> the unverified artifacts are purged
+        and StorageVerificationError is raised; the destination stays
+        clean (R-005: verified data or nothing).
         """
         verify_con = self._engine.create_session(
             scratch_dir=self._scratch_dir,
@@ -650,10 +671,6 @@ class StorageWriter:
                     else ""
                 )
                 cfg_sql = f", {cfg}" if cfg else ""
-                row = verify_con.execute(
-                    f"SELECT count(*) FROM read_parquet('{part.as_posix()}'{cfg_sql})"
-                ).fetchone()
-                total += int(row[0] if row else 0)
                 desc = verify_con.execute(
                     f"DESCRIBE SELECT * FROM read_parquet('{part.as_posix()}'{cfg_sql})"
                 ).fetchall()
@@ -662,10 +679,21 @@ class StorageWriter:
                         (r[0] for r in desc if (r[1] or "").upper() == "VARCHAR"),
                         desc[0][0],
                     )
-                    verify_con.execute(
-                        f"SELECT sum(hash({_sql_ident(first_varchar)})) "
+                    # C1-PERF-003: count + hash in ONE aggregate - the
+                    # part is scanned once, not twice (the hash still
+                    # forces the column-chunk decryption proof).
+                    row = verify_con.execute(
+                        f"SELECT count(*), sum(hash({_sql_ident(first_varchar)})) "
                         f"FROM read_parquet('{part.as_posix()}'{cfg_sql})"
                     ).fetchone()
+                    total += int(row[0] if row else 0)
+                else:
+                    # Degenerate schema-less part: count-only proof -
+                    # identical semantics to the pre-merge path.
+                    row = verify_con.execute(
+                        f"SELECT count(*) FROM read_parquet('{part.as_posix()}'{cfg_sql})"
+                    ).fetchone()
+                    total += int(row[0] if row else 0)
             if total != expected_rows:
                 raise ValueError(
                     f"row count mismatch: wrote {expected_rows}, read back {total}"

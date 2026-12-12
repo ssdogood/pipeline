@@ -3,9 +3,10 @@ rem =====================================================================
 rem  vault.bat  -  in-memory vault operations for pass_mgr
 rem                 (Windows native edition of vault.sh)
 rem
-rem  Usage:
-rem    vault list  <env>               print secret names (never values)
-rem    vault scan  <env> [--dry-run]    sync vaults to match config files
+rem  Usage (PT-040 4a - NO environment argument; discovery reads
+rem          config/environment.yaml - twin of vault.sh, C1-CONF-005):
+rem    vault list                  print secret names (never values)
+rem    vault scan  [--dry-run]     sync vaults to match config files
 rem
 rem  Policies enforced (inherited from dpl.ops.operational.vault_ops):
 rem    - decrypted plaintext exists only in memory, never written to disk

@@ -1,4 +1,4 @@
-# dpl/lib/pause_digest.py
+# dpl/common/pause_digest.py
 """PT-014 Commit 2: stale-pause digest scanning - pure, like pause.py.
 
 Collects every declared pause in one pipe-config snapshot and marks

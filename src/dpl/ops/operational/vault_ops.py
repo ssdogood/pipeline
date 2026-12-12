@@ -90,21 +90,31 @@ MAX_BACKUPS = 3
 # If the library bumps this for v2 rotation, this tool follows.
 FERNET_ENVELOPE_VERSION = 1
 
-# Ensure operational directories exist before logging starts.
-LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-
 _FINGERPRINT_KEY = secrets.token_bytes(32)
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\\-]+$")
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | [%(levelname)s] | %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE, encoding="utf-8")],
-    datefmt="%Y-%m-%dT%H:%M:%S",
-)
 logger = logging.getLogger(__name__)
+
+
+def _ensure_runtime() -> None:
+    """C1-HEALTH-013: the import-time side effects, behind an explicit call.
+
+    A module import must not mkdir or reconfigure the root logger - that
+    is the B-008b bug class (the former scripts/-era anchor silently
+    created runtime folders under src/dpl/ops/ AT IMPORT TIME). The CLI's
+    main() calls this before any logging starts; tests build their own
+    worlds and patch the path constants. The logger object itself is
+    side-effect-free and stays at module level.
+    """
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | [%(levelname)s] | %(message)s",
+        handlers=[logging.FileHandler(LOG_FILE, encoding="utf-8")],
+        datefmt="%Y-%m-%dT%H:%M:%S",
+    )
 
 
 def fingerprint(secret_name: str, value: str | None) -> str:
@@ -870,6 +880,10 @@ Options:
 
 
 def main(argv) -> int:
+    # C1-HEALTH-013: runtime dirs + logging configured HERE, at the entry
+    # point - not at import time.
+    _ensure_runtime()
+
     # T-002 B-010: unified ops stream — non-run activity logs
     # to logs/ops/ops.log in addition to console/errors.
     from dpl.logging import attach_ops_stream

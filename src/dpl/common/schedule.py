@@ -1,4 +1,4 @@
-# dpl/lib/schedule.py
+# dpl/common/schedule.py
 """Scheduled-day execution profiles: grammar, validation, due-today decider.
 
 PT-032 (design LOCKED). A connection MAY declare a `schedule:` block that

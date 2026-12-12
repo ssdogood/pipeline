@@ -6,7 +6,8 @@ first open; it happens here, idempotently:
 
     python -m dpl.ops.one_time.init_history_db [--db PATH] [--settings FILE]
 
-  - Fresh machine: creates runs, table_runs, email_sends + WAL mode.
+  - Fresh machine: creates runs, table_runs, folder_runs, email_sends
+    + WAL mode.
   - Deployed database: adds any missing tables (email_sends) without
     touching existing rows, and switches to WAL.
 
@@ -71,6 +72,18 @@ def main(argv: list[str] | None = None) -> int:
             "  v2 -> v2.1: pause columns added in place "
             "(table_runs: pause_start, pause_end, pause_reason, "
             "days_elapsed; folder_runs: tables_paused)"
+        )
+    if summary.get("upgraded_v2_2"):
+        print(
+            "  v2.1 -> v2.2: schedule/as-of columns added in place "
+            "(table_runs: table_type, coverage_kind, coverage_from, "
+            "coverage_to; folder_runs: tables_not_scheduled, as_of, "
+            "anchor_date, missed_days)"
+        )
+    if summary.get("upgraded_v2_3"):
+        print(
+            "  v2.2 -> v2.3: encryption columns added in place "
+            "(table_runs: encryption_key, verification_passed)"
         )
     print(f"  tables ensured: {', '.join(summary['tables'])}")
     return 0

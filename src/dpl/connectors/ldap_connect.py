@@ -40,7 +40,7 @@ log = get_run_logger("dpl.ldap")
 CONFIG_FILE = "<env-folder>/stg/ad_to_stg.yaml"
 PAGE_SIZE_DEFAULT = 500
 # PT-046 C3: Literal-typed so static checkers can verify the mapping
-# covers theldap3 SDK's accepted authentication literals exactly.
+# covers the ldap3 SDK's accepted authentication literals exactly.
 LdapAuthName = Literal["ntlm", "simple"]
 AUTH_MAP: dict[LdapAuthName, Literal["NTLM", "SIMPLE"]] = {
     "ntlm": NTLM,

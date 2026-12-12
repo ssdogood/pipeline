@@ -1,4 +1,4 @@
-# dpl/lib/history_db.py
+# dpl/history/history_db.py
 """
 SQLite history database - the ONLY database-touching module (ARCH-D1).
 
@@ -666,8 +666,12 @@ def fetch_last_success_by_folder(db_path: Path) -> dict[str, date]:
     missing DB, a missing table (fresh machine, init not yet run), or
     a locked file means detection has no baseline; the caller applies
     first-run grace. Extraction must never depend on history being
-    present; only the miss REPORT does. One bounded scan: folder_runs
-    is one row per manifest per day, so the retention window caps it.
+    present; only the miss REPORT does. One scan per call: folder_runs
+    holds one row per manifest per day, but rows are NEVER deleted -
+    retention decision (owner, 2026-12-12): no purge for now; an
+    archive-table plan (1-year hot window, monthly push at 12 months,
+    5-year retention) is deferred for design (J-064), so this scan grows
+    with the history. Do not call it "bounded" until an archive lands.
     """
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
