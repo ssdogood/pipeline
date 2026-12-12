@@ -11,8 +11,9 @@ more — each addition is a deliberate, reviewed decision):
   CONNECTORS                      — the connector registry (run.py consults
                                     it to discover registered pipes)
   build_plan / format_plan / validate_global_extraction /
-  validate_pipe_connections        — extraction concurrency planning and
-                                    validation (from extraction_config)
+  validate_pipe_connections / validate_dpl_table_ids — extraction
+                                    concurrency planning and validation
+                                    (from extraction_config)
   jobs_from_plan / run_jobs        — the stg-inner folder scheduler (from
                                     the stg wrapper)
 
@@ -26,6 +27,7 @@ from dpl.stg.lib.extraction_config import (
     build_plan,
     duckdb_memory_worst_case_warning,
     format_plan,
+    validate_dpl_table_ids,
     validate_global_extraction,
     validate_pipe_connections,
 )
@@ -39,6 +41,7 @@ __all__ = [
     "build_plan",
     "duckdb_memory_worst_case_warning",
     "format_plan",
+    "validate_dpl_table_ids",
     "validate_global_extraction",
     "validate_pipe_connections",
     "jobs_from_plan",

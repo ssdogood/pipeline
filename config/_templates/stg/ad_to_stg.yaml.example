@@ -44,6 +44,7 @@ ad_example:
 
   tables:
     - name: REPLACE_ME_TABLE_NAME
+      dpl_table_id: REPLACE_ME_DPL_TABLE_ID  # REQUIRED (T-006): the stable per-table identity - lowercase-first snake_case (^[a-z][a-z0-9_]*$, <=64 chars), unique across ALL registered pipes; .ready markers + history rows carry it (T6-11). Note: physical names with '-' (e.g. subd-users) map to an underscored ID (subd_users)
       connection: ad_conn
       schema: REPLACE_ME_AD_SCHEMA
       search_base: REPLACE_ME_DN

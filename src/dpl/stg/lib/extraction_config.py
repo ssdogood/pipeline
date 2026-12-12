@@ -38,7 +38,13 @@ import datetime as dt
 import math
 import os
 import re
+from collections.abc import Sequence
 
+from dpl.common.handoff import (
+    DPL_TABLE_ID_MAX_LEN,
+    DPL_TABLE_ID_PATTERN,
+    is_dpl_table_id,
+)
 from dpl.logging import get_run_logger
 
 __func_msg__ = {
@@ -345,6 +351,63 @@ def validate_pipe_connections(pipe_name: str, cfg: dict) -> dict[str, dict]:
         name: validate_connection(pipe_name, name, conn_cfg)
         for name, conn_cfg in cfg["connections"].items()
     }
+
+
+def validate_dpl_table_ids(
+    pipe_tables: Sequence[tuple[str, Sequence[object]]],
+) -> None:
+    """Validate the DPL TABLE ID contract across ALL registered pipes.
+
+    T-006 B-002 (T6-11/T6-13): every table entry of every registered
+    pipe must carry a `dpl_table_id` satisfying the frozen grammar (the
+    predicate lives in dpl/common/handoff.py - ONE rule, one home), and
+    the IDs must be UNIQUE across all pipes of the environment. This is
+    the cross-pipe namespace only the wrapper sees - the same doctrine
+    as build_plan's duplicate-folder check.
+
+    Args:
+        pipe_tables: one (pipe_name, tables) pair per registered pipe,
+            in registration order; `tables` is the pipe yaml's raw
+            tables list (may be empty).
+
+    Raises:
+        ValueError: naming pipe, table position, and the offending value
+            on the first violation (non-mapping entry, missing key,
+            grammar failure, duplicate ID). Refusal, never a guess.
+    """
+    seen: dict[str, str] = {}
+    for pipe_name, tables in pipe_tables:
+        for i, entry in enumerate(tables):
+            ctx = f"pipe '{pipe_name}' tables[{i}]"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{ctx}: table entry must be a mapping, got {entry!r}")
+            name = entry.get("name")
+            if isinstance(name, str) and name:
+                ctx = f"{ctx} '{name}'"
+            if "dpl_table_id" not in entry:
+                raise ValueError(
+                    f"{ctx}: 'dpl_table_id' is REQUIRED (T-006) - every "
+                    f"table carries the stable pipeline identity: "
+                    f"lowercase-first snake_case, max "
+                    f"{DPL_TABLE_ID_MAX_LEN} chars, unique across ALL "
+                    f"registered pipes"
+                )
+            value = entry["dpl_table_id"]
+            if not is_dpl_table_id(value):
+                raise ValueError(
+                    f"{ctx}: 'dpl_table_id' {value!r} must match "
+                    f"{DPL_TABLE_ID_PATTERN.pattern} (max "
+                    f"{DPL_TABLE_ID_MAX_LEN} chars) - lowercase-first, "
+                    f"then lowercase letters, digits, underscores"
+                )
+            first = seen.get(value)
+            if first is not None:
+                raise ValueError(
+                    f"'dpl_table_id' {value!r} is declared twice: {first} "
+                    f"and {ctx} - IDs must be unique across ALL registered "
+                    f"pipes"
+                )
+            seen[value] = ctx
 
 
 # ------------------------------------------------------------------- plan ---

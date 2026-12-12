@@ -132,6 +132,22 @@ class TestMainEntrySmoke:
         monkeypatch.setenv("DPL_HOME", "/nonexistent-phantom-home")
         assert run.main(["--dry-run"]) == run.EXIT_CONFIG
 
+    def test_dpl_table_id_fault_exits_three(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """T-006 B-002 (T6-11/T6-13): a malformed dpl_table_id in a
+        registered pipe is a CONFIG fault - exit 3 at Tier-1, before ANY
+        step runs. The wrapper is dumb: it propagates the stage-side
+        validator's refusal."""
+        home = _minimal_world(tmp_path)
+        pipe_yaml = home / "config" / "development" / "stg" / "smoke_pipe.yaml"
+        raw = yaml.safe_load(pipe_yaml.read_text(encoding="utf-8"))
+        assert isinstance(raw, dict)
+        raw["tables"] = [{"name": "t1", "dpl_table_id": "_bad"}]
+        pipe_yaml.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        monkeypatch.setenv("DPL_HOME", str(home))
+        assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+
 
 class TestMemoryWarningDedup:
     """Reviewer G1-LOG-001: the real path rebuilds the plan per profile

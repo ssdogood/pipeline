@@ -56,6 +56,7 @@ oracle_example:
     - connection: ora_conn
       schema: REPLACE_ME_DB_SCHEMA
       name: REPLACE_ME_TABLE_NAME
+      dpl_table_id: REPLACE_ME_DPL_TABLE_ID  # REQUIRED (T-006): the stable per-table identity - lowercase-first snake_case (^[a-z][a-z0-9_]*$, <=64 chars), unique across ALL registered pipes; .ready markers + history rows carry it (T6-11)
       query: REPLACE_ME_SQL_QUERY
       type: master             # REQUIRED: master | transaction (PT-015-6)
       window_days: 3           # transactions ONLY (pull width; refused on
