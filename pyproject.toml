@@ -196,4 +196,8 @@ strict = [
     # same region - keep ALL of them when the branches land on main.
     "tests/unit/test_wrapper_main_smoke.py",
     "tests/unit/ops/one_time/test_compare_runs.py",
+    # T-006 B-001: the handoff contract module and its test home are born
+    # strict (new files join the zone per the ratchet rule, 2026-11-25).
+    "src/dpl/common/handoff.py",
+    "tests/unit/common/test_handoff.py",
 ]

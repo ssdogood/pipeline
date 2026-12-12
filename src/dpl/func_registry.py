@@ -29,6 +29,7 @@ MODULES = (
     "stg/lib/extraction_config.py",
     "common/schedule.py",
     "common/asof.py",
+    "common/handoff.py",
     "stg/lib/missed_days.py",
     "stg/lib/schema_dispatch.py",
     "stg/wrapper/folder_runner.py",
