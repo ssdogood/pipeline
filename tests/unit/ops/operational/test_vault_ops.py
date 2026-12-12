@@ -659,3 +659,16 @@ class TestRealRootDerivation:
         ops_dir = vault_ops.PROJECT_ROOT / "src" / "dpl" / "ops"
         for stray in ("secrets", "backups", "logs"):
             assert not (ops_dir / stray).exists(), f"stray {stray}/ under src/"
+
+
+def test_ensure_runtime_creates_dirs(tmp_path, monkeypatch):
+    """C1-HEALTH-013 (Gate-1 ruling: fold into Batch D): the import-time
+    mkdir/basicConfig side effects moved behind an explicit call. The CLI
+    entry (main) invokes _ensure_runtime; importing the module no longer
+    touches the filesystem or the root logger (the B-008b bug class)."""
+    monkeypatch.setattr(vault_ops, "SECRETS_DIR", tmp_path / "secrets")
+    monkeypatch.setattr(vault_ops, "BACKUP_DIR", tmp_path / "secrets" / "backups")
+    monkeypatch.setattr(vault_ops, "LOG_FILE", tmp_path / "secrets" / "logs" / "x.log")
+    vault_ops._ensure_runtime()
+    assert (tmp_path / "secrets" / "backups").is_dir()
+    assert (tmp_path / "secrets" / "logs").is_dir()

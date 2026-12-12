@@ -14,7 +14,10 @@ import pytest
 
 from dpl.stg.lib.extraction_config import (
     build_plan,
+    duckdb_memory_worst_case_warning,
     format_plan,
+    parse_memory_limit_bytes,
+    total_system_memory_bytes,
     validate_connection,
     validate_global_extraction,
     validate_pipe_connections,
@@ -380,3 +383,68 @@ def test_format_plan_banner_agrees_with_run_decider():
     assert banner_due == is_due_connection(conns["ora_db"], _WED)
     banner_ad = "not due  : ad_main" in text
     assert banner_ad == (not is_due_connection(conns["ad_main"], _WED))
+
+
+# ------------------------------------------------- C1-PERF-001: memory ---
+class TestMemoryWorstCase:
+    """The per-connection memory AGGREGATE warning.
+
+    memory_limit is scoped PER CONNECTION by DuckDB, so the number
+    infrastructure feels is memory_limit x worst_case_sessions. The
+    warning is the operator's early warning for exactly that product;
+    these tests pin the parse, the threshold, and the skip-when-unknown
+    contract.
+    """
+
+    def test_parse_memory_limit_bytes(self) -> None:
+        assert parse_memory_limit_bytes("10GB") == 10 * 1024**3
+        assert parse_memory_limit_bytes("512 MB") == 512 * 1024**2
+        assert parse_memory_limit_bytes("1073741824") == 1073741824
+        assert parse_memory_limit_bytes(" 8gb ") == 8 * 1024**3
+        assert parse_memory_limit_bytes("garbage") is None
+        assert parse_memory_limit_bytes("") is None
+        assert parse_memory_limit_bytes(None) is None
+        assert parse_memory_limit_bytes("10XB") is None
+
+    def test_total_system_memory_bytes_contract(self) -> None:
+        # Platform-dependent branches exercise on their own platforms
+        # (sysconf on POSIX, windll on Windows); the contract holds on
+        # every platform: a positive int, or None (skip the check).
+        total = total_system_memory_bytes()
+        assert total is None or (isinstance(total, int) and total > 0)
+
+    def test_warning_fires_over_half_ram(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "dpl.stg.lib.extraction_config.total_system_memory_bytes",
+            lambda: 16 * 1024**3,
+        )
+        warning = duckdb_memory_worst_case_warning("10GB", 4)
+        assert warning is not None
+        assert "aggregate" in warning
+
+    def test_warning_silent_within_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "dpl.stg.lib.extraction_config.total_system_memory_bytes",
+            lambda: 64 * 1024**3,
+        )
+        assert duckdb_memory_worst_case_warning("1GB", 4) is None
+
+    def test_warning_skips_when_memory_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "dpl.stg.lib.extraction_config.total_system_memory_bytes",
+            lambda: None,
+        )
+        assert duckdb_memory_worst_case_warning("10GB", 4) is None
+
+    def test_warning_skips_when_sessions_zero(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "dpl.stg.lib.extraction_config.total_system_memory_bytes",
+            lambda: 16 * 1024**3,
+        )
+        assert duckdb_memory_worst_case_warning("10GB", 0) is None

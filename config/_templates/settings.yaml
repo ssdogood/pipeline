@@ -49,9 +49,12 @@ paths:
   history_db: REPLACE_ME_HISTORY_DB_PATH
 
 # --- duckdb (REQUIRED) ---------------------------------------------------------
-# memory_limit: hard cap per table write, e.g. "16GB"; beyond it DuckDB
-#               pages to scratch_root (graceful, not a crash). Leave ~50%
-#               of machine RAM for OS/other processes.
+# memory_limit: hard cap PER CONNECTION (DuckDB scopes it per session),
+#               e.g. "16GB"; beyond it DuckDB pages to scratch_root
+#               (graceful, not a crash). Worst-case aggregate =
+#               memory_limit x worst_case_sessions (the plan ceiling,
+#               printed by --dry-run) - leave ~50% of machine RAM for
+#               OS/other processes; the wrapper warns past that.
 # threads     : DuckDB scan/agg/write parallelism. Omit -> all cores.
 #               Cap (e.g. 4) when concurrent stg pipes run.
 duckdb:

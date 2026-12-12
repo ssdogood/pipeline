@@ -312,3 +312,83 @@ class TestOversizedUnderLowMemoryLimit:
         assert str(w._scratch_dir) in str(spill)  # pyright: ignore[reportPrivateUsage]
         # and the scratch (with spill) is swept on success
         assert not w._scratch_dir.exists()  # pyright: ignore[reportPrivateUsage]
+
+
+class TestSinglePassSplit:
+    """C1-PERF-002 (Gate-1): the split path evaluates its TOTAL order
+    exactly ONCE. Armor per the Reviewer's spec: (i) row equality across
+    the joined parts, (ii) deterministic part boundaries across two
+    runs, (iii) the sort evaluated once (SQL-counting guard, following
+    the established private-session proxy pattern)."""
+
+    class _RecordingSession:
+        """Proxy around a session's execute: counts ORDER BY-bearing SQL."""
+
+        def __init__(self, inner: Any) -> None:
+            self.inner: Any = inner
+            self.order_by_count = 0
+
+        def execute(self, sql: str) -> Any:
+            if "ORDER BY" in sql.upper():
+                self.order_by_count += 1
+            return self.inner.execute(sql)
+
+    @staticmethod
+    def _deterministic_wide_frame(rows: int) -> pl.DataFrame:
+        """The SAME frame every run, and incompressible on purpose:
+        NFR-007 determinism is about IDENTICAL staged frames + config;
+        _wide_frame's payload is random per call, so the armor feeds both
+        runs one fixed frame. Two DIFFERENT digests per row (no repeated
+        pattern) keep zstd from shrinking the file under the 1 MB
+        threshold - the split path must actually run."""
+        import hashlib
+
+        return pl.DataFrame(
+            {
+                "id": list(range(rows)),
+                "payload": [
+                    hashlib.sha256(f"{i}:a".encode()).hexdigest()
+                    + hashlib.sha256(f"{i}:b".encode()).hexdigest()
+                    for i in range(rows)
+                ],
+            }
+        )
+
+    def test_sorted_split_sort_evaluated_once(self, tmp_path: Path) -> None:
+        rows = 20_000
+        order = "ORDER BY id DESC"
+        counts_by_run: list[list[int]] = []
+
+        for tag, record in (("a", True), ("b", False)):
+            dest = tmp_path / f"dest{tag}"
+            scratch = tmp_path / f"scratch{tag}"
+            w = _writer(dest, scratch, max_part_mb=1, order_sql=order)
+            w.append(self._deterministic_wide_frame(rows))
+            recorder = TestSinglePassSplit._RecordingSession(
+                w._con  # pyright: ignore[reportPrivateUsage]
+            )
+            if record:
+                w._con = recorder  # pyright: ignore[reportPrivateUsage]
+            stats = w.close()
+
+            # (iii) the TOTAL order is evaluated exactly once per run
+            if record:
+                assert recorder.order_by_count == 1, (
+                    f"expected exactly one ORDER BY evaluation, "
+                    f"got {recorder.order_by_count}"
+                )
+
+            parts = _published(dest)
+            assert stats["parts"] == len(parts) >= 2
+
+            # (i) row equality across the joined parts, in total order
+            joined = pl.concat([pl.read_parquet(p) for p in parts])
+            assert joined.height == rows
+            assert joined["id"].to_list() == list(range(rows))[::-1]
+
+            # (ii) deterministic part boundaries, recorded per run
+            counts_by_run.append([pl.read_parquet(p).height for p in parts])
+
+        assert counts_by_run[0] == counts_by_run[1], (
+            f"nondeterministic split boundaries: {counts_by_run}"
+        )

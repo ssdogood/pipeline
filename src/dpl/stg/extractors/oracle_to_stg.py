@@ -833,11 +833,14 @@ def extract_folder(
                 "failed",
                 error=oc["error"],
                 anchor_date=anchor_date,
-                verification_passed=(
-                    False
-                    if "post-publish verification failed" in (oc["error"] or "")
-                    else None
-                ),
+                # C1-HEALTH-006 remainder (Gate-1): the dead substring
+                # check is gone - T-003 changed the writer's message, so
+                # "post-publish verification failed" is produced by NOTHING
+                # and the check could never match. Verification failure =
+                # nothing published = NULL (the legal DB value for "nothing
+                # published"); retry classification is TYPE-based now
+                # (classify_session_error via StorageVerificationError).
+                verification_passed=None,
             )
         stats["attempts"] = oc["attempts"]
         results.append(stats)

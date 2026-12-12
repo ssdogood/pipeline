@@ -24,6 +24,7 @@ from __future__ import annotations
 from dpl.stg.lib.connector_routes import CONNECTORS
 from dpl.stg.lib.extraction_config import (
     build_plan,
+    duckdb_memory_worst_case_warning,
     format_plan,
     validate_global_extraction,
     validate_pipe_connections,
@@ -36,6 +37,7 @@ from dpl.stg.wrapper.folder_runner import jobs_from_plan, run_jobs
 __all__ = [
     "CONNECTORS",
     "build_plan",
+    "duckdb_memory_worst_case_warning",
     "format_plan",
     "validate_global_extraction",
     "validate_pipe_connections",

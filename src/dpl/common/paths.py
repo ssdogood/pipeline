@@ -1,4 +1,4 @@
-# src/dpl/lib/paths.py
+# dpl/common/paths.py
 """Project-root resolution. Leaf module - imports nothing from dpl."""
 
 from __future__ import annotations

@@ -58,6 +58,7 @@ from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.facade import (
     CONNECTORS,
     build_plan,
+    duckdb_memory_worst_case_warning,
     format_plan,
     jobs_from_plan,
     load_schema_master,
@@ -423,6 +424,37 @@ Non-date files at this root (like this README) are never pruned.
 """
 
 
+def warn_memory_worst_case(
+    settings: dict[str, Any], plan: dict[str, Any], seen: set[str] | None = None
+) -> None:
+    """C1-PERF-001: the per-connection memory AGGREGATE warning.
+
+    DuckDB scopes memory_limit per session, so the worst-case aggregate
+    is memory_limit x the plan's worst_case_sessions. The wrapper warns
+    (never refuses) once the plan is built - in BOTH the dry-run and the
+    real path - because that is the moment the operator sees the ceiling
+    the infrastructure will actually feel.
+
+    Reviewer G1-LOG-001: the real path builds a plan per profile step,
+    so it calls this once per step; the `seen` set dedupes - the
+    operator sees each DISTINCT warning exactly once per run, never a
+    repeat per step. The dry-run path passes no set (single call site).
+
+    Public (no underscore) deliberately: the smoke suite drives it
+    directly (pyright strict reportPrivateUsage).
+    """
+    warning = duckdb_memory_worst_case_warning(
+        (settings.get("duckdb") or {}).get("memory_limit"),
+        plan["worst_case_sessions"],
+    )
+    if warning:
+        if seen is not None:
+            if warning in seen:
+                return
+            seen.add(warning)
+        get_run_logger("dpl.wrapper").warning("%s", warning)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m dpl.wrapper.run",
@@ -554,15 +586,13 @@ def main(argv: list[str] | None = None) -> int:
                 pipe_conns.append(
                     (pipe.name, validate_pipe_connections(pipe.name, cfg))
                 )
-            print(
-                format_plan(
-                    build_plan(
-                        gk["max_parallel_connections"],
-                        _namespaced_connections(pipe_conns),
-                        load_date,
-                    )
-                )
+            plan = build_plan(
+                gk["max_parallel_connections"],
+                _namespaced_connections(pipe_conns),
+                load_date,
             )
+            warn_memory_worst_case(settings, plan)
+            print(format_plan(plan))
             log.info("dry run: plan valid - nothing was executed")
         except ValueError as e:
             log.error("dry run failed: %s", e)
@@ -702,6 +732,9 @@ def main(argv: list[str] | None = None) -> int:
     extract_failed = False
     failed_pipes: list[str] = []
     manifests: dict[str, dict] = {}
+    # G1-LOG-001: one warning per DISTINCT memory aggregate per run, not
+    # one per profile step (the real path rebuilds the plan each step).
+    memory_warnings_seen: set[str] = set()
 
     for step in steps:
         name = step["name"]
@@ -814,6 +847,7 @@ def main(argv: list[str] | None = None) -> int:
                         ),
                         load_date,
                     )
+                    warn_memory_worst_case(settings, plan, memory_warnings_seen)
                     owners = _folder_owners(ready)
 
                     _force = step.get("force", False)

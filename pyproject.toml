@@ -175,4 +175,11 @@ strict = [
     # carries its own strict-list entry (test_build_release_classifier.py)
     # in the same region - keep BOTH when the branches land on main.
     "tests/unit/test_repo_grep_gates.py",
+    # T-005 Batch D (C1-TEST-004/005): the wrapper-entry smoke home and
+    # the compare-runs CLI home are born strict (new test files, ratchet
+    # rule). NOTE for the merges: batch-a (test_build_release_classifier)
+    # and batch-c (test_repo_grep_gates) carry their own entries in this
+    # same region - keep ALL of them when the branches land on main.
+    "tests/unit/test_wrapper_main_smoke.py",
+    "tests/unit/ops/one_time/test_compare_runs.py",
 ]
