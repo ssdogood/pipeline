@@ -59,6 +59,7 @@ def _cfg(
             "connection": "ora_db",
             "schema": "STG",
             "name": "T1",
+            "dpl_table_id": "t1",  # T-006 B-003: required markup field
             "query": "SELECT 1 FROM STG.T1",
             "type": "master",
         },
@@ -66,6 +67,7 @@ def _cfg(
             "connection": "ora_db",
             "schema": "STG",
             "name": "T2",
+            "dpl_table_id": "t2",  # T-006 B-003: required markup field
             "query": "SELECT 1 FROM STG.T2",
             "type": "transaction",
             "window_days": 3,
@@ -260,6 +262,7 @@ class TestADMirror:
                 "connection": "ad_main",
                 "schema": "AD",
                 "name": "subd-users",
+                "dpl_table_id": "subd_users",  # T-006 B-003: required
                 "search_base": "ou=x",
                 "filter": "(objectClass=*)",
                 "type": "master",

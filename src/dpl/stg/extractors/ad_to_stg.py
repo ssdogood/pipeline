@@ -66,6 +66,7 @@ from dpl.env.loader import load_config, load_settings
 from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import missed_days
+from dpl.stg.lib.handoff import emit_table_marker
 from dpl.stg.lib.layout import write_manifest
 from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
@@ -205,7 +206,9 @@ def _check_exists(
 
 
 def _build_stats(
-    table_cfg: dict,
+    table_cfg: dict[str, Any],  # T-006 B-003: aligned with the oracle
+    # extractor's convention (G1-TEST-002: bare dict resolves to
+    # dict[Unknown, Unknown] under pyright strict)
     load_date: date,
     status: str,
     rows_read: int = 0,
@@ -530,8 +533,8 @@ def _task_for(
 
 
 def prepare_run(
-    cfg: dict,
-    settings: dict,
+    cfg: dict[str, Any],  # T-006 B-003: bare-dict alignment (G1-TEST-002)
+    settings: dict[str, Any],  # T-006 B-003: bare-dict alignment
     only_tables: list[str] | None = None,
     run_id: str = "-",
     paused_override: bool = False,
@@ -764,8 +767,8 @@ def prepare_run(
 
 def extract_folder(
     ctx: dict[str, Any],
-    cfg: dict,
-    settings: dict,
+    cfg: dict[str, Any],  # T-006 B-003: bare-dict alignment (G1-TEST-002)
+    settings: dict[str, Any],  # T-006 B-003: bare-dict alignment
     load_date: date,
     folder: str,
     force: bool = False,
@@ -926,6 +929,24 @@ def extract_folder(
             )
         stats["attempts"] = oc["attempts"]
         results.append(stats)
+
+        # T-006 B-003 (T6-09): the marker moment - ONE positive .ready
+        # marker per successfully extracted table, written immediately
+        # after the publish is verified (the stats' truth word). Failed /
+        # paused / skipped / not-scheduled tables emit NOTHING (truthful
+        # absence, R-001). A missing/malformed dpl_table_id raises through
+        # marker_filename - the folder is recorded failed, loudly (the
+        # wrapper's Tier-1 already refused such markup upstream).
+        if stats["status"] == "extracted":
+            marker = emit_table_marker(run_id, conn_name, t.get("dpl_table_id"))
+            rlog.info(
+                "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
+                folder,
+                t["name"],
+                conn_name,
+                t.get("dpl_table_id"),
+                marker,
+            )
 
         if stats["status"] in FAILURE_STATUSES:
             rlog.warning(

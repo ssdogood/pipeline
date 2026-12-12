@@ -203,4 +203,11 @@ strict = [
     # T-006 B-002: the DPL TABLE ID validation test home is born strict
     # (new test file joins the zone per the ratchet rule).
     "tests/unit/stg/lib/test_dpl_table_id_validation.py",
+    # T-006 B-003: the handoff writer module and its test homes are born
+    # strict (new files join the zone per the ratchet rule). The marker-set
+    # wiring home joins on reviewer finding G1-TEST-002 (AC-008 holds
+    # literally; test_oracle_to_stg_wiring.py precedent).
+    "src/dpl/stg/lib/handoff.py",
+    "tests/unit/stg/lib/test_handoff_writer.py",
+    "tests/unit/stg/lib/test_handoff_marker_set.py",
 ]

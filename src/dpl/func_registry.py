@@ -27,6 +27,7 @@ MODULES = (
     "connectors/session_pool.py",
     "stg/lib/write_parquet.py",
     "stg/lib/extraction_config.py",
+    "stg/lib/handoff.py",
     "common/schedule.py",
     "common/asof.py",
     "common/handoff.py",

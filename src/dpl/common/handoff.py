@@ -108,13 +108,17 @@ def is_dpl_table_id(value: object) -> bool:
     return DPL_TABLE_ID_PATTERN.fullmatch(value) is not None
 
 
-def marker_filename(conn: str, dpl_table_id: str, ts: str) -> str:
+def marker_filename(conn: str, dpl_table_id: object, ts: str) -> str:
     """Build the ONE marker file name for a completed table.
 
     Grammar (frozen for T-001): ``<conn>.<dpl-table-id>.<ts>.ready``.
     The ``<conn>`` component is OPAQUE — anything non-empty, dots
     included; the ID and timestamp components are validated against the
-    frozen grammar so a malformed name can never be born.
+    frozen grammar so a malformed name can never be born. The ID
+    parameter is typed ``object`` on purpose: like every house validator
+    (is_dpl_table_id, _require_nonempty_str) it accepts ANY value and
+    refuses the malformed loudly — the declared type is a convenience
+    for well-typed callers, the runtime check is what guards the world.
 
     Args:
         conn: the connection (feed) name — opaque, non-empty.
