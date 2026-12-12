@@ -234,6 +234,8 @@ The rule: **the username may be public, the password is sacred.**
   many site relays (submission trusted by network location). With
   `mode: plain` on port 25, every send logs the unencrypted-connection
   WARNING — accepted trade on an internal LAN, kept visible on purpose.
+  Owner decision 2026-12-12: accepted risk — no config gate; the per-send
+  WARNING is the control.
 
 ## 9. Dry-run and the outbox
 

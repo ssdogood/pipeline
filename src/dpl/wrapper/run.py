@@ -36,6 +36,7 @@ import argparse
 import importlib
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -456,6 +457,12 @@ def warn_memory_worst_case(
 
 
 def main(argv: list[str] | None = None) -> int:
+    # C1-SEC-005 (owner ruling 2026-12-12): enforce the house file-mode
+    # rule (dirs 700 / files 600) AT CREATION for everything this process
+    # writes - parquet parts, logs, history DB. Process-wide by nature:
+    # harmless single-user, protective if a multi-user host ever appears.
+    os.umask(0o077)
+
     parser = argparse.ArgumentParser(
         prog="python -m dpl.wrapper.run",
         description="DPL orchestration wrapper (default profile: inc)",

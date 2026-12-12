@@ -668,9 +668,10 @@ def fetch_last_success_by_folder(db_path: Path) -> dict[str, date]:
     first-run grace. Extraction must never depend on history being
     present; only the miss REPORT does. One scan per call: folder_runs
     holds one row per manifest per day, but rows are NEVER deleted -
-    no retention purge exists yet (C1-PERF-004: the retention window N
-    is an Adjudicator decision, Batch E), so this scan grows with the
-    history. Do not call it "bounded" until a purge lands.
+    retention decision (owner, 2026-12-12): no purge for now; an
+    archive-table plan (1-year hot window, monthly push at 12 months,
+    5-year retention) is deferred for design (J-064), so this scan grows
+    with the history. Do not call it "bounded" until an archive lands.
     """
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)

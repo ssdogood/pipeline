@@ -68,6 +68,13 @@ filterwarnings = [
     "ignore::DeprecationWarning:ldap3.*",
 ]
 
+# C1-TEST-003 (owner ruling 2026-12-12): the coverage ratchet floor.
+# Total coverage may never silently drop below this; the floor ratchets
+# UP each cycle (baseline 88 = the integer current coverage as at 2026-12-12; total is 88.91%). New files must show
+# 100% coverage at gate time (Coding-Standards §12).
+[tool.coverage.report]
+fail_under = 88
+
 [tool.ruff.lint]
 ignore = [
     # TRY004: ValueError is deliberate here (wrapper incident 2026-11-05,
