@@ -32,7 +32,10 @@ _STRIP_V2_1_COLS = re.compile(
     # v2.3 (PT-048): stripped the same way - _v1_ddl must keep
     # yielding the authentic v1 shape whatever the DDL grows
     r"|encryption_key[ \t]+TEXT"
-    r"|verification_passed[ \t]+INTEGER)"
+    r"|verification_passed[ \t]+INTEGER"
+    # v2.5 (T-006 B-005): stripped the same way - _v1_ddl must keep
+    # yielding the authentic v1 shape whatever the DDL grows
+    r"|stage[ \t]+TEXT NOT NULL DEFAULT 'stg')"
     r",([ \t]*--[^\n]*)?[ \t]*$\n?",
     flags=re.MULTILINE,
 )
@@ -835,3 +838,126 @@ def test_open_db_on_current_schema_is_cheap_noop(tmp_path):
         r[1] for r in conn.execute("PRAGMA table_info(table_runs)")
     }
     conn.close()
+
+
+def _v2_4_ddl() -> str:
+    """The v2.4 schema: production DDL minus the v2.5 stage column.
+
+    Same technique as _v2_1_ddl: regex-strip the addition of the newest
+    version (comment-tolerant), so the helper keeps yielding the
+    authentic pre-v2.5 shape whatever the production DDL grows.
+    """
+    return re.sub(
+        r"^[ \t]+stage[ \t]+TEXT NOT NULL DEFAULT 'stg',([ \t]*--[^\n]*)?[ \t]*$\n?",
+        "",
+        DDL,
+        flags=re.MULTILINE,
+    )
+
+
+class TestV2_5Migration:
+    """T-006 B-005: the additive v2.4 -> v2.5 migration (R-006/R-007).
+
+    Doctrine mirrored from the v2.2 tests: deploy a v2.4 DB, upgrade it
+    via BOTH paths (init_db AND the ordinary open - the self-healing
+    doctrine), the stage column appears and pre-existing rows take
+    'stg'. Scenarios: fresh, v2.4->v2.5 (init), v2.4->v2.5 (open),
+    already-v2.5.
+    """
+
+    @staticmethod
+    def _v2_4_db(tmp_path: Path) -> Path:
+        """A deployed v2.4 database with one real table_runs row, ready
+        to upgrade (the _v2_1_db technique: open_db + stripped DDL)."""
+        db = tmp_path / "v24.db"
+        conn = open_db(db)
+        conn.executescript(_v2_4_ddl())
+        conn.execute(
+            "INSERT INTO runs (run_id, profile, started_at, status)"
+            " VALUES ('r24', 'nightly', '2026-12-12T05:00:00Z', 'success')"
+        )
+        conn.execute(
+            "INSERT INTO table_runs (run_id, folder, table_name, status)"
+            " VALUES ('r24', 'stg', 't1', 'extracted')"
+        )
+        conn.commit()
+        conn.close()
+        return db
+
+    def test_fresh_db_has_v2_5_column(self, tmp_path: Path) -> None:
+        """A brand-new DB: the DDL alone carries the stage column."""
+        summary = init_db(tmp_path / "fresh.db")
+        assert summary["upgraded_v2_5"] is False  # DDL, not migration
+        conn = open_db(tmp_path / "fresh.db")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(table_runs)")}
+        conn.close()
+        assert "stage" in cols
+
+    def test_v2_4_gains_stage_rows_stamped(self, tmp_path: Path) -> None:
+        """The init path: a deployed v2.4 DB upgrades; its pre-existing
+        rows take the 'stg' default - they ARE the stg leg (R-007)."""
+        db = self._v2_4_db(tmp_path)
+        summary = init_db(db)
+        assert summary["upgraded_v2_5"] is True
+        conn = open_db(db)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(table_runs)")}
+        row = conn.execute("SELECT stage FROM table_runs").fetchone()
+        conn.close()
+        assert "stage" in cols
+        assert row == ("stg",)
+
+    def test_open_db_self_heals_v2_4(self, tmp_path: Path) -> None:
+        """The open path (the ordinary wrapper run - no init_db): a
+        deployed v2.4 DB upgrades on open; a second open is a no-op
+        (the self-healing doctrine, PT-048 Fix 3)."""
+        db = self._v2_4_db(tmp_path)
+        conn = open_db(db)  # self-heals on open
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(table_runs)")}
+        row = conn.execute("SELECT stage FROM table_runs").fetchone()
+        conn.close()
+        assert "stage" in cols
+        assert row == ("stg",)
+        conn = open_db(db)  # idempotent re-run
+        conn.close()
+
+    def test_already_v2_5_is_noop(self, tmp_path: Path) -> None:
+        db = tmp_path / "v25.db"
+        init_db(db)  # first init: DDL fresh shape
+        summary = init_db(db)  # second init: no-op
+        assert summary["upgraded_v2_5"] is False
+
+
+class TestIngestV2_5:
+    """T-006 B-005: the stg leg's ingest stamps every table_runs row
+    with stage='stg' (R-007) - explicitly, belt and braces over the
+    DDL default."""
+
+    @staticmethod
+    def _ingest(tmp_path: Path, env: dict) -> list[tuple]:
+        db = tmp_path / "h.db"
+        init_db(db)
+        mpath = tmp_path / "_manifest_test.json"
+        mpath.write_text(json.dumps(env), encoding="utf-8")
+        conn = open_db(db)
+        try:
+            ingest_manifest(conn, mpath)
+            conn.commit()
+            return conn.execute(
+                "SELECT table_name, stage FROM table_runs ORDER BY table_name"
+            ).fetchall()
+        finally:
+            conn.close()
+
+    def test_ingest_stamps_stage_stg(self, tmp_path: Path) -> None:
+        env = _envelope(
+            tables=[_table("T1"), _table("T2")],
+            counts={
+                "tables_total": 2,
+                "tables_extracted": 2,
+                "tables_skipped": 0,
+                "tables_failed": 0,
+                "tables_paused": 0,
+            },
+        )
+        rows = self._ingest(tmp_path, env)
+        assert rows == [("t1", "stg"), ("t2", "stg")]
