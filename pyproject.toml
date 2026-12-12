@@ -41,7 +41,14 @@ dev = [
     "dpl[test]", 
     "ruff>=0.1.0", 
     "pyrefly", 
-    "types-PyYAML", 
+    # T-006 B-001: PINNED - the 2026-11/12 types-PyYAML stub releases
+    # added Unknown to safe_dump's overloads, which fails reportUnknown-
+    # MemberType in the strict zone (3 legacy test files). House doctrine:
+    # type checkers are version-stable, not version-proof (the ruff-bump
+    # precedent, Coding-Standards §15). 6.0.12.20240917 measured pyright-
+    # clean tree-wide; revisit the pin in a dedicated commit when the
+    # stubs settle.
+    "types-PyYAML==6.0.12.20240917", 
     "types-ldap3",
     "pytest-cov",
     "pyright[nodejs]==1.1.414"
