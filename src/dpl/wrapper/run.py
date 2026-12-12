@@ -65,6 +65,7 @@ from dpl.stg.facade import (
     load_schema_master,
     prune_old_landing,
     prune_old_runs,
+    prune_run_folder,
     reconcile_pending,
     run_jobs,
     validate_dpl_table_ids,
@@ -1124,6 +1125,24 @@ def main(argv: list[str] | None = None) -> int:
                 else "unknown (see log)",
             },
         )
+
+    # ── T-006 B-004 (R-005, T6-05): run-close handoff cleanup ─────
+    # EVERY normal exit path (success / partial failure / failure)
+    # removes the current run's handoff folder: markers are live
+    # coordination signals for the trf side, and after close the
+    # history DB + manifests are the sources of truth - ONE generation
+    # ever. Cleanup is NOT evidence of table success: it runs whatever
+    # the exit code. A killed process performs no cleanup at all - the
+    # debris is the deferred ops sweep's signal (T6-05), never a
+    # correctness issue. A failed prune only leaves debris: logged,
+    # never fatal (same doctrine as the digest blocks above). All of
+    # the exit-3 paths above precede extraction (G1-DOC-002), so no
+    # marker folder can exist for this process - they never reach here.
+    try:
+        prune_run_folder(run_id)
+        log.info("handoff: run folder pruned at close (run_id=%s)", run_id)
+    except OSError as exc:
+        log.error("handoff: could not prune run folder at close: %s", exc)
 
     log.info(
         "wrapper done: run_id=%s profile=%s exit=%s%s",
