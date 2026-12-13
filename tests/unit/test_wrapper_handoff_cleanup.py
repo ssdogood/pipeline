@@ -374,7 +374,9 @@ class TestRunContextTeardownFunnel:
         log_root: Path,
         run_ids: list[str],
     ) -> None:
-        """Exit 0: the run's handlers are gone at close."""
+        """Exit 0: the run's handlers are gone at close, AND the run
+        files are complete (T007-AUDIT-001: R-004 clause 2 / AC-004 —
+        proof, not argument)."""
         history_db = tmp_path / "history" / "dpl_history.db"
         init_db(history_db)
         tables = [_table("T1", "t1", "ora_a"), _table("T2", "t2", "ora_a")]
@@ -386,6 +388,16 @@ class TestRunContextTeardownFunnel:
         assert run.main(["--profile", "b004"]) == run.EXIT_OK
         assert len(run_ids) == 1 and run_ids[0].startswith("run_")
         assert self._tagged_run_handlers() == 0
+        # T007-AUDIT-001 (R-004 clause 2 / AC-004): the done line is the
+        # run's LAST record - written inside the try before the finally
+        # tears the handlers down; the teardown must never truncate it.
+        run_log = (log_root / "runs" / run_ids[0] / "run.log").read_text(
+            encoding="utf-8"
+        )
+        assert "wrapper done" in run_log, (
+            "R-004: run files must be complete after the close - the done "
+            "line is the run's last record (T007-AUDIT-001)"
+        )
 
     def test_partial_failure_exit_detaches_run_handlers(
         self,
