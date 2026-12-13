@@ -85,7 +85,14 @@ def attach_run_context(run_id: str) -> Path:
 
 
 def teardown_run_context(run_id: str) -> None:
-    """Detach and close this run's handlers (call at run end for tidy shutdown)."""
+    """Detach and close this run's handlers.
+
+    The wrapper run flow calls this via try/finally around the post-attach
+    body of main() (T-007, owner ruling T007-BR-001): EVERY exit path -
+    normal exits, the early config refusals, KeyboardInterrupt - tears the
+    run's handlers down, so they never accumulate. Teardown of an unknown
+    or already-torn-down run_id is a safe no-op (only handlers tagged with
+    THIS run_id are removed; console/base handlers are untouched)."""
     root = logging.getLogger("dpl")
     keep: list[logging.Handler] = []
     for h in root.handlers:
