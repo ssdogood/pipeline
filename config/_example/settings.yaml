@@ -18,7 +18,9 @@ paths:
   history_db: data/staging/_history/dpl_history.db
 
 duckdb:
-  memory_limit: 1GB
+  budget_percent: 40
+  max_sessions: 8
+  spill_per_session: 8GB
   threads: 1
 
 writer:

@@ -99,7 +99,7 @@ def _settings(tmp_path: Path, landing_name: str) -> dict[str, Any]:
             "scratch_root": str(tmp_path / f"scratch_{landing_name}"),
             "landing_root": str(tmp_path / f"landing_{landing_name}"),
         },
-        "duckdb": {"memory_limit": "2GB", "threads": 2},
+        "duckdb": {"threads": 2},
         "writer": {
             "compression": "zstd",
             "compression_level": 3,

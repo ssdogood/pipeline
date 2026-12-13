@@ -15,9 +15,11 @@ primitives (``parse_memory_limit_bytes``, ``total_system_memory_bytes``)
 live here as their single source of truth; dpl.stg.lib.extraction_config
 re-exports them for its existing consumers (C1-PERF-001 warning path).
 
-Purity (Coding-Standards §2.1): ``derive_limits`` and ``clamp_session_limit``
-are PURE transforms; ``resolve_policy`` is the thin edge that touches the
-environment (settings dict in, machine RAM probed, refusal on unknown RAM).
+Purity (Coding-Standards §2.1): ``derive_limits`` is a PURE transform;
+``resolve_policy`` is the thin edge that touches the environment (settings
+dict in, machine RAM probed, refusal on unknown RAM). Owner ruling
+2026-12-13: the legacy ``duckdb.memory_limit`` knob is RETIRED - the
+per-session limit is DERIVED, never configured (one source of truth).
 
 Template defaults (owner ruling 2026-12-13 [user]): budget 40% of total
 RAM, session cap 8, spill 8GB/session. They live HERE as the single source
@@ -42,8 +44,7 @@ __func_msg__ = {
     "purpose": (
         "the aggregate DuckDB memory budget (T-008):\n"
         "   1. pure derivation (RAM x percent / cap -> per-session bytes),\n"
-        "   2. the clamped legacy memory_limit semantics (min(explicit, derived)),\n"
-        "   3. the settings edge: resolve_policy refuses when total RAM is unknown"
+        "   2. the settings edge: resolve_policy refuses when total RAM is unknown"
     ),
 }
 
@@ -164,18 +165,6 @@ def derive_limits(total_ram_bytes: int, budget_percent: int, max_sessions: int) 
     return max(1, (total_ram_bytes * budget_percent // 100) // max_sessions)
 
 
-def clamp_session_limit(per_session_bytes: int, explicit_bytes: int | None) -> int:
-    """PURE: the effective per-session limit (R-002, DD-005).
-
-    The legacy ``duckdb.memory_limit`` knob survives as an OPTIONAL
-    per-session ceiling that can only TIGHTEN: effective = min(explicit,
-    derived). No configuration path escapes the budget.
-    """
-    if explicit_bytes is None:
-        return per_session_bytes
-    return min(explicit_bytes, per_session_bytes)
-
-
 @dataclass(frozen=True)
 class BudgetPolicy:
     """The resolved aggregate-memory policy for one run (frozen contract).
@@ -204,9 +193,11 @@ def resolve_policy(settings: dict[str, object]) -> BudgetPolicy:
     the safe-upgrade pattern), validates each knob loudly, probes total
     machine RAM, and REFUSES (ValueError, actionable message) when the
     platform hides it (R-007: never a silent guess - a percentage OF RAM
-    cannot be computed without it). An unparseable ``memory_limit`` or
-    ``spill_per_session`` warns loudly and falls back to the template
-    value (R-005, owner ruling OI-02: the fallback IS the budget path).
+    cannot be computed without it). An unparseable ``spill_per_session``
+    warns loudly and falls back to the template value (R-005, owner
+    ruling OI-02: the fallback IS the budget path). The legacy
+    ``memory_limit`` knob is RETIRED (owner ruling 2026-12-13): the
+    per-session limit is DERIVED, never configured - one source of truth.
     """
     raw_section = settings.get("duckdb", {})
     if not isinstance(raw_section, dict):
@@ -233,21 +224,6 @@ def resolve_policy(settings: dict[str, object]) -> BudgetPolicy:
         DEFAULT_SPILL_PER_SESSION,
         DEFAULT_SPILL_PER_SESSION_BYTES,
     )
-
-    # R-005: a present-but-unparseable legacy limit warns loudly; it
-    # never silently inherits the engine default (the clamped semantics
-    # make the knob safe either way - DD-005).
-    if (
-        "memory_limit" in raw
-        and raw["memory_limit"] is not None
-        and parse_memory_limit_bytes(raw["memory_limit"]) is None
-    ):
-        log.warning(
-            "settings duckdb.memory_limit=%r does not parse; the derived "
-            "budget share applies instead (the knob is optional and can "
-            "only tighten)",
-            raw["memory_limit"],
-        )
 
     total = total_system_memory_bytes()
     if total is None or total <= 0:

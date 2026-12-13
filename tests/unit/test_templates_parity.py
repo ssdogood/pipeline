@@ -169,18 +169,28 @@ def test_template_sections_match_registry_sections():
 
 
 def test_template_required_sections_marked_required_in_registry():
-    """Template marks paths+duckdb as REQUIRED in its comments; registry
-    must agree (those carry required knobs)."""
+    """Template marks paths as REQUIRED in its comments; the registry must
+    agree. T-008 B-002: duckdb became ALL-OPTIONAL (the legacy memory_limit
+    knob is RETIRED - tombstone refusal; the per-session limit is DERIVED
+    from the budget knobs) - the schema treats the section as optional too,
+    and the template documents the T-008 knob defaults instead of a
+    REQUIRED marker."""
     tpl = _template_settings()
-    for section in ("paths", "duckdb"):
-        assert section in tpl, f"required section '{section}' missing"
-        required_knobs = [
-            k for k, spec in SETTINGS_KNOBS[section].items() if spec.get("required")
-        ]
-        assert required_knobs, (
-            f"registry says section '{section}' has no required knob - "
-            f"yet the template marks it required"
-        )
+    assert "paths" in tpl, "required section 'paths' missing"
+    required_knobs = [
+        k for k, spec in SETTINGS_KNOBS["paths"].items() if spec.get("required")
+    ]
+    assert required_knobs, (
+        "registry says section 'paths' has no required knob - yet the "
+        "template marks it required"
+    )
+    duckdb_required = [
+        k for k, spec in SETTINGS_KNOBS["duckdb"].items() if spec.get("required")
+    ]
+    assert duckdb_required == [], (
+        f"T-008 ruled the duckdb section all-optional; registry still "
+        f"marks required: {duckdb_required}"
+    )
 
 
 # ---------------------------------------------------------------- placeholder discipline
@@ -188,8 +198,10 @@ def test_template_required_sections_marked_required_in_registry():
 
 def test_template_placeholders_are_obvious_and_complete():
     """Every REPLACE_ME_ value must be a string starting with
-    REPLACE_ME_ (visible failure at connect time) - and paths/duckdb
-    (required) must actually use them so a blind copy cannot half-work."""
+    REPLACE_ME_ (visible failure at connect time) - and the required
+    paths knobs must carry them so a blind copy cannot half-work.
+    (T-008 B-002: the legacy duckdb.memory_limit knob is RETIRED; the
+    skeleton no longer carries it.)"""
     tpl_text = (TEMPLATES_DIR / "settings.yaml").read_text(encoding="utf-8")
     tpl = _template_settings()
     assert "REPLACE_ME_" in tpl_text, "template lost its placeholders"
@@ -197,7 +209,6 @@ def test_template_placeholders_are_obvious_and_complete():
     # required sections must demand real values
     assert tpl["paths"]["landing_root"].startswith("REPLACE_ME_")
     assert tpl["paths"]["scratch_root"].startswith("REPLACE_ME_")
-    assert tpl["duckdb"]["memory_limit"].startswith("REPLACE_ME_")
 
 
 def test_template_with_placeholders_fails_strict_validation():

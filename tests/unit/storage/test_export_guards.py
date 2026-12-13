@@ -491,7 +491,7 @@ def test_loader_validates_list_knob_items_and_nonempty() -> None:
             "scratch_root": "s",
             "history_db": "h.db",
         },
-        "duckdb": {"memory_limit": "1GB"},
+        "duckdb": {},
         "storage": {
             "export_enabled": True,
             "export_notify_recipients": ["ops@x.y", "sec@x.y"],

@@ -67,7 +67,7 @@ def test_load_settings_minimal(tmp_path):
             "landing_root": str(tmp_path / "landing"),
             "scratch_root": str(tmp_path / "scratch"),
         },
-        "duckdb": {"memory_limit": "2GB", "threads": 2},
+        "duckdb": {"threads": 2},
         "writer": {"compression": "zstd", "max_file_mb": 512},
     }
     settings_file = tmp_path / "settings.yaml"
@@ -75,7 +75,7 @@ def test_load_settings_minimal(tmp_path):
 
     loaded = load_settings(str(settings_file))
     assert loaded is not None, "settings.yaml failed to load/validate"
-    assert loaded["duckdb"]["memory_limit"] == "2GB"
+    assert loaded["duckdb"]["threads"] == 2
 
 
 def test_load_config_missing_file_returns_none(tmp_path):
@@ -91,7 +91,7 @@ def test_settings_runs_root(tmp_path):
             "landing_root": str(tmp_path / "landing"),
             "scratch_root": str(tmp_path / "scratch"),
         },
-        "duckdb": {"memory_limit": "2GB"},
+        "duckdb": {},
     }
 
     # absent -> derived

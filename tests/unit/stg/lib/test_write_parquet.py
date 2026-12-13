@@ -62,7 +62,7 @@ def _writer_settings(root: Path) -> dict:
             "landing_root": str(root / "landing"),
             "scratch_root": str(root / "scratch"),
         },
-        "duckdb": {"memory_limit": "2GB", "threads": 2},
+        "duckdb": {"threads": 2},
         "writer": {
             "compression": "zstd",
             "compression_level": 3,

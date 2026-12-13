@@ -63,6 +63,9 @@ def build_settings_schema() -> Schema:
         if "min" in spec:
             m = spec["min"]
             checks.append(lambda n: n >= m)
+        if "max" in spec:
+            mx = spec["max"]
+            checks.append(lambda n, _mx=mx: n <= _mx)
         if "choices" in spec:
             c = spec["choices"]
             checks.append(lambda s: s in c)
@@ -86,9 +89,9 @@ def build_settings_schema() -> Schema:
                 section_items[Optional(name, **kw)] = knob_validator(spec)
         # A section whose knobs are ALL optional may itself be ABSENT
         # (callers read via .get(section, {}) and apply defaults there -
-        # e.g. pause_digest). A section with a required knob (paths,
-        # duckdb) must be present. Mirrors the retired hand-written
-        # schema exactly.
+        # e.g. pause_digest; duckdb joined that class in T-008 B-002).
+        # A section with a required knob (paths) must be present.
+        # Mirrors the retired hand-written schema exactly.
         if any(spec.get("required") for spec in knobs.values()):
             schema_dict[section] = section_items
         else:
@@ -111,6 +114,7 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
     sections (e.g. pass_mgr -> moved to the environment folder).
     """
     from dpl.common.knob_registry import (
+        RETIRED_SETTINGS_KNOBS,
         RETIRED_SETTINGS_SECTIONS,
         SETTINGS_KNOBS,
     )
@@ -140,6 +144,12 @@ def validate_unknown_knobs(raw: dict, source: str) -> None:
             )
         for knob in value:
             if knob not in SETTINGS_KNOBS[section]:
+                retired_key = f"{section}.{knob}"
+                if retired_key in RETIRED_SETTINGS_KNOBS:
+                    raise ValueError(
+                        f"{source}: RETIRED knob '{section}.{knob}': "
+                        f"{RETIRED_SETTINGS_KNOBS[retired_key]}"
+                    )
                 legal = ", ".join(sorted(SETTINGS_KNOBS[section]))
                 raise ValueError(
                     f"{source}: unknown knob '{knob}' in section "

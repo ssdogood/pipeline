@@ -18,7 +18,6 @@ from dpl.budget.policy import (
     DEFAULT_MAX_SESSIONS,
     DEFAULT_SPILL_PER_SESSION,
     BudgetPolicy,
-    clamp_session_limit,
     derive_limits,
     resolve_policy,
 )
@@ -26,7 +25,6 @@ from dpl.budget.policy import (
 __all__ = [
     # facade
     "BudgetPolicy",
-    "clamp_session_limit",
     "derive_limits",
     "resolve_policy",
     # template defaults (owner ruling 2026-12-13 [user])

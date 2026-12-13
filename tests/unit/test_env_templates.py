@@ -123,8 +123,9 @@ def test_templates_settings_placeholder_marker_is_absent():
         "no REPLACE_ME_* placeholders found - the skeleton must be "
         "blank, not carry real-looking values"
     )
-    # required-knob placeholders specifically (paths/duckdb) must exist:
-    for want in ("paths.landing_root", "paths.scratch_root", "duckdb.memory_limit"):
+    # required-knob placeholders specifically (paths) must exist; T-008
+    # B-002 retired duckdb.memory_limit, so it no longer carries one:
+    for want in ("paths.landing_root", "paths.scratch_root"):
         assert want in placeholders, f"{want} must carry a placeholder"
 
 

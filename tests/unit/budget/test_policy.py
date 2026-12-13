@@ -2,7 +2,9 @@
 """T-008 B-001 — the aggregate-memory budget policy, born strict.
 
 Proves the BR requirements that live in dpl/budget/policy.py:
-  - R-001/R-002: derivation is exact and the clamp can only tighten;
+  - R-001/R-002: derivation is exact (the per-session limit is DERIVED,
+    never configured — the legacy memory_limit knob is retired by owner
+    ruling 2026-12-13);
   - R-005: unparseable knob values warn loudly and fall back to the
     template value (owner ruling OI-02) — never a silent default;
   - R-007: unknown total RAM REFUSES (never a silent guess);
@@ -28,7 +30,6 @@ from dpl.budget.policy import (
     DEFAULT_SPILL_PER_SESSION,
     DEFAULT_SPILL_PER_SESSION_BYTES,
     BudgetPolicy,
-    clamp_session_limit,
     derive_limits,
     parse_memory_limit_bytes,
     resolve_policy,
@@ -110,16 +111,6 @@ def test_derive_limits_refuses_bad_cap(cap: object) -> None:
         derive_limits(32 * GIB, 40, cap)  # type: ignore[arg-type]
 
 
-# ------------------------------------------------------- clamp_session_limit ---
-def test_clamp_without_explicit_is_the_derived_value() -> None:
-    assert clamp_session_limit(2 * GIB, None) == 2 * GIB
-
-
-def test_clamp_tightens_only() -> None:
-    assert clamp_session_limit(2 * GIB, 4 * GIB) == 2 * GIB
-    assert clamp_session_limit(2 * GIB, GIB) == GIB
-
-
 # ------------------------------------------------------------- resolve_policy ---
 def test_resolve_defaults_from_empty_settings(
     recorder: _RecordingLogger, ram_32: None
@@ -186,23 +177,6 @@ def test_resolve_warns_and_defaults_on_zero_spill(
     pol = resolve_policy({"duckdb": {"spill_per_session": "0B"}})
     assert pol.spill_per_session_bytes == 8 * GIB
     assert len(recorder.warnings) == 1
-
-
-def test_resolve_warns_on_unparseable_memory_limit(
-    recorder: _RecordingLogger, ram_32: None
-) -> None:
-    # R-005 / OI-02: loud warning, then the budget path applies
-    pol = resolve_policy({"duckdb": {"memory_limit": "10XB"}})
-    assert len(recorder.warnings) == 1
-    assert "memory_limit" in recorder.warnings[0]
-    assert pol.per_session_bytes == (32 * GIB * 40 // 100) // 8
-
-
-def test_resolve_silent_on_valid_memory_limit(
-    recorder: _RecordingLogger, ram_32: None
-) -> None:
-    resolve_policy({"duckdb": {"memory_limit": "1GB"}})
-    assert recorder.warnings == []
 
 
 def test_resolve_refuses_when_ram_unknown(
