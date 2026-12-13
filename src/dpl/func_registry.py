@@ -42,4 +42,5 @@ MODULES = (
     "storage/formats.py",
     "storage/export.py",
     "budget/policy.py",
+    "budget/gate.py",
 )

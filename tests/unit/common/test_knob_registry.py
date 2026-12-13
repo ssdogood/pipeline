@@ -258,7 +258,7 @@ def test_t008_duckdb_knobs_registered():
     knobs = SETTINGS_KNOBS["duckdb"]
     assert knobs["budget_percent"]["default"] == 40
     assert knobs["budget_percent"]["min"] == 1
-    assert knobs["budget_percent"]["max"] == 100
+    assert knobs["budget_percent"]["max"] == 60  # owner ceiling ruling
     assert knobs["max_sessions"]["default"] == 8
     assert knobs["max_sessions"]["min"] == 1
     assert knobs["spill_per_session"]["default"] == "8GB"
@@ -266,7 +266,7 @@ def test_t008_duckdb_knobs_registered():
     assert "memory_limit" not in knobs
 
 
-@pytest.mark.parametrize("bad", [0, 101, -5, "40", "abc"])
+@pytest.mark.parametrize("bad", [0, 61, 101, -5, "40", "abc"])
 def test_budget_percent_out_of_range_refuses(bad, tmp_path):
     payload = _base_settings() | {"duckdb": {"budget_percent": bad}}
     assert load_settings(_write_settings(tmp_path, payload)) is None

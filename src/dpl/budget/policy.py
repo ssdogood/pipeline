@@ -54,6 +54,11 @@ log = get_run_logger("dpl.budget")
 #: Owner ruling 2026-12-13 [user] (OI-01): the aggregate budget is a
 #: PERCENTAGE of machine RAM, never an absolute number. Template value.
 DEFAULT_BUDGET_PERCENT = 40
+#: Owner ruling 2026-12-13 [user]: the CEILING on budget_percent is 60 -
+#: DuckDB's own 80% default assumes sole occupancy; DPL shares the box
+#: with Python, Polars, the Oracle client and the OS. The registry enforces
+#: the same ceiling at the config layer (test pins both to 60).
+_BUDGET_PERCENT_CEILING = 60
 #: Owner ruling 2026-12-13 [user] (OI-03): machine-wide concurrent
 #: session cap. Template value; holds when trf/dwh arrive (all legs share
 #: the cap - T-001 sets its worker knobs against this mechanism).
@@ -157,10 +162,11 @@ def derive_limits(total_ram_bytes: int, budget_percent: int, max_sessions: int) 
 
     Raises:
         ValueError: naming the offending argument when total RAM is not
-            positive, the percentage is outside 1-100, or the cap is < 1.
+            positive, the percentage is outside 1-60 (the owner ceiling),
+            or the cap is < 1.
     """
     _int_in_range(total_ram_bytes, 1, 2**63, "total_ram_bytes")
-    _int_in_range(budget_percent, 1, 100, "duckdb.budget_percent")
+    _int_in_range(budget_percent, 1, _BUDGET_PERCENT_CEILING, "duckdb.budget_percent")
     _int_in_range(max_sessions, 1, 10**9, "duckdb.max_sessions")
     return max(1, (total_ram_bytes * budget_percent // 100) // max_sessions)
 
@@ -211,7 +217,7 @@ def resolve_policy(settings: dict[str, object]) -> BudgetPolicy:
     budget_percent = _int_in_range(
         raw.get("budget_percent", DEFAULT_BUDGET_PERCENT),
         1,
-        100,
+        _BUDGET_PERCENT_CEILING,
         "duckdb.budget_percent",
     )
     max_sessions = _int_in_range(

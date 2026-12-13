@@ -51,7 +51,9 @@ paths:
 # --- duckdb (T-008: the aggregate-memory bound) --------------------------------
 # budget_percent   : the AGGREGATE DuckDB budget as a PERCENTAGE of total
 #                    machine RAM (owner ruling: percentage, never absolute).
-#                    Template value 40; per-environment override is legal.
+#                    Template value 40; CEILING 60 (owner ruling 2026-12-13:
+#                    DuckDB's 80% default assumes sole occupancy - DPL shares
+#                    the box). Per-environment override within 1-60 is legal.
 # max_sessions      : machine-wide concurrent-session cap. Template 8; all
 #                    legs (stg/trf/dwh) share it when trf/dwh arrive.
 # spill_per_session : per-session spill ceiling; the engine knob is

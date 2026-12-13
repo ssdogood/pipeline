@@ -223,4 +223,8 @@ strict = [
     "src/dpl/budget/__init__.py",
     "src/dpl/budget/policy.py",
     "tests/unit/budget/test_policy.py",
+    # T-008 B-003: the session turnstile and its test home are born
+    # strict (ratchet rule).
+    "src/dpl/budget/gate.py",
+    "tests/unit/budget/test_gate.py",
 ]

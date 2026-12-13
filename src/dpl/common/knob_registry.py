@@ -111,9 +111,11 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
             "required": False,
             "default": 40,
             "min": 1,
-            "max": 100,
+            "max": 60,
             "description": "aggregate DuckDB budget as a PERCENTAGE of total "
             "machine RAM (T-008 owner ruling: percentage, never absolute); "
+            "ceiling 60 (owner ruling 2026-12-13: DuckDB's 80% default assumes "
+            "sole occupancy - DPL shares the box with Python/Polars/Oracle/OS); "
             "the derived per-session limit = RAM x pct/100 / max_sessions",
         },
         "max_sessions": {

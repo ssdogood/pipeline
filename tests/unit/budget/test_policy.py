@@ -99,7 +99,7 @@ def test_derive_limits_refuses_bad_ram(ram: object) -> None:
         derive_limits(ram, 40, 8)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("pct", [0, 101, -1, "40", True])
+@pytest.mark.parametrize("pct", [0, 61, 101, -1, "40", True])
 def test_derive_limits_refuses_bad_percent(pct: object) -> None:
     with pytest.raises(ValueError, match="budget_percent"):
         derive_limits(32 * GIB, pct, 8)  # type: ignore[arg-type]
@@ -150,7 +150,7 @@ def test_resolve_refuses_non_mapping_duckdb() -> None:
         resolve_policy({"duckdb": "nope"})
 
 
-@pytest.mark.parametrize("pct", [True, "40", 0, 101])
+@pytest.mark.parametrize("pct", [True, "40", 0, 61, 101])
 def test_resolve_refuses_bad_budget_percent(pct: object) -> None:
     with pytest.raises(ValueError, match="budget_percent"):
         resolve_policy({"duckdb": {"budget_percent": pct}})

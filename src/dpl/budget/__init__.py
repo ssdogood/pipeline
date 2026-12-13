@@ -13,6 +13,7 @@ dpl.stg, dpl.wrapper) import from ``dpl.budget`` and nothing deeper.
 
 from __future__ import annotations
 
+from dpl.budget.gate import SessionGate
 from dpl.budget.policy import (
     DEFAULT_BUDGET_PERCENT,
     DEFAULT_MAX_SESSIONS,
@@ -25,6 +26,7 @@ from dpl.budget.policy import (
 __all__ = [
     # facade
     "BudgetPolicy",
+    "SessionGate",
     "derive_limits",
     "resolve_policy",
     # template defaults (owner ruling 2026-12-13 [user])
