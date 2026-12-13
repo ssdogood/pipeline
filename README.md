@@ -41,6 +41,7 @@ Add to ~/.zshrc or ~/.bashrc for persistence. Note: cron jobs must set this expl
 | `docs/Connection Pool And Session Management.md` | Session reuse, error classification, retry mechanics |
 | `docs/Connection Scoping Operator Guide.md` | Narrowing a run with --tables / --connection |
 | `docs/Parallel Extraction Reference.md` | Extraction plan, serial groups, folder concurrency |
+| `docs/Handoff Markers Operator Guide.md` | Stg→trf handoff: .ready markers and the required dpl_table_id field |
 | `docs/Pause Tables Operator Guide.md` | Pausing tables/connections and lifting pauses |
 | `docs/Schedules & As-Of Operator Guide.md` | Scheduled-day extraction and as-of pulls |
 | `docs/Staging Encryption Operator Guide.md` | Staging-side key sealing and write encryption |
