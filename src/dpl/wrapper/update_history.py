@@ -101,6 +101,10 @@ TABLE_RUN_COLUMNS: tuple[str, ...] = (
     # PT-048 (additive - old manifests never fail ingest).
     "encryption_key",
     "verification_passed",
+    # v2.5 (T-006 B-005): the stage dimension - the stg leg
+    # stamps 'stg' explicitly (belt and braces over the DDL default).
+    # Closed vocabulary {stg, trf, dwh}; trf/dwh writers arrive with T-001.
+    "stage",
 )
 
 #: the four original envelope-level count keys mirrored into folder_runs
@@ -270,6 +274,7 @@ def ingest_manifest(conn, mpath: Path) -> None:
                 t.get("coverage_to"),
                 env.get("encryption_key"),
                 t.get("verification_passed"),
+                "stg",  # v2.5 (T-006 B-005): the stg leg's stage stamp
             ),
         )
 

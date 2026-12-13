@@ -38,7 +38,7 @@ import json
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -65,8 +65,10 @@ from dpl.stg.facade import (
     load_schema_master,
     prune_old_landing,
     prune_old_runs,
+    prune_run_folder,
     reconcile_pending,
     run_jobs,
+    validate_dpl_table_ids,
     validate_global_extraction,
     validate_pipe_connections,
 )
@@ -124,6 +126,10 @@ class Pipe:
     master: str  # schema_master_<name>.csv (naming convention)
     connector: dict  # CONNECTORS[source_type] entry
     connections: dict  # parsed connections: mapping (name -> cfg) - PT-034 dispatch
+    # T-006 B-002: the pipe yaml's raw tables list, shape-checked by
+    # _route_pipe; the DPL TABLE ID contract is validated stage-side
+    # (validate_dpl_table_ids) - the wrapper stays dumb (T6-13).
+    tables: list = field(default_factory=list)
 
 
 def _load_run_registry(path: Path = RUN_REGISTRY) -> list[str]:
@@ -181,6 +187,18 @@ def _route_pipe(name: str, extractor_dir: Path) -> Pipe:
             f"least one connection"
         )
 
+    # T-006 B-002: shape-check the tables block (the DPL TABLE ID
+    # CONTRACT itself is validated stage-side - validate_dpl_table_ids;
+    # the wrapper stays dumb, T6-13). Absent/null tables = nothing to
+    # validate; a non-list is a named refusal.
+    tables_raw = raw.get("tables")
+    if tables_raw is None:
+        tables_raw = []
+    if not isinstance(tables_raw, list):
+        raise ValueError(
+            f"{yml}: 'tables' must be a list - got {type(tables_raw).__name__}"
+        )
+
     types = {
         str(conn.get("type")).lower()
         for conn in raw["connections"].values()
@@ -213,6 +231,7 @@ def _route_pipe(name: str, extractor_dir: Path) -> Pipe:
         master=str(extractor_dir / f"schema_master_{name}.csv"),
         connector=connector,
         connections=raw["connections"],
+        tables=tables_raw,
     )
 
 
@@ -564,6 +583,17 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_CONFIG
     if not pipes:
         log.error("no pipes registered in the env folder's run.yaml")
+        return EXIT_CONFIG
+
+    # T-006 B-002 (T6-11/T6-13): the DPL TABLE ID contract - every table
+    # of every registered pipe carries a grammar-valid ID, unique across
+    # ALL pipes. The wrapper is dumb: it calls the stage-side validator
+    # (validate_dpl_table_ids) and propagates the refusal as exit 3 -
+    # before ANY step runs (T-001 R-006/R-007 pattern).
+    try:
+        validate_dpl_table_ids([(p.name, p.tables) for p in pipes])
+    except ValueError as e:
+        log.error("DPL TABLE ID validation failed - aborting: %s", e)
         return EXIT_CONFIG
 
     # Global extraction knobs: present-but-invalid is a CONFIG error
@@ -1095,6 +1125,24 @@ def main(argv: list[str] | None = None) -> int:
                 else "unknown (see log)",
             },
         )
+
+    # ── T-006 B-004 (R-005, T6-05): run-close handoff cleanup ─────
+    # EVERY normal exit path (success / partial failure / failure)
+    # removes the current run's handoff folder: markers are live
+    # coordination signals for the trf side, and after close the
+    # history DB + manifests are the sources of truth - ONE generation
+    # ever. Cleanup is NOT evidence of table success: it runs whatever
+    # the exit code. A killed process performs no cleanup at all - the
+    # debris is the deferred ops sweep's signal (T6-05), never a
+    # correctness issue. A failed prune only leaves debris: logged,
+    # never fatal (same doctrine as the digest blocks above). All of
+    # the exit-3 paths above precede extraction (G1-DOC-002), so no
+    # marker folder can exist for this process - they never reach here.
+    try:
+        prune_run_folder(run_id)
+        log.info("handoff: run folder pruned at close (run_id=%s)", run_id)
+    except OSError as exc:
+        log.error("handoff: could not prune run folder at close: %s", exc)
 
     log.info(
         "wrapper done: run_id=%s profile=%s exit=%s%s",

@@ -41,7 +41,14 @@ dev = [
     "dpl[test]", 
     "ruff>=0.1.0", 
     "pyrefly", 
-    "types-PyYAML", 
+    # T-006 B-001: PINNED - the 2026-11/12 types-PyYAML stub releases
+    # added Unknown to safe_dump's overloads, which fails reportUnknown-
+    # MemberType in the strict zone (3 legacy test files). House doctrine:
+    # type checkers are version-stable, not version-proof (the ruff-bump
+    # precedent, Coding-Standards §15). 6.0.12.20240917 measured pyright-
+    # clean tree-wide; revisit the pin in a dedicated commit when the
+    # stubs settle.
+    "types-PyYAML==6.0.12.20240917", 
     "types-ldap3",
     "pytest-cov",
     "pyright[nodejs]==1.1.414"
@@ -189,4 +196,21 @@ strict = [
     # same region - keep ALL of them when the branches land on main.
     "tests/unit/test_wrapper_main_smoke.py",
     "tests/unit/ops/one_time/test_compare_runs.py",
+    # T-006 B-001: the handoff contract module and its test home are born
+    # strict (new files join the zone per the ratchet rule, 2026-11-25).
+    "src/dpl/common/handoff.py",
+    "tests/unit/common/test_handoff.py",
+    # T-006 B-002: the DPL TABLE ID validation test home is born strict
+    # (new test file joins the zone per the ratchet rule).
+    "tests/unit/stg/lib/test_dpl_table_id_validation.py",
+    # T-006 B-003: the handoff writer module and its test homes are born
+    # strict (new files join the zone per the ratchet rule). The marker-set
+    # wiring home joins on reviewer finding G1-TEST-002 (AC-008 holds
+    # literally; test_oracle_to_stg_wiring.py precedent).
+    "src/dpl/stg/lib/handoff.py",
+    "tests/unit/stg/lib/test_handoff_writer.py",
+    "tests/unit/stg/lib/test_handoff_marker_set.py",
+    # T-006 B-004: the wrapper close-cleanup home is born strict (new
+    # test file joins the zone per the ratchet rule).
+    "tests/unit/test_wrapper_handoff_cleanup.py",
 ]

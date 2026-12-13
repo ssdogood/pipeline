@@ -11,8 +11,11 @@ more — each addition is a deliberate, reviewed decision):
   CONNECTORS                      — the connector registry (run.py consults
                                     it to discover registered pipes)
   build_plan / format_plan / validate_global_extraction /
-  validate_pipe_connections        — extraction concurrency planning and
-                                    validation (from extraction_config)
+  validate_pipe_connections / validate_dpl_table_ids — extraction
+                                    concurrency planning and validation
+                                    (from extraction_config)
+  write_ready_marker / prune_run_folder — the T-006 handoff writer seam
+                                    (from stg.lib.handoff)
   jobs_from_plan / run_jobs        — the stg-inner folder scheduler (from
                                     the stg wrapper)
 
@@ -26,9 +29,11 @@ from dpl.stg.lib.extraction_config import (
     build_plan,
     duckdb_memory_worst_case_warning,
     format_plan,
+    validate_dpl_table_ids,
     validate_global_extraction,
     validate_pipe_connections,
 )
+from dpl.stg.lib.handoff import prune_run_folder, write_ready_marker
 from dpl.stg.lib.layout import prune_old_landing, prune_old_runs
 from dpl.stg.lib.missed_days import missed_day_payload, missed_days_json
 from dpl.stg.lib.registry import load_schema_master, reconcile_pending
@@ -39,6 +44,7 @@ __all__ = [
     "build_plan",
     "duckdb_memory_worst_case_warning",
     "format_plan",
+    "validate_dpl_table_ids",
     "validate_global_extraction",
     "validate_pipe_connections",
     "jobs_from_plan",
@@ -49,4 +55,6 @@ __all__ = [
     "reconcile_pending",
     "missed_day_payload",
     "missed_days_json",
+    "write_ready_marker",
+    "prune_run_folder",
 ]

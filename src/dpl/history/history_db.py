@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS table_runs (
     coverage_to   TEXT,              -- v2.2 (PT-015): the anchor for this row
     encryption_key   TEXT,           -- v2.3 (PT-048): envelope root key, denorm per row
     verification_passed INTEGER,     -- v2.3 (PT-048): 0/1 outcome; NULL when nothing published
+    stage            TEXT NOT NULL DEFAULT 'stg',  -- v2.5 (T-006 B-005): stg | trf | dwh closed vocabulary (T-001 adds the trf/dwh writers)
 PRIMARY KEY (run_id, folder, table_name)
 );
 CREATE TABLE IF NOT EXISTS email_sends (
@@ -295,6 +296,7 @@ def _auto_upgrade_additive(conn: sqlite3.Connection) -> None:
         _migrate_v2_2(conn)
         _migrate_v2_3(conn)
     _migrate_v2_4(conn)  # v2.4 (B-010): exports audit table, additive
+    _migrate_v2_5(conn)  # v2.5 (T-006 B-005): table_runs.stage column, additive
     conn.commit()
 
 
@@ -554,12 +556,43 @@ def _migrate_v2_4(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def _migrate_v2_5(conn: sqlite3.Connection) -> bool:
+    """Additive v2.4 -> v2.5 upgrade (T-006 B-005, 2026-12-12).
+
+    Same doctrine as _migrate_v2_1/_v2_2/_v2_3: CREATE IF NOT EXISTS
+    never adds columns, so a deployed v2.4 database gains its stage
+    column here. Lossless and in place - plain ALTER TABLE ADD COLUMN
+    with a non-NULL default (a metadata change in SQLite: no table
+    rebuild, PK untouched); the pre-existing rows take the default
+    'stg' - they ARE the stg leg's rows (R-006/R-007). Marker: 'stage'
+    absent from table_runs. Idempotent: a v2.5 database is a no-op.
+    Returns True when the column was added.
+
+    The closed vocabulary {stg, trf, dwh} is documented in the DDL
+    comment (the house pattern for schema vocabularies - runs.status,
+    email_attempts.stage); the trf/dwh writers arrive with T-001 and
+    stamp their own stage through this gatekeeper.
+    """
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "table_runs" not in tables:
+        return False  # fresh DB: the v2.5 DDL already has the column
+    if "stage" in _table_columns(conn, "table_runs"):
+        return False  # already v2.5: idempotent re-run
+    conn.execute("ALTER TABLE table_runs ADD COLUMN stage TEXT NOT NULL DEFAULT 'stg'")
+    log.info("history v2.5: table_runs gained column stage")
+    return True
+
+
 def init_db(db_path: Path) -> dict[str, Any]:
     """Apply the idempotent DDL, run the one-time legacy rename, set WAL.
 
     Install-time step. Safe on a fresh machine, on a v1 test database
     (renames the old tables aside), and on an already-v2 database (no-op).
-    Returns {"tables": [...], "journal_mode": "wal", "migrated": bool}.
+    Returns {"tables": [...], "journal_mode": "wal", "migrated": bool,
+    "upgraded_v2_1": bool, "upgraded_v2_2": bool, "upgraded_v2_3": bool,
+    "upgraded_v2_5": bool}.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -575,6 +608,9 @@ def init_db(db_path: Path) -> dict[str, Any]:
         upgraded = _migrate_v2_1(conn)
         upgraded_v2_2 = _migrate_v2_2(conn)
         upgraded_v2_3 = _migrate_v2_3(conn)
+        upgraded_v2_5 = _migrate_v2_5(
+            conn
+        )  # column-level: DDL covers fresh DBs, deployed ones need the migration
         conn.commit()
         journal = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
         tables = [
@@ -590,6 +626,7 @@ def init_db(db_path: Path) -> dict[str, Any]:
             "upgraded_v2_1": upgraded,
             "upgraded_v2_2": upgraded_v2_2,
             "upgraded_v2_3": upgraded_v2_3,
+            "upgraded_v2_5": upgraded_v2_5,
         }
     finally:
         conn.close()
