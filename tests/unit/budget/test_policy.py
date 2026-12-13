@@ -1,0 +1,317 @@
+# tests/unit/budget/test_policy.py
+"""T-008 B-001 — the aggregate-memory budget policy, born strict.
+
+Proves the BR requirements that live in dpl/budget/policy.py:
+  - R-001/R-002: derivation is exact and the clamp can only tighten;
+  - R-005: unparseable knob values warn loudly and fall back to the
+    template value (owner ruling OI-02) — never a silent default;
+  - R-007: unknown total RAM REFUSES (never a silent guess);
+  - the template constants (40 / 8 / 8GB) are pinned, and the string
+    and bytes spill constants agree;
+  - total_system_memory_bytes' platform branches are all exercised,
+    including the Windows ctypes path via a fake ctypes module
+    (sys.modules patch — no private-attribute tricks).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import types
+
+import pytest
+
+from dpl.budget import policy as budget_policy
+from dpl.budget.policy import (
+    DEFAULT_BUDGET_PERCENT,
+    DEFAULT_MAX_SESSIONS,
+    DEFAULT_SPILL_PER_SESSION,
+    DEFAULT_SPILL_PER_SESSION_BYTES,
+    BudgetPolicy,
+    clamp_session_limit,
+    derive_limits,
+    parse_memory_limit_bytes,
+    resolve_policy,
+    total_system_memory_bytes,
+)
+
+GIB = 1024**3
+
+
+class _RecordingLogger:
+    """Captures warning() calls — the house fake-logger pattern."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warning(self, msg: str, *args: object) -> None:
+        self.warnings.append(msg % args if args else msg)
+
+
+@pytest.fixture()
+def recorder(monkeypatch: pytest.MonkeyPatch) -> _RecordingLogger:
+    rec = _RecordingLogger()
+    monkeypatch.setattr(budget_policy, "log", rec)
+    return rec
+
+
+@pytest.fixture()
+def ram_32(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deterministic machine RAM for the resolve tests."""
+    monkeypatch.setattr(budget_policy, "total_system_memory_bytes", lambda: 32 * GIB)
+
+
+def _raise_oserror(name: str) -> int:
+    raise OSError(f"sysconf({name!r}) unavailable in test")
+
+
+# ------------------------------------------------------- template constants ---
+def test_template_constants_pinned() -> None:
+    assert DEFAULT_BUDGET_PERCENT == 40
+    assert DEFAULT_MAX_SESSIONS == 8
+    assert DEFAULT_SPILL_PER_SESSION == "8GB"
+    # the string and bytes forms of the spill default AGREE (the policy
+    # uses the bytes constant; the templates carry the string)
+    assert parse_memory_limit_bytes(DEFAULT_SPILL_PER_SESSION) == (
+        DEFAULT_SPILL_PER_SESSION_BYTES
+    )
+    assert DEFAULT_SPILL_PER_SESSION_BYTES == 8 * GIB
+
+
+# ------------------------------------------------------------ derive_limits ---
+def test_derive_limits_exact_division() -> None:
+    assert derive_limits(1000, 50, 2) == 250
+    assert derive_limits(36 * GIB, 40, 8) == (36 * GIB * 40 // 100) // 8
+
+
+def test_derive_limits_floors_at_one_byte() -> None:
+    # tiny RAM x tiny percent / huge cap would be 0 - the floor holds
+    assert derive_limits(100, 1, 1000) == 1
+
+
+@pytest.mark.parametrize(
+    "ram",
+    ["32GB", 0, -5, True, None, 3.5],
+)
+def test_derive_limits_refuses_bad_ram(ram: object) -> None:
+    with pytest.raises(ValueError, match="total_ram_bytes"):
+        derive_limits(ram, 40, 8)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("pct", [0, 101, -1, "40", True])
+def test_derive_limits_refuses_bad_percent(pct: object) -> None:
+    with pytest.raises(ValueError, match="budget_percent"):
+        derive_limits(32 * GIB, pct, 8)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("cap", [0, -1, "8", None])
+def test_derive_limits_refuses_bad_cap(cap: object) -> None:
+    with pytest.raises(ValueError, match="max_sessions"):
+        derive_limits(32 * GIB, 40, cap)  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------- clamp_session_limit ---
+def test_clamp_without_explicit_is_the_derived_value() -> None:
+    assert clamp_session_limit(2 * GIB, None) == 2 * GIB
+
+
+def test_clamp_tightens_only() -> None:
+    assert clamp_session_limit(2 * GIB, 4 * GIB) == 2 * GIB
+    assert clamp_session_limit(2 * GIB, GIB) == GIB
+
+
+# ------------------------------------------------------------- resolve_policy ---
+def test_resolve_defaults_from_empty_settings(
+    recorder: _RecordingLogger, ram_32: None
+) -> None:
+    pol = resolve_policy({})
+    assert pol == BudgetPolicy(
+        total_ram_bytes=32 * GIB,
+        budget_percent=40,
+        budget_bytes=32 * GIB * 40 // 100,
+        max_sessions=8,
+        per_session_bytes=(32 * GIB * 40 // 100) // 8,
+        spill_per_session_bytes=8 * GIB,
+    )
+    assert recorder.warnings == []
+
+
+def test_resolve_honours_explicit_knobs(
+    recorder: _RecordingLogger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(budget_policy, "total_system_memory_bytes", lambda: 16 * GIB)
+    settings: dict[str, object] = {
+        "duckdb": {
+            "budget_percent": 60,
+            "max_sessions": 4,
+            "spill_per_session": "1GB",
+        }
+    }
+    pol = resolve_policy(settings)
+    assert pol.budget_percent == 60
+    assert pol.max_sessions == 4
+    assert pol.spill_per_session_bytes == GIB
+    assert pol.per_session_bytes == (16 * GIB * 60 // 100) // 4
+
+
+def test_resolve_refuses_non_mapping_duckdb() -> None:
+    with pytest.raises(ValueError, match="duckdb"):
+        resolve_policy({"duckdb": "nope"})
+
+
+@pytest.mark.parametrize("pct", [True, "40", 0, 101])
+def test_resolve_refuses_bad_budget_percent(pct: object) -> None:
+    with pytest.raises(ValueError, match="budget_percent"):
+        resolve_policy({"duckdb": {"budget_percent": pct}})
+
+
+@pytest.mark.parametrize("cap", [0, -1, "8"])
+def test_resolve_refuses_bad_max_sessions(cap: object) -> None:
+    with pytest.raises(ValueError, match="max_sessions"):
+        resolve_policy({"duckdb": {"max_sessions": cap}})
+
+
+def test_resolve_warns_and_defaults_on_garbage_spill(
+    recorder: _RecordingLogger, ram_32: None
+) -> None:
+    pol = resolve_policy({"duckdb": {"spill_per_session": "abc"}})
+    assert pol.spill_per_session_bytes == 8 * GIB
+    assert len(recorder.warnings) == 1
+    assert "spill_per_session" in recorder.warnings[0]
+
+
+def test_resolve_warns_and_defaults_on_zero_spill(
+    recorder: _RecordingLogger, ram_32: None
+) -> None:
+    pol = resolve_policy({"duckdb": {"spill_per_session": "0B"}})
+    assert pol.spill_per_session_bytes == 8 * GIB
+    assert len(recorder.warnings) == 1
+
+
+def test_resolve_warns_on_unparseable_memory_limit(
+    recorder: _RecordingLogger, ram_32: None
+) -> None:
+    # R-005 / OI-02: loud warning, then the budget path applies
+    pol = resolve_policy({"duckdb": {"memory_limit": "10XB"}})
+    assert len(recorder.warnings) == 1
+    assert "memory_limit" in recorder.warnings[0]
+    assert pol.per_session_bytes == (32 * GIB * 40 // 100) // 8
+
+
+def test_resolve_silent_on_valid_memory_limit(
+    recorder: _RecordingLogger, ram_32: None
+) -> None:
+    resolve_policy({"duckdb": {"memory_limit": "1GB"}})
+    assert recorder.warnings == []
+
+
+def test_resolve_refuses_when_ram_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # R-007: a percentage OF RAM cannot be computed without it
+    monkeypatch.setattr(budget_policy, "total_system_memory_bytes", lambda: None)
+    with pytest.raises(ValueError, match="total system memory"):
+        resolve_policy({})
+
+
+def test_resolve_refuses_when_ram_non_positive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(budget_policy, "total_system_memory_bytes", lambda: 0)
+    with pytest.raises(ValueError, match="total system memory"):
+        resolve_policy({})
+
+
+# ------------------------------------------- total_system_memory_bytes paths ---
+def test_total_memory_contract_on_this_platform() -> None:
+    total = total_system_memory_bytes()
+    assert total is None or (isinstance(total, int) and total > 0)
+
+
+class _FakeStructure:
+    """Stand-in for ctypes.Structure; the fields the policy path touches."""
+
+    dwLength: int
+    ullTotalPhys: int
+
+
+class _FakeCtypesModule(types.ModuleType):
+    """A declared-attribute ModuleType (strict mode forbids assigning
+    undeclared attributes; the real module allows them at runtime)."""
+
+    Structure: type
+    c_ulong: type
+    c_ulonglong: type
+    sizeof: object
+    byref: object
+    windll: object
+
+
+def _fake_sizeof(_cls: object) -> int:
+    return 64
+
+
+def _fake_byref(obj: object) -> object:
+    return obj
+
+
+def _fake_ctypes_module(windll: object) -> _FakeCtypesModule:
+    fake = _FakeCtypesModule("ctypes")
+
+    fake.Structure = _FakeStructure
+    fake.c_ulong = int
+    fake.c_ulonglong = int
+    fake.sizeof = _fake_sizeof
+    fake.byref = _fake_byref
+    fake.windll = windll
+    return fake
+
+
+def test_posix_failure_falls_through_to_no_windll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # sysconf fails AND the platform has no windll -> None, never a guess
+    monkeypatch.setattr(os, "sysconf", _raise_oserror)
+    monkeypatch.setitem(
+        sys.modules, "ctypes", _fake_ctypes_module(windll=types.SimpleNamespace())
+    )
+    assert total_system_memory_bytes() is None
+
+
+def test_windows_branch_returns_reported_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the ctypes/GlobalMemoryStatusEx path, exercised via a fake ctypes
+    class _FakeKernel32:
+        @staticmethod
+        def GlobalMemoryStatusEx(ref: _FakeStructure) -> int:
+            ref.ullTotalPhys = 32 * GIB
+            return 1
+
+    monkeypatch.setattr(os, "sysconf", _raise_oserror)
+    monkeypatch.setitem(
+        sys.modules,
+        "ctypes",
+        _fake_ctypes_module(windll=types.SimpleNamespace(kernel32=_FakeKernel32)),
+    )
+    assert total_system_memory_bytes() == 32 * GIB
+
+
+def test_windows_branch_attribute_error_is_swallowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # windll present but kernel32 access raises -> None (the except path)
+    monkeypatch.setattr(os, "sysconf", _raise_oserror)
+    monkeypatch.setitem(sys.modules, "ctypes", _fake_ctypes_module(windll=object()))
+    assert total_system_memory_bytes() is None
+
+
+# ------------------------------------------------------------------ facade ---
+def test_facade_exports() -> None:
+    import dpl.budget
+
+    for name in dpl.budget.__all__:
+        assert hasattr(dpl.budget, name), name
+    assert dpl.budget.DEFAULT_BUDGET_PERCENT == DEFAULT_BUDGET_PERCENT
+    assert dpl.budget.DEFAULT_MAX_SESSIONS == DEFAULT_MAX_SESSIONS
+    assert dpl.budget.DEFAULT_SPILL_PER_SESSION == DEFAULT_SPILL_PER_SESSION

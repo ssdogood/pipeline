@@ -41,4 +41,5 @@ MODULES = (
     "storage/reader.py",
     "storage/formats.py",
     "storage/export.py",
+    "budget/policy.py",
 )

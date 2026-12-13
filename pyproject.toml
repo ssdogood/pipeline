@@ -218,4 +218,9 @@ strict = [
     # rule, 2026-11-25).
     "tests/unit/test_hermetic_world.py",
     "tests/unit/test_run_context.py",
+    # T-008 B-001: the budget policy core and its test home are born
+    # strict (new files join the zone per the ratchet rule, 2026-11-25).
+    "src/dpl/budget/__init__.py",
+    "src/dpl/budget/policy.py",
+    "tests/unit/budget/test_policy.py",
 ]

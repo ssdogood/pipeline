@@ -36,10 +36,10 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-import os
 import re
 from collections.abc import Sequence
 
+from dpl.budget.policy import parse_memory_limit_bytes, total_system_memory_bytes
 from dpl.common.handoff import (
     DPL_TABLE_ID_MAX_LEN,
     DPL_TABLE_ID_PATTERN,
@@ -188,69 +188,12 @@ def validate_global_extraction(settings: dict) -> dict:
 
 
 # --------------------------------------------- C1-PERF-001: memory ---
-_MEMORY_UNITS = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-
-
-def parse_memory_limit_bytes(text: object) -> int | None:
-    """Parse a DuckDB-style memory limit into bytes.
-
-    "10GB" / "512 MB" / "1073741824" -> bytes; DuckDB scopes GB as
-    binary (1024^3), so the parser matches. None when the value does
-    not parse - callers skip the worst-case check rather than guess.
-    """
-    if not isinstance(text, str):
-        return None
-    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([A-Za-z]*)\s*", text)
-    if not m:
-        return None
-    number, unit = m.group(1), m.group(2).upper()
-    if unit == "":
-        return int(float(number))
-    mult = _MEMORY_UNITS.get(unit)
-    if mult is None:
-        return None
-    return int(float(number) * mult)
-
-
-def total_system_memory_bytes() -> int | None:
-    """Best-effort total physical memory; None when the platform hides it.
-
-    POSIX: sysconf(SC_PHYS_PAGES) x SC_PAGE_SIZE. Windows: the ctypes
-    GlobalMemoryStatusEx path. Anything else (or any failure) -> None,
-    and the caller skips the worst-case check instead of guessing.
-    """
-    try:
-        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
-    except (ValueError, OSError, AttributeError):
-        pass
-    try:
-        import ctypes
-
-        class _MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [
-                ("dwLength", ctypes.c_ulong),
-                ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong),
-                ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong),
-                ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong),
-                ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-            ]
-
-        status = _MEMORYSTATUSEX()
-        status.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
-        # windll is Windows-only; on POSIX it is absent (getattr keeps the
-        # checkers quiet on every platform) and the path returns None.
-        windll = getattr(ctypes, "windll", None)
-        if windll is not None and windll.kernel32.GlobalMemoryStatusEx(
-            ctypes.byref(status)
-        ):
-            return int(status.ullTotalPhys)
-    except (AttributeError, OSError):
-        pass
-    return None
+# T-008 B-001: the memory-domain primitives (parse_memory_limit_bytes,
+# total_system_memory_bytes) now live in dpl/budget/policy.py - the
+# ROOT-LEVEL cross-cutting home (DD-001 layering: stage packages must not
+# be imported BY root packages, so the primitives moved down-stack).
+# They are re-exported here: existing consumers and the C1-PERF-001
+# warning path (and its monkeypatch targets) keep working unchanged.
 
 
 def duckdb_memory_worst_case_warning(
