@@ -22,6 +22,7 @@ the folder-runner and wiring suites; this file owns the ENTRY contract.
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -147,6 +148,86 @@ class TestMainEntrySmoke:
         pipe_yaml.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
         monkeypatch.setenv("DPL_HOME", str(home))
         assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+
+
+def _neutralise_vault_seams(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The REAL (non-dry-run) main() path walks the environment-owned
+    write seams: the minimal world carries no pass_mgr.yaml (and
+    PassMgrConfigError is not a (ValueError, FileNotFoundError) - it
+    would propagate uncaught), and its settings carry the template's
+    RELATIVE landing_root, so the staging README invariant would birth a
+    repo-tree directory (the J-068 lesson: never relative). The vault
+    layout, pass_mgr init, stg key bin and the README writer are
+    neutralised so the early refusal paths can be driven to their real
+    exit - the test_wrapper_handoff_cleanup.py _neutralise precedent,
+    test-local (tests never import tests)."""
+
+    def _noop(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(run, "validate_secrets_layout", _noop)
+    monkeypatch.setattr("dpl.secrets.init", _noop)
+    monkeypatch.setattr("dpl.secrets.stg_keys.init", _noop)
+    monkeypatch.setattr("dpl.secrets.stg_keys.provision", _noop)
+    monkeypatch.setattr(run, "_ensure_staging_readme", _noop)
+
+
+class TestRunContextTeardown:
+    """T-007 (J-069; owner ruling T007-BR-001): the four post-attach
+    EXIT_CONFIG refusal paths detach the run's logging handlers via
+    try/finally - handlers never accumulate by construction. Pre-fix these
+    fail: main() attached 5 handlers per call (master + 4 areas) and left
+    them on the root "dpl" logger for the life of the process.
+
+    NOTE: --dry-run exits BEFORE the run-context attach (run.py: "no
+    run_id, no history rows, no vault init"), so the NORMAL exit paths
+    (0/1/2) are pinned in test_wrapper_handoff_cleanup.py's
+    TestRunContextTeardownFunnel, where the real profile main() funnel
+    is tested."""
+
+    @staticmethod
+    def _tagged_run_handlers() -> int:
+        return sum(
+            1
+            for h in logging.getLogger("dpl").handlers
+            if getattr(h, "_dpl_run_id", None)
+        )
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--paused-table"],
+            ["--ignore-schedule"],
+            ["--connection", "no_such_conn"],
+        ],
+    )
+    def test_early_config_refusals_detach_run_handlers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        argv: list[str],
+    ) -> None:
+        """The post-attach EXIT_CONFIG refusals tear the run down too."""
+        monkeypatch.setenv("DPL_HOME", str(_minimal_world(tmp_path)))
+        _neutralise_vault_seams(monkeypatch)
+        assert run.main(argv) == run.EXIT_CONFIG
+        assert self._tagged_run_handlers() == 0
+
+    def test_stg_keybin_outage_detaches_run_handlers(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The vault-outage refusal (fourth early exit) tears the run down."""
+        monkeypatch.setenv("DPL_HOME", str(_minimal_world(tmp_path)))
+        _neutralise_vault_seams(monkeypatch)
+
+        def boom() -> None:
+            raise ValueError("vault unavailable")
+
+        monkeypatch.setattr("dpl.secrets.stg_keys.init", boom)
+        # the REAL path (default profile 'inc'), not --dry-run: the
+        # dry-run gate exits BEFORE the stg key bin block.
+        assert run.main([]) == run.EXIT_CONFIG
+        assert self._tagged_run_handlers() == 0
 
 
 class TestMemoryWarningDedup:

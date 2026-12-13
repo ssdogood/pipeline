@@ -39,6 +39,7 @@ exactly.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -347,3 +348,91 @@ class TestExitFunnelPrunesCurrentRunFolder:
         assert not (handoff / run_ids[0]).exists()
         assert sorted(p.name for p in handoff.iterdir()) == [SIBLING_RUN_ID]
         assert (handoff / SIBLING_RUN_ID / "stg-trf" / SIBLING_MARKER).exists()
+
+
+class TestRunContextTeardownFunnel:
+    """T-007 (J-069; owner ruling T007-BR-001): the try/finally around
+    main()'s post-attach body detaches the run's logging handlers on
+    EVERY normal exit path (0/1/2) - the same funnel the prune tests
+    above drive. Pre-fix these fail: each main() call left 5 handlers
+    (master + 4 areas) on the root "dpl" logger for the life of the
+    process. The four early EXIT_CONFIG refusals are pinned in
+    test_wrapper_main_smoke.py (TestRunContextTeardown)."""
+
+    @staticmethod
+    def _tagged_run_handlers() -> int:
+        return sum(
+            1
+            for h in logging.getLogger("dpl").handlers
+            if getattr(h, "_dpl_run_id", None)
+        )
+
+    def test_success_exit_detaches_run_handlers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        log_root: Path,
+        run_ids: list[str],
+    ) -> None:
+        """Exit 0: the run's handlers are gone at close."""
+        history_db = tmp_path / "history" / "dpl_history.db"
+        init_db(history_db)
+        tables = [_table("T1", "t1", "ora_a"), _table("T2", "t2", "ora_a")]
+        home = _world(tmp_path, {"ora_a": _ora_conn("fa")}, tables, history_db)
+        monkeypatch.setenv("DPL_HOME", str(home))
+        _neutralise(monkeypatch)
+        monkeypatch.setattr(orx, "run_folder_tables", _outcomes_stub({"fa": tables}))
+
+        assert run.main(["--profile", "b004"]) == run.EXIT_OK
+        assert len(run_ids) == 1 and run_ids[0].startswith("run_")
+        assert self._tagged_run_handlers() == 0
+
+    def test_partial_failure_exit_detaches_run_handlers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        log_root: Path,
+        run_ids: list[str],
+    ) -> None:
+        """Exit 1: same funnel - handlers gone whatever the exit code."""
+        history_db = tmp_path / "history" / "dpl_history.db"
+        init_db(history_db)
+        tables_a = [_table("T1", "t1", "ora_a")]
+        tables_b = [_table("T2", "t2", "ora_b")]
+        home = _world(
+            tmp_path,
+            {"ora_a": _ora_conn("fa"), "ora_b": _ora_conn("fb")},
+            tables_a + tables_b,
+            history_db,
+        )
+        monkeypatch.setenv("DPL_HOME", str(home))
+        _neutralise(monkeypatch)
+        monkeypatch.setattr(
+            orx,
+            "run_folder_tables",
+            _outcomes_stub({"fa": tables_a}, failed_folders=frozenset({"fb"})),
+        )
+
+        assert run.main(["--profile", "b004"]) == run.EXIT_EXTRACT
+        assert len(run_ids) == 1 and run_ids[0].startswith("run_")
+        assert self._tagged_run_handlers() == 0
+
+    def test_history_failure_exit_detaches_run_handlers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        log_root: Path,
+        run_ids: list[str],
+    ) -> None:
+        """Exit 2: same funnel - handlers gone whatever the exit code."""
+        blocked_history = tmp_path / "blocked_history"
+        blocked_history.mkdir()
+        tables = [_table("T1", "t1", "ora_a")]
+        home = _world(tmp_path, {"ora_a": _ora_conn("fa")}, tables, blocked_history)
+        monkeypatch.setenv("DPL_HOME", str(home))
+        _neutralise(monkeypatch)
+        monkeypatch.setattr(orx, "run_folder_tables", _outcomes_stub({"fa": tables}))
+
+        assert run.main(["--profile", "b004"]) == run.EXIT_HISTORY
+        assert len(run_ids) == 1 and run_ids[0].startswith("run_")
+        assert self._tagged_run_handlers() == 0

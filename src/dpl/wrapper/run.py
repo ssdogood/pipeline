@@ -664,496 +664,518 @@ def main(argv: list[str] | None = None) -> int:
     run_id = make_run_id(prefix=rid["prefix"], ts_format=rid["ts_format"])
     # T-002 B-010: per-run log folder — master + per-area files under
     # logs/runs/<run_id>/; attached dynamically (run id exists only now).
-    from dpl.logging import attach_run_context
+    from dpl.logging import attach_run_context, teardown_run_context
 
     attach_run_context(run_id)
     log = get_run_logger("dpl.wrapper", run_id=run_id)
-
-    only_tables = [t.strip() for t in args.tables.split(",")] if args.tables else None
-    only_connection = args.connection
-    # PT-014/PT-039: --paused-table modifies a SELECTION (--tables or
-    # --connection); alone it would change nothing, so refuse it
-    # loudly (exit 3, nothing ran).
-    paused_override = bool(args.paused_table)
-    if paused_override and not (only_tables or only_connection):
-        log.error(
-            "--paused-table modifies --tables/--connection "
-            "selections only - rerun as: --tables <names> "
-            "--paused-table (or --connection <name> "
-            "--paused-table)"
-        )
-        return EXIT_CONFIG
-    # PT-032 (B4): --ignore-schedule requires a NAMED target
-    # (Option-B ruling) - bare flag would silently broaden the run
-    # to every connection.
-    ignore_schedule = bool(getattr(args, "ignore_schedule", False))
-    _pair_err = validate_ignore_schedule_pairing(
-        ignore_schedule, only_tables, only_connection
-    )
-    if _pair_err is not None:
-        log.error("%s", _pair_err)
-        return EXIT_CONFIG
-
-    # ------------------------------------------------------------------
-    # PT-048 B3: stg key bin binding + day-key provisioning.
-    # init() binds the bin to THIS machine's active environment
-    # (resolver-driven, R-09); provision() runs ONCE per run, after
-    # selection is known but BEFORE any writer can exist - the single
-    # writer of the bin by construction (no concurrency at this point).
-    # Connections in scope only: --connection/--tables scoping is
-    # honored so dormant connections grow no keys (design 3).
-    # Absent master key file = loud config error (setup_secrets.sh
-    # not run on this machine): exit 3, never a silent plaintext night.
-    # ------------------------------------------------------------------
     try:
-        from dpl.secrets import stg_keys
-
-        stg_keys.init()
-        stg_keys.provision(
-            _stg_folders_in_scope(pipes, only_connection, only_tables), load_date
+        only_tables = (
+            [t.strip() for t in args.tables.split(",")] if args.tables else None
         )
-        _ensure_staging_readme(Path(settings["paths"]["landing_root"]))
-    except (ValueError, FileNotFoundError) as e:
-        log.error("stg key bin unavailable - aborting: %s", e)
-        return EXIT_CONFIG
-
-    # PT-039: connection name validated against ALL registered pipes
-    # up front - a typo is a config error (exit 3), never a silent
-    # zero-table night.
-    if only_connection is not None:
-        err = _validate_connection_name(pipes, only_connection)
-        if err:
-            log.error("%s", err)
+        only_connection = args.connection
+        # PT-014/PT-039: --paused-table modifies a SELECTION (--tables or
+        # --connection); alone it would change nothing, so refuse it
+        # loudly (exit 3, nothing ran).
+        paused_override = bool(args.paused_table)
+        if paused_override and not (only_tables or only_connection):
+            log.error(
+                "--paused-table modifies --tables/--connection "
+                "selections only - rerun as: --tables <names> "
+                "--paused-table (or --connection <name> "
+                "--paused-table)"
+            )
             return EXIT_CONFIG
-    log.info(
-        "wrapper start: profile=%s run_id=%s tables=%s connection=%s",
-        args.profile,
-        run_id,
-        only_tables or "all",
-        only_connection or "all",
-    )
-
-    # Tier-3 event (dormant by default; config-governed)
-    _notify(
-        "run_started",
-        run_id,
-        {
-            "run_id": run_id,
-            "profile": args.profile,
-            "tables": ", ".join(only_tables) if only_tables else "all",
-        },
-    )
-
-    # ------------------------------------------------------------------
-    # History: insert the 'running' row so a crash leaves a visible stub
-    # ------------------------------------------------------------------
-    conn = None
-    history_failed = False
-    try:
-        conn = open_db(history_db)
-        conn.execute(
-            "INSERT OR REPLACE INTO runs "
-            "(run_id, profile, started_at, finished_at, status, exit_code) "
-            "VALUES (?,?,?,?,?,NULL)",
-            (run_id, args.profile, _utc_now_iso(), None, "running"),
+        # PT-032 (B4): --ignore-schedule requires a NAMED target
+        # (Option-B ruling) - bare flag would silently broaden the run
+        # to every connection.
+        ignore_schedule = bool(getattr(args, "ignore_schedule", False))
+        _pair_err = validate_ignore_schedule_pairing(
+            ignore_schedule, only_tables, only_connection
         )
-        conn.commit()
-    except DbError as exc:
-        log.error("history db unreachable: %s - continuing without history", exc)
+        if _pair_err is not None:
+            log.error("%s", _pair_err)
+            return EXIT_CONFIG
+
+        # ------------------------------------------------------------------
+        # PT-048 B3: stg key bin binding + day-key provisioning.
+        # init() binds the bin to THIS machine's active environment
+        # (resolver-driven, R-09); provision() runs ONCE per run, after
+        # selection is known but BEFORE any writer can exist - the single
+        # writer of the bin by construction (no concurrency at this point).
+        # Connections in scope only: --connection/--tables scoping is
+        # honored so dormant connections grow no keys (design 3).
+        # Absent master key file = loud config error (setup_secrets.sh
+        # not run on this machine): exit 3, never a silent plaintext night.
+        # ------------------------------------------------------------------
+        try:
+            from dpl.secrets import stg_keys
+
+            stg_keys.init()
+            stg_keys.provision(
+                _stg_folders_in_scope(pipes, only_connection, only_tables), load_date
+            )
+            _ensure_staging_readme(Path(settings["paths"]["landing_root"]))
+        except (ValueError, FileNotFoundError) as e:
+            log.error("stg key bin unavailable - aborting: %s", e)
+            return EXIT_CONFIG
+
+        # PT-039: connection name validated against ALL registered pipes
+        # up front - a typo is a config error (exit 3), never a silent
+        # zero-table night.
+        if only_connection is not None:
+            err = _validate_connection_name(pipes, only_connection)
+            if err:
+                log.error("%s", err)
+                return EXIT_CONFIG
+        log.info(
+            "wrapper start: profile=%s run_id=%s tables=%s connection=%s",
+            args.profile,
+            run_id,
+            only_tables or "all",
+            only_connection or "all",
+        )
+
+        # Tier-3 event (dormant by default; config-governed)
+        _notify(
+            "run_started",
+            run_id,
+            {
+                "run_id": run_id,
+                "profile": args.profile,
+                "tables": ", ".join(only_tables) if only_tables else "all",
+            },
+        )
+
+        # ------------------------------------------------------------------
+        # History: insert the 'running' row so a crash leaves a visible stub
+        # ------------------------------------------------------------------
         conn = None
-        history_failed = True
-
-    # ------------------------------------------------------------------
-    # Execute steps: record-and-continue semantics
-    # ------------------------------------------------------------------
-    extract_failed = False
-    failed_pipes: list[str] = []
-    manifests: dict[str, dict] = {}
-    # G1-LOG-001: one warning per DISTINCT memory aggregate per run, not
-    # one per profile step (the real path rebuilds the plan each step).
-    memory_warnings_seen: set[str] = set()
-
-    for step in steps:
-        name = step["name"]
+        history_failed = False
         try:
-            if name == "generate_schemas":
-                # PT-034: the wrapper stays dumb. All type/matrix knowledge
-                # lives in dpl.stg.lib.schema_dispatch; we obey its Decision.
-                dispatch = importlib.import_module("dpl.stg.lib.schema_dispatch")
-                for pipe in pipes:
-                    decision = dispatch.evaluate(
-                        pipe.name, pipe.connector, pipe.connections, pipe.source_type
-                    )
-                    log.info("%s", decision.message)
-                    if decision.action == "skip":
-                        continue
-                    if decision.action == "fail":
-                        log.error(
-                            "generate_schemas(%s): pipe failed dispatch - "
-                            "continuing with remaining pipes",
-                            pipe.name,
-                        )
-                        continue
-                    gen_mod = importlib.import_module(decision.generator)
-                    rc = gen_mod.generate_schemas(
-                        config_path=pipe.path,
-                        output_path=pipe.master,
-                        force=step.get("force", True),
-                        dry_run=False,
-                        settings_path=settings_path,
-                        source_type=pipe.source_type,
-                        paused_override=paused_override,
-                    )
-                    if rc != 0:
-                        log.warning(
-                            "generate_schemas(%s) returned %s - continuing "
-                            "(partial introspection failures; affected "
-                            "tables fail loudly at extraction if it "
-                            "matters)",
-                            pipe.name,
-                            rc,
-                        )
-
-            elif name == "reconcile_pending":
-                # Merge every registered pipe's master CSV that exists.
-                master: dict = {}
-                for pipe in pipes:
-                    if Path(pipe.master).exists():
-                        master.update(load_schema_master(pipe.master))
-                resolved = reconcile_pending(master)
-                log.info(
-                    "reconciled pending entries: %s", resolved if resolved else "none"
-                )
-
-            elif name == "extract":
-                # Phase 4 C2: ONE merged scheduler for all pipes (Option B).
-                # Preflight every pipe first (no connections opened during
-                # preflight), then run every folder job through folder_runner
-                # with the global cap. Ruling Decision 2: a pipe failing ANY
-                # preflight check is skipped - the healthy pipes still run.
-                ready: list[tuple[Any, Any, dict, dict]] = []
-                ext_by_pipe: dict[str, Any] = {}
-                for pipe in pipes:
-                    cfg = load_config(pipe.path, pipe.connector["schema"])
-                    if cfg is None:
-                        log.error(
-                            "pipe %s: config failed validation (%s)",
-                            pipe.name,
-                            pipe.path,
-                        )
-                        extract_failed = True
-                        failed_pipes.append(pipe.name)
-                        continue
-                    try:
-                        conns = validate_pipe_connections(pipe.name, cfg)
-                    except ValueError as e:
-                        log.error("pipe %s: %s", pipe.name, e)
-                        extract_failed = True
-                        failed_pipes.append(pipe.name)
-                        continue
-                    try:
-                        ext_mod = importlib.import_module(pipe.connector["extractor"])
-                        ctx = ext_mod.prepare_run(
-                            cfg,
-                            settings,
-                            only_tables=only_tables,
-                            run_id=run_id,
-                            paused_override=paused_override,
-                            only_connection=only_connection,
-                            ignore_schedule=ignore_schedule,
-                        )
-                    except Exception as exc:  # noqa: BLE001 - pipe boundary: a bad pipe never kills the healthy ones
-                        log.error("pipe %s prepare failed: %s", pipe.name, exc)
-                        extract_failed = True
-                        failed_pipes.append(pipe.name)
-                        continue
-                    ready.append((pipe, cfg, conns, ctx))
-                    ext_by_pipe[pipe.name] = ext_mod
-
-                if not ready:
-                    log.error("extract: no pipe prepared - nothing to run")
-                else:
-                    work_folders: set[str] = set()
-                    for _p, _c, _conns, ctx in ready:
-                        work_folders.update(ctx["by_folder"])
-
-                    plan = build_plan(
-                        gk["max_parallel_connections"],
-                        _namespaced_connections(
-                            [(p.name, c) for p, _pc, c, _px in ready], work_folders
-                        ),
-                        load_date,
-                    )
-                    warn_memory_worst_case(settings, plan, memory_warnings_seen)
-                    owners = _folder_owners(ready)
-
-                    _force = step.get("force", False)
-
-                    def make_task(
-                        folder, _owners=owners, _ext=ext_by_pipe, _force=_force
-                    ):
-                        pipe, cfg, ctx = _owners[folder]
-
-                        def task():
-                            return _ext[pipe.name].extract_folder(
-                                ctx,
-                                cfg,
-                                settings,
-                                load_date,
-                                folder,
-                                force=_force,
-                                run_id=run_id,
-                                profile=args.profile,
-                            )
-
-                        return task
-
-                    log.info(
-                        "extract: %d folder job(s), max_parallel=%d "
-                        "(worst-case sessions=%d)",
-                        plan["tasks"],
-                        gk["max_parallel_connections"],
-                        plan["worst_case_sessions"],
-                    )
-
-                    outcomes = run_jobs(
-                        jobs_from_plan(plan, make_task), gk["max_parallel_connections"]
-                    )
-
-                    for folder, (status, value) in outcomes.items():
-                        if status == "ok":
-                            manifests[folder] = value
-                        else:
-                            # Ruling Decision 1: folder-level
-                            # continue-on-failure - the crash is recorded,
-                            # siblings already ran; no envelope for this
-                            # folder, tomorrow's disk-as-truth re-extracts.
-                            log.error(
-                                "folder '%s' failed: %s: %s",
-                                folder,
-                                type(value).__name__,
-                                str(value)[:300],
-                            )
-                            extract_failed = True
-                            pipe_name = owners[folder][0].name
-                            if pipe_name not in failed_pipes:
-                                failed_pipes.append(pipe_name)
-
-            elif name == "update_history":
-                ingested, skipped = update_history(
-                    settings, history_db, days=manifest_days
-                )
-                log.info("history: %s ingested, %s up to date", ingested, skipped)
-
-            elif name == "housekeeping":
-                prune_old_landing(
-                    Path(settings["paths"]["landing_root"]),
-                    days=wcfg["retention"]["landing_days"],
-                )
-                # PT-048 B3: paired key deletion + orphan sweep (one
-                # disk-truth pass AFTER the prune, so retention-removed
-                # folders kill their keys in the same step - R-15), then
-                # the day-granular snapshot of the stable overnight
-                # state (R-10). Swept key names are logged, never the
-                # material. A sweep failure is a step failure (logged,
-                # run continues) - orphaned keys are inert, and the
-                # next run's sweep retries the reconciliation.
-                stg_keys.sweep(Path(settings["paths"]["landing_root"]))
-                stg_keys.snapshot()
-                prune_old_runs(Path(settings["paths"]["runs_root"]), days=manifest_days)
-
-            else:
-                # profiles.py validates the vocabulary; unreachable
-                log.error("unknown step '%s' - skipping", name)
-
-        except Exception as exc:  # noqa: BLE001 - step boundary: log failure, continue remaining steps
-            log.error("step '%s' failed: %s", name, exc)
-            if name == "extract":
-                extract_failed = True
-            elif name == "update_history":
-                history_failed = True
-
-    # ------------------------------------------------------------------
-    # Exit code (precedence: history failure outranks extraction failure)
-    # ------------------------------------------------------------------
-    if history_failed:
-        exit_code = EXIT_HISTORY
-    elif extract_failed:
-        exit_code = EXIT_EXTRACT
-    else:
-        exit_code = EXIT_OK
-
-    # ------------------------------------------------------------------
-    # Append wrapper final state to each envelope (design note rev2 §7).
-    # Runs AFTER exit_code is known; the residual gap (wrapper dies
-    # before this rewrite) is the documented accepted caveat - a manual
-    # `python -m dpl.wrapper.update_history` repairs the DB side.
-    # ------------------------------------------------------------------
-    for folder in manifests:
-        try:
-            mdir = runs_dir(settings["paths"]["runs_root"], load_date, folder)
-            mfile = mdir / f"_manifest_{run_id}.json"
-            if mfile.exists():
-                env = json.loads(mfile.read_text(encoding="utf-8"))
-                env["wrapper"] = {
-                    "exit_code": exit_code,
-                    "run_finished_at": _utc_now_iso(),
-                }
-                mfile.write_text(json.dumps(env, indent=2), encoding="utf-8")
-        except OSError as exc:
-            log.error("could not append wrapper state to %s manifest: %s", folder, exc)
-
-    # ------------------------------------------------------------------
-    # Close out: final state in the DB, then re-ingest manifests so the
-    # wrapper fields land in history too.
-    # ------------------------------------------------------------------
-    if conn is not None:
-        try:
+            conn = open_db(history_db)
             conn.execute(
-                "UPDATE runs SET finished_at=?, status=?, exit_code=? WHERE run_id=?",
-                (
-                    _utc_now_iso(),
-                    "partial_failure"
-                    if extract_failed
-                    else ("history_error" if history_failed else "success"),
-                    exit_code,
-                    run_id,
-                ),
+                "INSERT OR REPLACE INTO runs "
+                "(run_id, profile, started_at, finished_at, status, exit_code) "
+                "VALUES (?,?,?,?,?,NULL)",
+                (run_id, args.profile, _utc_now_iso(), None, "running"),
             )
             conn.commit()
         except DbError as exc:
-            log.error("final history write failed: %s", exc)
+            log.error("history db unreachable: %s - continuing without history", exc)
+            conn = None
             history_failed = True
+
+        # ------------------------------------------------------------------
+        # Execute steps: record-and-continue semantics
+        # ------------------------------------------------------------------
+        extract_failed = False
+        failed_pipes: list[str] = []
+        manifests: dict[str, dict] = {}
+        # G1-LOG-001: one warning per DISTINCT memory aggregate per run, not
+        # one per profile step (the real path rebuilds the plan each step).
+        memory_warnings_seen: set[str] = set()
+
+        for step in steps:
+            name = step["name"]
+            try:
+                if name == "generate_schemas":
+                    # PT-034: the wrapper stays dumb. All type/matrix knowledge
+                    # lives in dpl.stg.lib.schema_dispatch; we obey its Decision.
+                    dispatch = importlib.import_module("dpl.stg.lib.schema_dispatch")
+                    for pipe in pipes:
+                        decision = dispatch.evaluate(
+                            pipe.name,
+                            pipe.connector,
+                            pipe.connections,
+                            pipe.source_type,
+                        )
+                        log.info("%s", decision.message)
+                        if decision.action == "skip":
+                            continue
+                        if decision.action == "fail":
+                            log.error(
+                                "generate_schemas(%s): pipe failed dispatch - "
+                                "continuing with remaining pipes",
+                                pipe.name,
+                            )
+                            continue
+                        gen_mod = importlib.import_module(decision.generator)
+                        rc = gen_mod.generate_schemas(
+                            config_path=pipe.path,
+                            output_path=pipe.master,
+                            force=step.get("force", True),
+                            dry_run=False,
+                            settings_path=settings_path,
+                            source_type=pipe.source_type,
+                            paused_override=paused_override,
+                        )
+                        if rc != 0:
+                            log.warning(
+                                "generate_schemas(%s) returned %s - continuing "
+                                "(partial introspection failures; affected "
+                                "tables fail loudly at extraction if it "
+                                "matters)",
+                                pipe.name,
+                                rc,
+                            )
+
+                elif name == "reconcile_pending":
+                    # Merge every registered pipe's master CSV that exists.
+                    master: dict = {}
+                    for pipe in pipes:
+                        if Path(pipe.master).exists():
+                            master.update(load_schema_master(pipe.master))
+                    resolved = reconcile_pending(master)
+                    log.info(
+                        "reconciled pending entries: %s",
+                        resolved if resolved else "none",
+                    )
+
+                elif name == "extract":
+                    # Phase 4 C2: ONE merged scheduler for all pipes (Option B).
+                    # Preflight every pipe first (no connections opened during
+                    # preflight), then run every folder job through folder_runner
+                    # with the global cap. Ruling Decision 2: a pipe failing ANY
+                    # preflight check is skipped - the healthy pipes still run.
+                    ready: list[tuple[Any, Any, dict, dict]] = []
+                    ext_by_pipe: dict[str, Any] = {}
+                    for pipe in pipes:
+                        cfg = load_config(pipe.path, pipe.connector["schema"])
+                        if cfg is None:
+                            log.error(
+                                "pipe %s: config failed validation (%s)",
+                                pipe.name,
+                                pipe.path,
+                            )
+                            extract_failed = True
+                            failed_pipes.append(pipe.name)
+                            continue
+                        try:
+                            conns = validate_pipe_connections(pipe.name, cfg)
+                        except ValueError as e:
+                            log.error("pipe %s: %s", pipe.name, e)
+                            extract_failed = True
+                            failed_pipes.append(pipe.name)
+                            continue
+                        try:
+                            ext_mod = importlib.import_module(
+                                pipe.connector["extractor"]
+                            )
+                            ctx = ext_mod.prepare_run(
+                                cfg,
+                                settings,
+                                only_tables=only_tables,
+                                run_id=run_id,
+                                paused_override=paused_override,
+                                only_connection=only_connection,
+                                ignore_schedule=ignore_schedule,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - pipe boundary: a bad pipe never kills the healthy ones
+                            log.error("pipe %s prepare failed: %s", pipe.name, exc)
+                            extract_failed = True
+                            failed_pipes.append(pipe.name)
+                            continue
+                        ready.append((pipe, cfg, conns, ctx))
+                        ext_by_pipe[pipe.name] = ext_mod
+
+                    if not ready:
+                        log.error("extract: no pipe prepared - nothing to run")
+                    else:
+                        work_folders: set[str] = set()
+                        for _p, _c, _conns, ctx in ready:
+                            work_folders.update(ctx["by_folder"])
+
+                        plan = build_plan(
+                            gk["max_parallel_connections"],
+                            _namespaced_connections(
+                                [(p.name, c) for p, _pc, c, _px in ready], work_folders
+                            ),
+                            load_date,
+                        )
+                        warn_memory_worst_case(settings, plan, memory_warnings_seen)
+                        owners = _folder_owners(ready)
+
+                        _force = step.get("force", False)
+
+                        def make_task(
+                            folder, _owners=owners, _ext=ext_by_pipe, _force=_force
+                        ):
+                            pipe, cfg, ctx = _owners[folder]
+
+                            def task():
+                                return _ext[pipe.name].extract_folder(
+                                    ctx,
+                                    cfg,
+                                    settings,
+                                    load_date,
+                                    folder,
+                                    force=_force,
+                                    run_id=run_id,
+                                    profile=args.profile,
+                                )
+
+                            return task
+
+                        log.info(
+                            "extract: %d folder job(s), max_parallel=%d "
+                            "(worst-case sessions=%d)",
+                            plan["tasks"],
+                            gk["max_parallel_connections"],
+                            plan["worst_case_sessions"],
+                        )
+
+                        outcomes = run_jobs(
+                            jobs_from_plan(plan, make_task),
+                            gk["max_parallel_connections"],
+                        )
+
+                        for folder, (status, value) in outcomes.items():
+                            if status == "ok":
+                                manifests[folder] = value
+                            else:
+                                # Ruling Decision 1: folder-level
+                                # continue-on-failure - the crash is recorded,
+                                # siblings already ran; no envelope for this
+                                # folder, tomorrow's disk-as-truth re-extracts.
+                                log.error(
+                                    "folder '%s' failed: %s: %s",
+                                    folder,
+                                    type(value).__name__,
+                                    str(value)[:300],
+                                )
+                                extract_failed = True
+                                pipe_name = owners[folder][0].name
+                                if pipe_name not in failed_pipes:
+                                    failed_pipes.append(pipe_name)
+
+                elif name == "update_history":
+                    ingested, skipped = update_history(
+                        settings, history_db, days=manifest_days
+                    )
+                    log.info("history: %s ingested, %s up to date", ingested, skipped)
+
+                elif name == "housekeeping":
+                    prune_old_landing(
+                        Path(settings["paths"]["landing_root"]),
+                        days=wcfg["retention"]["landing_days"],
+                    )
+                    # PT-048 B3: paired key deletion + orphan sweep (one
+                    # disk-truth pass AFTER the prune, so retention-removed
+                    # folders kill their keys in the same step - R-15), then
+                    # the day-granular snapshot of the stable overnight
+                    # state (R-10). Swept key names are logged, never the
+                    # material. A sweep failure is a step failure (logged,
+                    # run continues) - orphaned keys are inert, and the
+                    # next run's sweep retries the reconciliation.
+                    stg_keys.sweep(Path(settings["paths"]["landing_root"]))
+                    stg_keys.snapshot()
+                    prune_old_runs(
+                        Path(settings["paths"]["runs_root"]), days=manifest_days
+                    )
+
+                else:
+                    # profiles.py validates the vocabulary; unreachable
+                    log.error("unknown step '%s' - skipping", name)
+
+            except Exception as exc:  # noqa: BLE001 - step boundary: log failure, continue remaining steps
+                log.error("step '%s' failed: %s", name, exc)
+                if name == "extract":
+                    extract_failed = True
+                elif name == "update_history":
+                    history_failed = True
+
+        # ------------------------------------------------------------------
+        # Exit code (precedence: history failure outranks extraction failure)
+        # ------------------------------------------------------------------
+        if history_failed:
             exit_code = EXIT_HISTORY
-        finally:
-            conn.close()
-    # re-ingest AFTER conn.close(): single writer at a time. The upsert
-    # CASE in update_history will not demote our final 'runs' row.
-    if not history_failed or manifests:
+        elif extract_failed:
+            exit_code = EXIT_EXTRACT
+        else:
+            exit_code = EXIT_OK
+
+        # ------------------------------------------------------------------
+        # Append wrapper final state to each envelope (design note rev2 §7).
+        # Runs AFTER exit_code is known; the residual gap (wrapper dies
+        # before this rewrite) is the documented accepted caveat - a manual
+        # `python -m dpl.wrapper.update_history` repairs the DB side.
+        # ------------------------------------------------------------------
+        for folder in manifests:
+            try:
+                mdir = runs_dir(settings["paths"]["runs_root"], load_date, folder)
+                mfile = mdir / f"_manifest_{run_id}.json"
+                if mfile.exists():
+                    env = json.loads(mfile.read_text(encoding="utf-8"))
+                    env["wrapper"] = {
+                        "exit_code": exit_code,
+                        "run_finished_at": _utc_now_iso(),
+                    }
+                    mfile.write_text(json.dumps(env, indent=2), encoding="utf-8")
+            except OSError as exc:
+                log.error(
+                    "could not append wrapper state to %s manifest: %s", folder, exc
+                )
+
+        # ------------------------------------------------------------------
+        # Close out: final state in the DB, then re-ingest manifests so the
+        # wrapper fields land in history too.
+        # ------------------------------------------------------------------
+        if conn is not None:
+            try:
+                conn.execute(
+                    "UPDATE runs SET finished_at=?, status=?, exit_code=? WHERE run_id=?",
+                    (
+                        _utc_now_iso(),
+                        "partial_failure"
+                        if extract_failed
+                        else ("history_error" if history_failed else "success"),
+                        exit_code,
+                        run_id,
+                    ),
+                )
+                conn.commit()
+            except DbError as exc:
+                log.error("final history write failed: %s", exc)
+                history_failed = True
+                exit_code = EXIT_HISTORY
+            finally:
+                conn.close()
+        # re-ingest AFTER conn.close(): single writer at a time. The upsert
+        # CASE in update_history will not demote our final 'runs' row.
+        if not history_failed or manifests:
+            try:
+                update_history(settings, history_db, days=manifest_days)
+            except (DbError, OSError, ValueError) as exc:
+                log.error(
+                    "post-run history ingest failed: %s - repair with "
+                    "`python -m dpl.wrapper.update_history`",
+                    exc,
+                )
+                history_failed = True
+                exit_code = EXIT_HISTORY
+
+        # ── PT-014 Commit 2: stale-pause digest (once per run) ─────────
+        # Pure scan -> payload; fires ONLY when something is stale. Pipe
+        # configs are re-read here (cheap, no connections): by this point
+        # the extract step has already loudly rejected any config fault,
+        # so a scanner failure would mean the yaml changed mid-run - logged
+        # and never fatal (FR-17: notifications can't touch the exit code).
         try:
-            update_history(settings, history_db, days=manifest_days)
-        except (DbError, OSError, ValueError) as exc:
-            log.error(
-                "post-run history ingest failed: %s - repair with "
-                "`python -m dpl.wrapper.update_history`",
-                exc,
-            )
-            history_failed = True
-            exit_code = EXIT_HISTORY
+            from dpl.common.pause_digest import digest_payload, stale_pause_entries
 
-    # ── PT-014 Commit 2: stale-pause digest (once per run) ─────────
-    # Pure scan -> payload; fires ONLY when something is stale. Pipe
-    # configs are re-read here (cheap, no connections): by this point
-    # the extract step has already loudly rejected any config fault,
-    # so a scanner failure would mean the yaml changed mid-run - logged
-    # and never fatal (FR-17: notifications can't touch the exit code).
-    try:
-        from dpl.common.pause_digest import digest_payload, stale_pause_entries
-
-        stale_days = (settings.get("pause") or {}).get("stale_days", 14)
-        pipe_cfgs: dict[str, dict] = {}
-        for p in pipes:
-            c = load_config(p.path, p.connector["schema"])
-            if c is not None:
-                pipe_cfgs[p.name] = c
-        payload = digest_payload(stale_pause_entries(pipe_cfgs, stale_days), stale_days)
-        if payload:
-            log.info(
-                "pause digest: %d stale pause(s), threshold %d day(s)",
-                payload["stale_count"],
-                stale_days,
+            stale_days = (settings.get("pause") or {}).get("stale_days", 14)
+            pipe_cfgs: dict[str, dict] = {}
+            for p in pipes:
+                c = load_config(p.path, p.connector["schema"])
+                if c is not None:
+                    pipe_cfgs[p.name] = c
+            payload = digest_payload(
+                stale_pause_entries(pipe_cfgs, stale_days), stale_days
             )
-            payload["run_id"] = run_id
-            _notify("pause_stale", run_id, payload)
+            if payload:
+                log.info(
+                    "pause digest: %d stale pause(s), threshold %d day(s)",
+                    payload["stale_count"],
+                    stale_days,
+                )
+                payload["run_id"] = run_id
+                _notify("pause_stale", run_id, payload)
+            else:
+                log.debug(
+                    "pause digest: nothing stale at threshold %d day(s)", stale_days
+                )
+        except Exception as exc:  # noqa: BLE001 - never fatal
+            log.error("pause digest could not be evaluated: %s", exc)
+
+        # ── PT-032 B7: missed-scheduled-day report (once per run) ────
+        # Pure aggregate over the run's envelopes -> ONE email when any
+        # folder reports missed due-days. Override runs report too (the
+        # override extracts, it never silences - design 3.4). Never fatal
+        # (FR-17): a broken email stack cannot damage a data run.
+        try:
+            from dpl.stg.facade import missed_day_payload
+
+            payload = missed_day_payload(manifests)
+            if payload:
+                log.warning(
+                    "schedule report: %s missed scheduled day(s) across %s folder(s)",
+                    payload["missed_count"],
+                    payload["missed_folders"],
+                )
+                payload["run_id"] = run_id
+                _notify("schedule_missed", run_id, payload)
+            else:
+                log.debug("schedule report: no missed scheduled days")
+        except Exception as exc:  # noqa: BLE001 - never fatal
+            log.error("missed-day report could not be evaluated: %s", exc)
+
+        # ── Email events: fire after final state is known, before exit ──
+        # Exactly one terminal event per run. Tier protection for
+        # run_failed lives in config.py (enabled: false -> load error).
+        if exit_code == EXIT_OK:
+            _notify(
+                "run_completed",
+                run_id,
+                {
+                    "run_id": run_id,
+                    "profile": args.profile,
+                    "pipes": str(len(pipes)),
+                    "status": "success",
+                },
+            )
         else:
-            log.debug("pause digest: nothing stale at threshold %d day(s)", stale_days)
-    except Exception as exc:  # noqa: BLE001 - never fatal
-        log.error("pause digest could not be evaluated: %s", exc)
-
-    # ── PT-032 B7: missed-scheduled-day report (once per run) ────
-    # Pure aggregate over the run's envelopes -> ONE email when any
-    # folder reports missed due-days. Override runs report too (the
-    # override extracts, it never silences - design 3.4). Never fatal
-    # (FR-17): a broken email stack cannot damage a data run.
-    try:
-        from dpl.stg.facade import missed_day_payload
-
-        payload = missed_day_payload(manifests)
-        if payload:
-            log.warning(
-                "schedule report: %s missed scheduled day(s) across %s folder(s)",
-                payload["missed_count"],
-                payload["missed_folders"],
+            status = (
+                "partial_failure"
+                if extract_failed
+                else ("history_error" if history_failed else "success")
             )
-            payload["run_id"] = run_id
-            _notify("schedule_missed", run_id, payload)
-        else:
-            log.debug("schedule report: no missed scheduled days")
-    except Exception as exc:  # noqa: BLE001 - never fatal
-        log.error("missed-day report could not be evaluated: %s", exc)
+            _notify(
+                "run_failed",
+                run_id,
+                {
+                    "run_id": run_id,
+                    "profile": args.profile,
+                    "status": status,
+                    "exit_code": str(exit_code),
+                    "failed_pipes": ", ".join(sorted(set(failed_pipes)))
+                    if failed_pipes
+                    else "unknown (see log)",
+                },
+            )
 
-    # ── Email events: fire after final state is known, before exit ──
-    # Exactly one terminal event per run. Tier protection for
-    # run_failed lives in config.py (enabled: false -> load error).
-    if exit_code == EXIT_OK:
-        _notify(
-            "run_completed",
+        # ── T-006 B-004 (R-005, T6-05): run-close handoff cleanup ─────
+        # EVERY normal exit path (success / partial failure / failure)
+        # removes the current run's handoff folder: markers are live
+        # coordination signals for the trf side, and after close the
+        # history DB + manifests are the sources of truth - ONE generation
+        # ever. Cleanup is NOT evidence of table success: it runs whatever
+        # the exit code. A killed process performs no cleanup at all - the
+        # debris is the deferred ops sweep's signal (T6-05), never a
+        # correctness issue. A failed prune only leaves debris: logged,
+        # never fatal (same doctrine as the digest blocks above). All of
+        # the exit-3 paths above precede extraction (G1-DOC-002), so no
+        # marker folder can exist for this process - they never reach here.
+        try:
+            prune_run_folder(run_id)
+            log.info("handoff: run folder pruned at close (run_id=%s)", run_id)
+        except OSError as exc:
+            log.error("handoff: could not prune run folder at close: %s", exc)
+
+        log.info(
+            "wrapper done: run_id=%s profile=%s exit=%s%s",
             run_id,
-            {
-                "run_id": run_id,
-                "profile": args.profile,
-                "pipes": str(len(pipes)),
-                "status": "success",
-            },
+            args.profile,
+            exit_code,
+            " (run `python -m dpl.wrapper.update_history` to repair history)"
+            if exit_code == EXIT_HISTORY
+            else "",
         )
-    else:
-        status = (
-            "partial_failure"
-            if extract_failed
-            else ("history_error" if history_failed else "success")
-        )
-        _notify(
-            "run_failed",
-            run_id,
-            {
-                "run_id": run_id,
-                "profile": args.profile,
-                "status": status,
-                "exit_code": str(exit_code),
-                "failed_pipes": ", ".join(sorted(set(failed_pipes)))
-                if failed_pipes
-                else "unknown (see log)",
-            },
-        )
-
-    # ── T-006 B-004 (R-005, T6-05): run-close handoff cleanup ─────
-    # EVERY normal exit path (success / partial failure / failure)
-    # removes the current run's handoff folder: markers are live
-    # coordination signals for the trf side, and after close the
-    # history DB + manifests are the sources of truth - ONE generation
-    # ever. Cleanup is NOT evidence of table success: it runs whatever
-    # the exit code. A killed process performs no cleanup at all - the
-    # debris is the deferred ops sweep's signal (T6-05), never a
-    # correctness issue. A failed prune only leaves debris: logged,
-    # never fatal (same doctrine as the digest blocks above). All of
-    # the exit-3 paths above precede extraction (G1-DOC-002), so no
-    # marker folder can exist for this process - they never reach here.
-    try:
-        prune_run_folder(run_id)
-        log.info("handoff: run folder pruned at close (run_id=%s)", run_id)
-    except OSError as exc:
-        log.error("handoff: could not prune run folder at close: %s", exc)
-
-    log.info(
-        "wrapper done: run_id=%s profile=%s exit=%s%s",
-        run_id,
-        args.profile,
-        exit_code,
-        " (run `python -m dpl.wrapper.update_history` to repair history)"
-        if exit_code == EXIT_HISTORY
-        else "",
-    )
-    return exit_code
+        return exit_code
+    finally:
+        # T-007 (J-069; owner ruling T007-BR-001): tidy shutdown on
+        # EVERY exit path - normal exits, the early config refusals,
+        # KeyboardInterrupt. Teardown removes only this run's handlers.
+        teardown_run_context(run_id)
 
 
 def _settings_path_from_env() -> str | None:

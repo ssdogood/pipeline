@@ -213,4 +213,9 @@ strict = [
     # T-006 B-004: the wrapper close-cleanup home is born strict (new
     # test file joins the zone per the ratchet rule).
     "tests/unit/test_wrapper_handoff_cleanup.py",
+    # T-007 B-001: the hermetic-world armor and the run-context lifecycle
+    # homes are born strict (new test files join the zone per the ratchet
+    # rule, 2026-11-25).
+    "tests/unit/test_hermetic_world.py",
+    "tests/unit/test_run_context.py",
 ]

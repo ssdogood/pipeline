@@ -58,6 +58,28 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _MACHINE_ENV_VARS = ("DPL_SETTINGS", "DPL_LOG_DIR", "DPL_HISTORY_DB")
 
 
+#: T-007 (J-068): the template's RELATIVE path placeholder tokens, and
+#: the throwaway-home-relative paths they become in the SEEDED
+#: development settings - the world the runtime resolves. Non-path
+#: placeholders (duckdb.memory_limit) are NOT substituted (T007-DD-001):
+#: a filesystem path in a memory knob would be semantically untruth; the
+#: seed world mirrors an unfilled environment truthfully.
+_PATH_PLACEHOLDER_SUBSTITUTIONS: tuple[tuple[str, str], ...] = (
+    ("REPLACE_ME_STAGING_PATH", "data/staging"),
+    ("REPLACE_ME_SCRATCH_PATH", "data/scratch"),
+    ("REPLACE_ME_HISTORY_DB_PATH", "data/staging/_history/dpl_history.db"),
+)
+
+
+def _substitute_path_placeholders(settings_path: Path, root: Path) -> None:
+    """Replace the RELATIVE REPLACE_ME_* path placeholder tokens with
+    absolute paths under the throwaway home (T-007/J-068)."""
+    text = settings_path.read_text(encoding="utf-8")
+    for token, rel in _PATH_PLACEHOLDER_SUBSTITUTIONS:
+        text = text.replace(token, str(root / rel))
+    settings_path.write_text(text, encoding="utf-8")
+
+
 def _seed_hermetic_home() -> Path:
     """Throwaway session tree mirroring the repo's TRACKED config shape.
 
@@ -82,6 +104,13 @@ def _seed_hermetic_home() -> Path:
         shutil.copytree(_REPO_ROOT / "config" / name, cfg / name)
     # the shape resolve_environment()'s own error message commands
     shutil.copytree(cfg / "_templates", cfg / "development")
+    # T-007 (J-068): the seeded development settings carry the template's
+    # RELATIVE path placeholders; substitute them with absolute paths inside
+    # the throwaway home so no test resolving paths from the seeded world can
+    # reach the repo tree. Only the runtime-resolved seeded copy is
+    # substituted - the _templates copy stays verbatim (the tracked contract;
+    # the parity tests depend on it).
+    _substitute_path_placeholders(cfg / "development" / "settings.yaml", root)
     shutil.copy2(_REPO_ROOT / "config" / "logging.yaml", cfg / "logging.yaml")
     # the CLI/registry introspection tests read source files through
     # PROJECT_ROOT (env-driven); the seed carries the source tree too
