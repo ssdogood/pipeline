@@ -311,6 +311,31 @@ def test_waiters_never_permanently_starve(tmp_path: Path) -> None:
     assert len(obtained) == 3
 
 
+def test_relative_and_absolute_spellings_share_one_turnstile(
+    tmp_path: Path,
+) -> None:
+    """B-004 wiring invariant: a RELATIVE scratch_root anchors at the
+    project root, so the stg seam (settings spelling) and the engine seam
+    (house_scratch_root spelling) resolve to ONE registry key - one
+    turnstile per machine, whatever spelling each seam was handed."""
+    from dpl.common.paths import get_project_root
+
+    key = str(get_project_root() / "data/scratch" / gate_mod.GATE_DIR_NAME)
+    g_rel = SessionGate("data/scratch", 2)
+    g_abs = SessionGate(get_project_root() / "data/scratch", 2)
+    assert g_rel.max_sessions == 2
+    a = g_rel.acquire()
+    b: int | None = None
+    try:
+        b = g_abs.acquire()  # same registry: the bitmap gives a DIFFERENT slot
+        assert {a, b} == {0, 1}
+        assert gate_mod._HELD.get(key) == {0, 1}  # pyright: ignore[reportPrivateUsage]
+    finally:
+        g_rel.release(a)
+        if b is not None:
+            g_abs.release(b)
+
+
 def test_scan_skips_an_os_locked_slot(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

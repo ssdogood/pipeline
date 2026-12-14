@@ -227,4 +227,6 @@ strict = [
     # strict (ratchet rule).
     "src/dpl/budget/gate.py",
     "tests/unit/budget/test_gate.py",
+    # T-008 B-004: the wiring proof home joins the zone (ratchet rule).
+    "tests/unit/budget/test_wiring.py",
 ]

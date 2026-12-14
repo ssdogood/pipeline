@@ -41,6 +41,8 @@ from typing import Any, Protocol, runtime_checkable
 
 import duckdb
 
+from dpl.budget import policy as _budget_policy
+from dpl.budget.gate import SessionGate
 from dpl.storage.errors import LocationUnwritable
 
 __func_msg__ = {
@@ -99,6 +101,11 @@ class EngineAdapter(Protocol):
         sessions outright (Catalog Error, probed 2026-12-05). Read-
         only-ness is a STATEMENT-LEVEL property owned by the reader's
         guards (DD-006), never a connection property.
+
+        T-008 note: ``memory_limit`` is kept for protocol shape /
+        engine-neutral adapters; the DuckDB adapter IGNORES it for
+        enforcement - the budget policy (dpl.budget) is the only memory
+        surface (R-002).
         """
         ...
 
@@ -121,7 +128,30 @@ class EngineAdapter(Protocol):
 
 
 class DuckDBEngine:
-    """Today's engine: one adapter over fresh in-memory DuckDB sessions."""
+    """Today's engine: one adapter over fresh in-memory DuckDB sessions.
+
+    T-008 B-004 (the bound goes live): every session is admitted through
+    the machine-wide SessionGate (dpl.budget) and carries the DERIVED
+    per-session memory limit + spill ceiling from the policy layer. The
+    ``memory_limit`` argument of create_session is therefore IGNORED for
+    enforcement - the protocol keeps it for engine-neutral adapters; the
+    budget knobs (duckdb.budget_percent / max_sessions /
+    spill_per_session) are the only memory surface (R-002: no path escapes
+    the aggregate).
+    """
+
+    def __init__(self) -> None:
+        self._slots: dict[int, int] = {}
+        self._gate: SessionGate | None = None
+
+    def _admit(self) -> tuple[int, SessionGate]:
+        """Lazy gate (house settings resolved on FIRST session only) + one slot."""
+        if self._gate is None:
+            self._gate = SessionGate(
+                _budget_policy.house_scratch_root(),
+                _budget_policy.get_policy().max_sessions,
+            )
+        return self._gate.acquire(), self._gate
 
     def create_session(
         self,
@@ -130,25 +160,44 @@ class DuckDBEngine:
         memory_limit: str | None,
         threads: int | None,
     ) -> duckdb.DuckDBPyConnection:
-        """Fresh in-memory DuckDB session; spill dir created under scratch_dir."""
-        con: duckdb.DuckDBPyConnection = duckdb.connect(database=":memory:")
+        """Fresh in-memory DuckDB session; spill dir created under scratch_dir.
 
-        if memory_limit:
-            con.execute(f"SET memory_limit='{memory_limit}'")
-        if threads:
-            con.execute(f"SET threads={threads}")
-
-        spill_dir = Path(scratch_dir) / "engine_spill"
+        The gate slot is released by close() (id-keyed registry); a failed
+        creation releases it immediately. memory_limit is accepted for
+        protocol shape and IGNORED - the derived policy limit applies.
+        """
+        slot, gate = self._admit()
+        con: duckdb.DuckDBPyConnection | None = None
         try:
-            spill_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            con.close()
-            raise LocationUnwritable(
-                f"engine scratch/spill directory is not creatable at "
-                f"'{spill_dir}' ({exc}); check the scratch root exists and is writable"
-            ) from exc
-        con.execute(f"SET temp_directory='{spill_dir.as_posix()}'")
+            con = duckdb.connect(database=":memory:")
+            policy = _budget_policy.get_policy()
+            con.execute(
+                "SET memory_limit='"
+                f"{_budget_policy.format_memory_bytes(policy.per_session_bytes)}'"
+            )
+            con.execute(
+                "SET max_temp_directory_size='"
+                f"{_budget_policy.format_memory_bytes(policy.spill_per_session_bytes)}'"
+            )
+            if threads:
+                con.execute(f"SET threads={threads}")
 
+            spill_dir = Path(scratch_dir) / "engine_spill"
+            try:
+                spill_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                con.close()
+                raise LocationUnwritable(
+                    f"engine scratch/spill directory is not creatable at "
+                    f"'{spill_dir}' ({exc}); check the scratch root exists and is writable"
+                ) from exc
+            con.execute(f"SET temp_directory='{spill_dir.as_posix()}'")
+        except BaseException:
+            if con is not None:
+                con.close()
+            gate.release(slot)
+            raise
+        self._slots[id(con)] = slot
         return con
 
     def register_key(self, session: object, label: str, material: str) -> None:
@@ -166,8 +215,16 @@ class DuckDBEngine:
         _need_duckdb_session(session).execute(f"PRAGMA add_parquet_key({lbl}, {mat})")
 
     def close(self, session: object) -> None:
-        """Tear the session down; safe on already-closed sessions."""
-        _need_duckdb_session(session).close()
+        """Tear the session down; safe on already-closed sessions.
+
+        Also releases the gate slot this engine handed out for the session
+        (id-keyed registry; unknown/already-closed sessions are no-ops).
+        """
+        con = _need_duckdb_session(session)
+        slot = self._slots.pop(id(con), None)
+        con.close()
+        if slot is not None and self._gate is not None:
+            self._gate.release(slot)
 
 
 # ---------------------------------------------------------------------------

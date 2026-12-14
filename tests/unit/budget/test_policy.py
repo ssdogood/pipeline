@@ -280,6 +280,68 @@ def test_windows_branch_attribute_error_is_swallowed(
     assert total_system_memory_bytes() is None
 
 
+# ------------------------------------------------- resolution edge (B-004) ---
+def test_house_scratch_root_relative_spelling_anchors_at_project_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A RELATIVE paths.scratch_root anchors at the project root, never
+    at the cwd - the gate identity must not depend on where the process
+    happens to run."""
+    monkeypatch.setattr(
+        budget_policy,
+        "_active_settings",
+        lambda: {"paths": {"scratch_root": "data/scratch"}},
+    )
+    from dpl.common.paths import get_project_root
+
+    assert budget_policy.house_scratch_root() == get_project_root() / "data/scratch"
+
+
+def test_get_policy_refuses_when_settings_unloadable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolution edge refuses loudly when the active environment's
+    settings fail to load - never a silent budget."""
+    import dpl.env.loader as loader_mod
+
+    monkeypatch.setattr(loader_mod, "load_settings", lambda path: None)  # type: ignore[reportUnknownLambdaType]
+    budget_policy.reset_policy()
+    with pytest.raises(ValueError, match="cannot resolve the DuckDB memory budget"):
+        budget_policy.get_policy()
+    budget_policy.reset_policy()
+
+
+def test_guard_warns_when_spill_product_exceeds_free_disk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-006/OI-04 startup guard: cap x spill over the free scratch volume
+    warns (once per resolution); an unprobeable volume is silent, never
+    fatal."""
+    import shutil
+    from types import SimpleNamespace
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(budget_policy, "log", recorder)
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda path: SimpleNamespace(free=1),  # type: ignore[reportUnknownLambdaType]
+    )
+    budget_policy.reset_policy()
+    budget_policy.get_policy()
+    assert any("spill headroom" in w for w in recorder.warnings)
+
+    # the OSError branch: the guard never fails a run
+    def _boom(path: object) -> SimpleNamespace:
+        raise OSError("volume vanished")
+
+    monkeypatch.setattr(shutil, "disk_usage", _boom)
+    recorder.warnings.clear()
+    budget_policy.reset_policy()
+    budget_policy.get_policy()  # must not raise
+    budget_policy.reset_policy()
+
+
 # ------------------------------------------------------------------ facade ---
 def test_facade_exports() -> None:
     import dpl.budget

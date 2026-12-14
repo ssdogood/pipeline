@@ -20,6 +20,10 @@ from dpl.budget.policy import (
     DEFAULT_SPILL_PER_SESSION,
     BudgetPolicy,
     derive_limits,
+    get_policy,
+    house_scratch_root,
+    install_policy,
+    reset_policy,
     resolve_policy,
 )
 
@@ -28,6 +32,10 @@ __all__ = [
     "BudgetPolicy",
     "SessionGate",
     "derive_limits",
+    "get_policy",
+    "house_scratch_root",
+    "install_policy",
+    "reset_policy",
     "resolve_policy",
     # template defaults (owner ruling 2026-12-13 [user])
     "DEFAULT_BUDGET_PERCENT",

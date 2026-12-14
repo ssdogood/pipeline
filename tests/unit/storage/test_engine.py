@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 
 import dpl.storage.engine as engine_mod
+from dpl.budget.policy import BudgetPolicy, install_policy, reset_policy
 from dpl.storage import DuckDBEngine, EngineAdapter, set_default_engine
 from dpl.storage.engine import get_default_engine
 from dpl.storage.errors import LocationUnwritable
@@ -59,26 +60,44 @@ class TestSessionLifecycle:
         eng.close(b)
 
     def test_sessions_configure_declared_options(self, tmp_path: Path) -> None:
-        """Declared memory_limit/threads reach the session's engine
-        settings (DuckDB normalizes units; bytes are compared)."""
-        eng = DuckDBEngine()
-        con = eng.create_session(scratch_dir=tmp_path, memory_limit="1GB", threads=2)
+        """T-008 B-004: the session carries the POLICY-derived memory
+        limit (installed here deterministically) and the declared threads;
+        a caller-supplied memory_limit argument is IGNORED for enforcement
+        (the budget knobs are the only memory surface - R-002)."""
+        install_policy(
+            BudgetPolicy(
+                total_ram_bytes=8 * 1024**3,
+                budget_percent=50,
+                budget_bytes=4 * 1024**3,
+                max_sessions=4,
+                per_session_bytes=1024**3,
+                spill_per_session_bytes=1024**3,
+            )
+        )
         try:
-            mem = con.execute("SELECT current_setting('memory_limit')").fetchone()
-            thr = con.execute("SELECT current_setting('threads')").fetchone()
-            # DuckDB NORMALIZES memory_limit to its own unit rendering
-            # (1GB -> '953.6 MiB'); compare parsed bytes, not spelling.
-            assert mem is not None and mem[0] not in (None, ""), mem
-            val = str(mem[0])
-            m = re.search(r"[\d.]+", val)
-            assert m is not None, f"unparsed memory_limit: {mem}"
-            num = float(m.group())
-            unit = val.upper()
-            mib = num * 1024 if "GIB" in unit else num
-            assert 900 <= mib <= 1100, f"memory_limit not applied: {mem}"
-            assert thr == (2,), f"threads not applied: {thr}"
+            eng = DuckDBEngine()
+            con = eng.create_session(
+                scratch_dir=tmp_path, memory_limit="16GB", threads=2
+            )
+            try:
+                mem = con.execute("SELECT current_setting('memory_limit')").fetchone()
+                thr = con.execute("SELECT current_setting('threads')").fetchone()
+                # DuckDB NORMALIZES memory_limit to its own unit rendering;
+                # compare parsed bytes, not spelling. The 16GB argument must
+                # NOT appear - the installed policy's 1 GiB does.
+                assert mem is not None and mem[0] not in (None, ""), mem
+                val = str(mem[0])
+                m = re.search(r"[\d.]+", val)
+                assert m is not None, f"unparsed memory_limit: {mem}"
+                num = float(m.group())
+                unit = val.upper()
+                mib = num * 1024 if "GIB" in unit else num
+                assert 900 <= mib <= 1100, f"policy limit not applied: {mem}"
+                assert thr == (2,), f"threads not applied: {thr}"
+            finally:
+                eng.close(con)
         finally:
-            eng.close(con)
+            reset_policy()
 
     def test_defaults_when_options_none(self, tmp_path: Path) -> None:
         """No declared options -> engine defaults; the session works."""

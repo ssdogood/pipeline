@@ -56,7 +56,11 @@ failure, purge) — rmdir-if-empty only, pre-existing data untouched.
 
 Settings:
     paths.scratch_root, paths.landing_root       (as today)
-    duckdb.memory_limit, duckdb.threads          (stg session, as today)
+    duckdb.budget_percent, duckdb.max_sessions,
+    duckdb.spill_per_session, duckdb.threads     (T-008: the stg session
+                                                  is BOUNDED by the policy;
+                                                  the retired memory_limit
+                                                  knob is gone)
     writer.compression, writer.compression_level (forwarded to storage)
     writer.max_file_mb                           (-> max_part_mb)
     writer.keep_scratch_on_success               (stg session scratch only:
@@ -102,6 +106,9 @@ from typing import Any, Self, cast
 import duckdb
 import polars as pl
 
+from dpl.budget import resolve_policy
+from dpl.budget.gate import SessionGate
+from dpl.budget.policy import format_memory_bytes
 from dpl.common.contract import landing_dir, parse_dedup_spec  # pyright: ignore[reportUnknownVariableType] - legacy module outside the strict zone, narrowed at use sites
 from dpl.connectors.session_pool import classify_error
 from dpl.logging import get_run_logger
@@ -177,24 +184,61 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+#: id(con) -> (gate, slot), released by ParquetWriter._release (B-004).
+#: The gate STATE is module-level in dpl.budget.gate keyed by the canonical
+#: gate directory, so stg and storage sessions share ONE turnstile; the
+#: instance stored here is only the acquire-side handle.
+_SESSION_SLOTS: dict[int, tuple[SessionGate, int]] = {}
+
+
+def _release_gate_slot(con: duckdb.DuckDBPyConnection | None) -> None:
+    """Release this session's gate slot; unknown/absent is a safe no-op."""
+    if con is None:
+        return
+    entry = _SESSION_SLOTS.pop(id(con), None)
+    if entry is not None:
+        gate, slot = entry
+        gate.release(slot)
+
+
 def _duckdb_session(
     settings: dict[str, Any], scratch_root: Path
 ) -> duckdb.DuckDBPyConnection:
-    """Fresh in-memory DuckDB session, configured verbatim from settings.yaml."""
-    con = duckdb.connect()
+    """Fresh in-memory DuckDB session, BOUNDED by the T-008 policy.
 
-    duck_cfg: dict[str, Any] = settings.get("duckdb", {})
-    mem = duck_cfg.get("memory_limit")
-    if mem:
-        con.execute(f"SET memory_limit='{mem}'")
-    thr = duck_cfg.get("threads")
-    if thr:
-        con.execute(f"SET threads={int(thr)}")
+    T-008 B-004: the per-session memory limit and spill ceiling are the
+    DERIVED policy values (duckdb.budget_percent / max_sessions /
+    spill_per_session); the retired memory_limit knob is gone. The session
+    is admitted through the machine-wide SessionGate - the same turnstile
+    the storage engine seam uses (canonical key = project-anchored gate
+    directory) - and the slot is released by ParquetWriter._release.
+    """
+    policy = resolve_policy(settings)
+    gate = SessionGate(scratch_root, policy.max_sessions)
+    slot = gate.acquire()
+    con: duckdb.DuckDBPyConnection | None = None
+    try:
+        con = duckdb.connect()
+        con.execute(
+            f"SET memory_limit='{format_memory_bytes(policy.per_session_bytes)}'"
+        )
+        con.execute(
+            "SET max_temp_directory_size='"
+            f"{format_memory_bytes(policy.spill_per_session_bytes)}'"
+        )
+        thr = settings.get("duckdb", {}).get("threads")
+        if thr:
+            con.execute(f"SET threads={int(thr)}")
 
-    spill_dir = scratch_root / "duckdb_spill"
-    spill_dir.mkdir(parents=True, exist_ok=True)
-    con.execute(f"SET temp_directory='{spill_dir.as_posix()}'")
-
+        spill_dir = scratch_root / "duckdb_spill"
+        spill_dir.mkdir(parents=True, exist_ok=True)
+        con.execute(f"SET temp_directory='{spill_dir.as_posix()}'")
+    except BaseException:
+        if con is not None:
+            con.close()
+        gate.release(slot)
+        raise
+    _SESSION_SLOTS[id(con)] = (gate, slot)
     return con
 
 
@@ -721,6 +765,7 @@ class ParquetWriter:
         """Close the DuckDB session; remove scratch unless told to keep it."""
         if self._con is not None:
             try:
+                _release_gate_slot(self._con)
                 self._con.close()
             except Exception:  # noqa: BLE001, S110 - best-effort teardown close; must not mask a primary error, nothing to log
                 pass

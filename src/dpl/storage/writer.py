@@ -655,9 +655,10 @@ class StorageWriter:
         """
         verify_con = self._engine.create_session(
             scratch_dir=self._scratch_dir,
-            # cap the verification engine like the writer's own (F-5,
-            # T-003 rev. 3): memory_limit=None let DuckDB default to 80%
-            # of system RAM - the multi-part memory spikes
+            # T-008 B-004: the DuckDB engine applies the POLICY-derived
+            # limit to every session (the memory_limit argument is inert
+            # for enforcement - R-002); the verification engine is capped
+            # exactly like the writer's own session (F-5, T-003 rev. 3)
             memory_limit=self._memory_limit,
             threads=self._threads,
         )

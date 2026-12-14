@@ -22,8 +22,15 @@ dict in, machine RAM probed, refusal on unknown RAM). Owner ruling
 per-session limit is DERIVED, never configured (one source of truth).
 
 Template defaults (owner ruling 2026-12-13 [user]): budget 40% of total
-RAM, session cap 8, spill 8GB/session. They live HERE as the single source
-of truth; the knob registry (B-002) references these constants.
+RAM, session cap 8, spill 8GB/session; the CEILING on budget_percent is 60
+(owner ruling: DuckDB's 80% default assumes sole occupancy - DPL is a
+co-tenant). They live HERE as the single source of truth; the knob registry
+(B-002) references these constants.
+
+Resolution edge (B-004): get_policy() memoises the policy resolved from
+the ACTIVE environment's settings (house resolve_environment + load_settings
+- the same lazy pattern history_db.py uses); install_policy/reset_policy
+are the test/hermetic override seam.
 
 Born pyright-strict (ratchet convention, 2026-11-25).
 """
@@ -33,6 +40,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 
 from dpl.logging import get_run_logger
@@ -138,6 +146,16 @@ def total_system_memory_bytes() -> int | None:
 
 
 # ------------------------------------------------------------- policy core ---
+def format_memory_bytes(value: int) -> str:
+    """DuckDB memory-string for an exact byte count: "<n>B".
+
+    DuckDB 2.0 REQUIRES a unit on memory settings (a bare integer is a
+    Parser Error); the "B" suffix is exact (no float rounding) and the
+    engine normalises it for display. PURE.
+    """
+    return f"{value}B"
+
+
 def _int_in_range(value: object, low: int, high: int, label: str) -> int:
     """An int value within [low, high] - bools are NOT ints here.
 
@@ -273,3 +291,101 @@ def _warned_memory_setting(
         )
         return fallback_bytes
     return parsed
+
+
+# ------------------------------------------------- resolution edge (B-004) ---
+_settings_cache: dict[str, object] | None = None
+_policy_cache: BudgetPolicy | None = None
+
+
+def _active_settings() -> dict[str, object]:
+    """The ACTIVE environment's settings, memoised per process.
+
+    House resolution: resolve_environment() (config/environment.yaml under
+    DPL_HOME) -> load_settings() strict validation. The same lazy pattern
+    dpl.history.history_db uses for the history DB path.
+    """
+    global _settings_cache
+    if _settings_cache is None:
+        from dpl.env.environment import resolve_environment
+        from dpl.env.loader import load_settings
+
+        path = str(resolve_environment().folder / "settings.yaml")
+        loaded = load_settings(path)
+        if loaded is None:
+            raise ValueError(
+                f"cannot resolve the DuckDB memory budget: settings file "
+                f"{path!r} failed to load; fix the config or point DPL_HOME "
+                f"at a healthy environment folder"
+            )
+        _settings_cache = cast(dict[str, object], loaded)
+    return _settings_cache
+
+
+def house_scratch_root() -> Path:
+    """The machine-wide scratch root from the ACTIVE settings (absolute).
+
+    The gate identity anchor: every seam resolves its gate directory
+    through THIS value, so stg and storage sessions share one turnstile
+    regardless of how each seam spells paths.scratch_root.
+    """
+    # the schema layer guarantees the paths section is a validated mapping
+    paths_section = cast(dict[str, object], _active_settings().get("paths", {}))
+    raw = paths_section.get("scratch_root", "data/scratch")
+    root = Path(str(raw)).expanduser()
+    if not root.is_absolute():
+        from dpl.common.paths import get_project_root
+
+        root = get_project_root() / root
+    return root
+
+
+def get_policy() -> BudgetPolicy:
+    """The process-wide policy, resolved ONCE from the active settings.
+
+    First resolution also runs the spill-headroom guard (R-006/OI-04):
+    warns when cap x per-session spill exceeds the free scratch-disk
+    bytes - the aggregate-on-disk product the engine's per-instance knob
+    cannot bound by itself.
+    """
+    global _policy_cache
+    if _policy_cache is None:
+        settings = _active_settings()
+        _policy_cache = resolve_policy(settings)
+        _guard_spill_headroom(_policy_cache)
+    return _policy_cache
+
+
+def install_policy(policy: BudgetPolicy) -> None:
+    """Override the memoised policy (test/hermetic seam)."""
+    global _policy_cache
+    _policy_cache = policy
+
+
+def reset_policy() -> None:
+    """Clear both caches (test seam; next get_policy re-resolves)."""
+    global _settings_cache, _policy_cache
+    _settings_cache = None
+    _policy_cache = None
+
+
+def _guard_spill_headroom(policy: BudgetPolicy) -> None:
+    """Warn once when cap x spill exceeds the free scratch volume (R-006)."""
+    import shutil
+
+    try:
+        free = shutil.disk_usage(house_scratch_root()).free
+    except OSError:
+        return  # unprobeable volume: never let the guard itself fail a run
+    product = policy.max_sessions * policy.spill_per_session_bytes
+    if product > free:
+        log.warning(
+            "duckdb spill headroom: max_sessions(%d) x spill_per_session(%.1f "
+            "GiB) = %.1f GiB exceeds the %.1f GiB free on the scratch volume "
+            "- lower duckdb.max_sessions or duckdb.spill_per_session (R-006 "
+            "startup guard)",
+            policy.max_sessions,
+            policy.spill_per_session_bytes / 1024**3,
+            product / 1024**3,
+            free / 1024**3,
+        )

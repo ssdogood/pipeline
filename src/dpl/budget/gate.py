@@ -75,6 +75,19 @@ _UnlockFn = Callable[[IO[bytes]], None]
 _LockFn3 = Callable[[int, int, int], object]
 
 
+def _canonical_scratch_root(scratch_root: Path | str) -> Path:
+    """Absolute scratch root: RELATIVE spellings anchor at the project
+    root (dpl.common.paths), never at the cwd - so a relative
+    'data/scratch' and its absolute twin resolve to ONE gate directory
+    (B-004: the stg and storage seams must share one turnstile)."""
+    root = Path(scratch_root).expanduser()
+    if not root.is_absolute():
+        from dpl.common.paths import get_project_root
+
+        root = get_project_root() / root
+    return root
+
+
 def _posix_try_lock(fh: IO[bytes]) -> bool:
     """fcntl.flock non-blocking exclusive lock; False when held elsewhere."""
     import fcntl
@@ -181,8 +194,11 @@ class SessionGate:
     """
 
     def __init__(self, scratch_root: Path | str, max_sessions: int) -> None:
-        self._dir = Path(scratch_root) / GATE_DIR_NAME
+        self._dir = _canonical_scratch_root(scratch_root) / GATE_DIR_NAME
         self._cap = _validated_cap(max_sessions)
+        # the registry key is the CANONICAL directory: every seam in the
+        # process shares one turnstile per machine, whatever spelling of
+        # paths.scratch_root each seam was handed (B-004 wiring)
         self._key = str(self._dir)
         self._rotate = 0
         self._dir.mkdir(parents=True, exist_ok=True)
