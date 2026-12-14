@@ -199,12 +199,15 @@ def validate_global_extraction(settings: dict) -> dict:
 def duckdb_memory_worst_case_warning(
     memory_limit: object, worst_case_sessions: int
 ) -> str | None:
-    """C1-PERF-001: the AGGREGATE is what infrastructure feels, not the knob.
+    """C1-PERF-001 (re-homed by T-008 B-005): the AGGREGATE is what
+    infrastructure feels, not the knob.
 
-    DuckDB scopes memory_limit PER CONNECTION (per session), so the
-    worst-case aggregate is memory_limit x worst_case_sessions - the
-    plan's hard ceiling (max_parallel_connections x table_concurrency,
-    printed by --dry-run). Returns the warning text when that product
+    DuckDB scopes the per-session memory limit PER CONNECTION, so the
+    worst-case aggregate is the effective per-session limit x
+    worst_case_sessions - the plan's hard ceiling
+    (max_parallel_connections x table_concurrency, printed by --dry-run).
+    Since T-008 the caller passes the EFFECTIVE (derived) limit, not the
+    retired memory_limit knob. Returns the warning text when that product
     exceeds ~50% of total system memory; None when either side is
     unknown (unparseable limit, hidden platform memory) or within
     budget. A warning, never a refusal: the ceiling is the operator's
@@ -217,12 +220,13 @@ def duckdb_memory_worst_case_warning(
     product = limit * worst_case_sessions
     if product > total // 2:
         return (
-            f"duckdb.memory_limit={limit} x worst_case_sessions="
+            f"effective per-session limit={limit} x worst_case_sessions="
             f"{worst_case_sessions} = {product / 1024**3:.1f} GiB "
             f"aggregate - over ~50% of the {total / 1024**3:.1f} GiB "
-            "system memory. memory_limit is PER CONNECTION: the aggregate, "
-            "not the knob, is what infrastructure feels. Lower "
-            "memory_limit, max_parallel_connections, or table_concurrency."
+            "system memory. The limit is PER SESSION (T-008): the "
+            "aggregate, not the setting, is what infrastructure feels. "
+            "Lower duckdb.budget_percent, "
+            "extraction.max_parallel_connections, or table_concurrency."
         )
     return None
 

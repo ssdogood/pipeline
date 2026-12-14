@@ -13,13 +13,14 @@ dpl.stg, dpl.wrapper) import from ``dpl.budget`` and nothing deeper.
 
 from __future__ import annotations
 
-from dpl.budget.gate import SessionGate
+from dpl.budget.gate import SessionGate, observed_peak
 from dpl.budget.policy import (
     DEFAULT_BUDGET_PERCENT,
     DEFAULT_MAX_SESSIONS,
     DEFAULT_SPILL_PER_SESSION,
     BudgetPolicy,
     derive_limits,
+    format_memory_bytes,
     get_policy,
     house_scratch_root,
     install_policy,
@@ -31,7 +32,9 @@ __all__ = [
     # facade
     "BudgetPolicy",
     "SessionGate",
+    "observed_peak",
     "derive_limits",
+    "format_memory_bytes",
     "get_policy",
     "house_scratch_root",
     "install_policy",

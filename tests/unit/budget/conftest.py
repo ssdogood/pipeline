@@ -25,6 +25,7 @@ def _clear_gate_state() -> None:
     with gate_mod._STATE_LOCK:  # pyright: ignore[reportPrivateUsage]
         gate_mod._HELD.clear()  # pyright: ignore[reportPrivateUsage]
         gate_mod._HANDLES.clear()  # pyright: ignore[reportPrivateUsage]
+        gate_mod._PEAK.clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def _neutralise_default_engine_gate() -> None:

@@ -156,6 +156,28 @@ def _os_unlock(fh: IO[bytes]) -> None:
 _STATE_LOCK = threading.Lock()
 _HELD: dict[str, set[int]] = {}
 _HANDLES: dict[str, dict[int, BinaryIO]] = {}
+#: Per-gate-dir high-water mark of CONCURRENTLY held slots (T-008 B-005,
+#: Vivas T-008-TEST-004: R-008's third element — the OBSERVED peak. The
+#: stg seam builds fresh SessionGate instances per call, so the mark lives
+#: HERE (module-level, keyed by the canonical gate dir), not on an
+#: instance. Per-process semantics: each process logs its OWN peak;
+#: machine-wide is the sum across co-running processes (a true machine-wide
+#: observed peak would need coordination state T-008 keeps out of the gate).
+_PEAK: dict[str, int] = {}
+
+
+def observed_peak(scratch_root: Path | str) -> int:
+    """The high-water mark of concurrently held slots for one gate dir.
+
+    Per-process (this module's registry); 0 when no session was ever held
+    under this spelling. The key canonicalises exactly like SessionGate's
+    (relative spellings anchor at the project root), so every seam reading
+    the same machine sees ONE number.
+    """
+    key = str(_canonical_scratch_root(scratch_root) / GATE_DIR_NAME)
+    with _STATE_LOCK:
+        return _PEAK.get(key, 0)
+
 
 # Backoff: exponential to a ceiling, plus jitter so competing waiters do
 # not convoy on the same release.
@@ -240,6 +262,8 @@ class SessionGate:
                     held.add(index)
                     handles[index] = handle
                     self._rotate = (index + 1) % self._cap
+                    key = self._key
+                    _PEAK[key] = max(_PEAK.get(key, 0), len(held))
                     return index
                 handle.close()  # held by another process: try the next
             return None

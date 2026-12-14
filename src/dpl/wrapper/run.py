@@ -45,6 +45,8 @@ from typing import Any
 
 import yaml
 
+from dpl.budget import gate as budget_policy_gate
+from dpl.budget import policy as budget_policy
 from dpl.common.contract import make_run_id, runs_dir
 from dpl.common.schedule import validate_ignore_schedule_pairing
 from dpl.env.environment import format_banner, resolve_environment
@@ -444,35 +446,102 @@ Non-date files at this root (like this README) are never pruned.
 """
 
 
+def log_observed_peak() -> None:
+    """T-008 B-005 (R-008/AC-006; Vivas T-008-TEST-004): the run record's
+    THIRD element - the OBSERVED peak concurrent-session count.
+
+    Called from main()'s exit funnel (the T-007 try/finally), so every
+    exit path records it. Per-process semantics are the honest ones: each
+    process logs its OWN peak; machine-wide is the sum across co-running
+    processes (OG/RB say so). Logged only when the process actually held
+    a session (peak > 0) - a config-refused run has nothing to report.
+
+    Public (no underscore) deliberately: the smoke suite drives it
+    directly (same pattern as warn_memory_worst_case).
+    """
+    try:
+        peak = budget_policy_gate.observed_peak(budget_policy.house_scratch_root())
+    except Exception:  # noqa: BLE001 - the run record must never mask an exit code
+        peak = 0
+    if peak > 0:
+        get_run_logger("dpl.wrapper").info(
+            "DuckDB memory bound (T-008): observed peak concurrent DuckDB sessions: %d",
+            peak,
+        )
+
+
 def warn_memory_worst_case(
     settings: dict[str, Any], plan: dict[str, Any], seen: set[str] | None = None
 ) -> None:
-    """C1-PERF-001: the per-connection memory AGGREGATE warning.
+    """T-008 B-005 (re-homed from C1-PERF-001): the memory AGGREGATE view.
 
-    DuckDB scopes memory_limit per session, so the worst-case aggregate
-    is memory_limit x the plan's worst_case_sessions. The wrapper warns
-    (never refuses) once the plan is built - in BOTH the dry-run and the
-    real path - because that is the moment the operator sees the ceiling
-    the infrastructure will actually feel.
+    Two operator-readable lines, both deduped through `seen` on the real
+    path (Reviewer G1-LOG-001: the real path builds a plan per profile
+    step, so this is called once per step; the dry-run path passes no set):
 
-    Reviewer G1-LOG-001: the real path builds a plan per profile step,
-    so it calls this once per step; the `seen` set dedupes - the
-    operator sees each DISTINCT warning exactly once per run, never a
-    repeat per step. The dry-run path passes no set (single call site).
+      1. the APPLIED BOUND (R-008, INFO): budget %, machine RAM, derived
+         per-session limit, session cap, spill ceiling - the T-008 policy
+         made live, so the bound is measured, not assumed;
+      2. the C1-PERF-001 aggregate warning (WARNING, preserved): the
+         EFFECTIVE per-session limit (T-008 derived, no longer the retired
+         memory_limit knob) x the plan's worst_case_sessions vs ~50% of
+         system RAM.
+
+    The `settings` argument is kept for call-signature compatibility; the
+    effective limit comes from the memoised policy (dpl.budget.get_policy),
+    which resolves the ACTIVE environment - the same settings the wrapper
+    loaded.
 
     Public (no underscore) deliberately: the smoke suite drives it
     directly (pyright strict reportPrivateUsage).
     """
+    log = get_run_logger("dpl.wrapper")
+    policy = budget_policy.get_policy()
+    bound_line = (
+        "DuckDB memory bound (T-008): budget "
+        f"{policy.budget_percent}% of {policy.total_ram_bytes / 1024**3:.1f} GiB"
+        f" = {policy.budget_bytes / 1024**3:.1f} GiB; per-session"
+        f" {policy.per_session_bytes / 1024**3:.2f} GiB"
+        f" (cap {policy.max_sessions}); spill"
+        f" {policy.spill_per_session_bytes / 1024**3:.1f} GiB/session"
+    )
+    if seen is None:
+        log.info("%s", bound_line)
+    elif bound_line not in seen:
+        seen.add(bound_line)
+        log.info("%s", bound_line)
+
+    # T-008 capacity rule (J-076; Vivas DOC-005): the stg streaming path
+    # holds TWO sessions per table in flight (source + destination), while
+    # the plan's worst_case_sessions counts TABLES — so the demand is
+    # 2 × that. Printed beside the cap, and LOUD when demand exceeds it:
+    # the stall configuration (hold-and-wait) made visible at runtime.
+    worst = int(plan["worst_case_sessions"])
+    demand = 2 * worst
+    capacity_line = (
+        "DuckDB capacity rule (T-008/J-076): stg streaming demand ≈ 2 × "
+        f"worst_case_sessions ({worst}) = {demand}; session cap: "
+        f"{policy.max_sessions}"
+    )
+    if demand > policy.max_sessions:
+        capacity_line += (
+            f" — DEMAND EXCEEDS CAP: hold-and-wait stall risk; raise "
+            f"duckdb.max_sessions to ≥ {demand} (or lower parallelism)"
+        )
+    if seen is None:
+        log.info("%s", capacity_line)
+    elif capacity_line not in seen:
+        seen.add(capacity_line)
+        log.info("%s", capacity_line)
+
     warning = duckdb_memory_worst_case_warning(
-        (settings.get("duckdb") or {}).get("memory_limit"),
+        budget_policy.format_memory_bytes(policy.per_session_bytes),
         plan["worst_case_sessions"],
     )
-    if warning:
+    if warning and (seen is None or warning not in seen):
         if seen is not None:
-            if warning in seen:
-                return
             seen.add(warning)
-        get_run_logger("dpl.wrapper").warning("%s", warning)
+        log.warning("%s", warning)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1175,6 +1244,9 @@ def main(argv: list[str] | None = None) -> int:
         # T-007 (J-069; owner ruling T007-BR-001): tidy shutdown on
         # EVERY exit path - normal exits, the early config refusals,
         # KeyboardInterrupt. Teardown removes only this run's handlers.
+        # T-008 B-005 (R-008): the observed-peak line rides the same
+        # funnel, logged BEFORE teardown so it lands in this run's files.
+        log_observed_peak()
         teardown_run_context(run_id)
 
 

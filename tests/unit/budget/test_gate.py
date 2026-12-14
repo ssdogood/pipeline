@@ -311,6 +311,25 @@ def test_waiters_never_permanently_starve(tmp_path: Path) -> None:
     assert len(obtained) == 3
 
 
+def test_peak_high_water_tracks_concurrency(tmp_path: Path) -> None:
+    """R-008's third element (Vivas T-008-TEST-004): the gate records the
+    OBSERVED peak of concurrently held slots - a high-water mark that
+    persists after release (per-process; machine-wide is the sum across
+    co-running processes, per OG/RB)."""
+    from dpl.budget import observed_peak
+
+    assert observed_peak(tmp_path) == 0
+    g = SessionGate(tmp_path, 2)
+    a = g.acquire()
+    assert observed_peak(tmp_path) == 1
+    b = g.acquire()
+    assert observed_peak(tmp_path) == 2
+    g.release(a)
+    g.release(b)
+    # high-water persists: releasing does not rewrite history
+    assert observed_peak(tmp_path) == 2
+
+
 def test_relative_and_absolute_spellings_share_one_turnstile(
     tmp_path: Path,
 ) -> None:

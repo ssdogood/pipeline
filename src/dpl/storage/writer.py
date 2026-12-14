@@ -431,6 +431,20 @@ class StorageWriter:
             )
             landed = self._write_parts(select_list)
 
+            # T-008 B-005 (release-before-acquire): close OUR staging
+            # session BEFORE verification opens its own. The verify read-back
+            # scans the scratch FILES, never the staging session; holding
+            # both was a hold-and-wait pattern against the machine-wide
+            # session cap (n parallel writers x 2 sessions can saturate the
+            # cap exactly -> circular wait). One session per writer at a
+            # time is also the honest footprint.
+            if self._con is not None:
+                try:
+                    self._engine.close(self._con)
+                except Exception:  # noqa: BLE001, S110 - best-effort teardown close; must not mask a primary error, nothing to log (same pattern as _release)
+                    pass
+                self._con = None
+
             # ---- verify BEFORE declaring published (R-006) ---------------
             # verify reads back from SCRATCH (pre-publish posture); the
             # move below is only performed on verified data
