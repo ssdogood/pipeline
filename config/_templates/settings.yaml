@@ -48,17 +48,28 @@ paths:
   # Replace ME - a skeleton must not presuppose your filesystem.
   history_db: REPLACE_ME_HISTORY_DB_PATH
 
-# --- duckdb (REQUIRED) ---------------------------------------------------------
-# memory_limit: hard cap PER CONNECTION (DuckDB scopes it per session),
-#               e.g. "16GB"; beyond it DuckDB pages to scratch_root
-#               (graceful, not a crash). Worst-case aggregate =
-#               memory_limit x worst_case_sessions (the plan ceiling,
-#               printed by --dry-run) - leave ~50% of machine RAM for
-#               OS/other processes; the wrapper warns past that.
-# threads     : DuckDB scan/agg/write parallelism. Omit -> all cores.
-#               Cap (e.g. 4) when concurrent stg pipes run.
+# --- duckdb (T-008: the aggregate-memory bound) --------------------------------
+# budget_percent   : the AGGREGATE DuckDB budget as a PERCENTAGE of total
+#                    machine RAM (owner ruling: percentage, never absolute).
+#                    Template value 40; CEILING 60 (owner ruling 2026-12-13:
+#                    DuckDB's 80% default assumes sole occupancy - DPL shares
+#                    the box). Per-environment override within 1-60 is legal.
+# max_sessions      : machine-wide concurrent-session cap. Template 8; all
+#                    legs (stg/trf/dwh) share it when trf/dwh arrive.
+# spill_per_session : per-session spill ceiling; the engine knob is
+#                    per-instance, so the aggregate on disk is max_sessions
+#                    x this. Template 8GB; a startup guard warns when the
+#                    product exceeds free scratch disk.
+# memory_limit      : RETIRED (T-008, owner ruling 2026-12-13) - the
+#                    per-session limit is DERIVED from the budget knobs;
+#                    a settings file still carrying the key is refused
+#                    loudly, naming its replacement.
+# threads           : DuckDB scan/agg/write parallelism. Omit -> all cores.
+#                    Cap (e.g. 4) when concurrent stg pipes run.
 duckdb:
-  memory_limit: REPLACE_ME_E_G_16GB
+  budget_percent: 40
+  max_sessions: 8
+  spill_per_session: 8GB
   threads: 4
 
 # --- writer (optional section) -------------------------------------------------

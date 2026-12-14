@@ -103,15 +103,38 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
         },
     },
     "duckdb": {
-        "memory_limit": {
+        # T-008 B-002 (owner ruling): the legacy memory_limit knob is
+        # RETIRED - see RETIRED_SETTINGS_KNOBS below. The per-session
+        # limit is DERIVED from the budget knobs; nothing else sets it.
+        "budget_percent": {
+            "type": int,
+            "required": False,
+            "default": 40,
+            "min": 1,
+            "max": 60,
+            "description": "aggregate DuckDB budget as a PERCENTAGE of total "
+            "machine RAM (T-008 owner ruling: percentage, never absolute); "
+            "ceiling 60 (owner ruling 2026-12-13: DuckDB's 80% default assumes "
+            "sole occupancy - DPL shares the box with Python/Polars/Oracle/OS); "
+            "the derived per-session limit = RAM x pct/100 / max_sessions",
+        },
+        "max_sessions": {
+            "type": int,
+            "required": False,
+            "default": 8,
+            "min": 1,
+            "description": "machine-wide concurrent DuckDB session cap "
+            "(all legs share it when trf/dwh arrive; growth is a measured "
+            "per-environment decision)",
+        },
+        "spill_per_session": {
             "type": str,
-            "required": True,
+            "required": False,
             "nonempty": True,
-            "description": "hard cap on DuckDB buffer usage PER CONNECTION "
-            "(DuckDB scopes memory_limit per session), e.g. '10GB'. "
-            "C1-PERF-001: worst-case aggregate = memory_limit x "
-            "worst_case_sessions (the plan ceiling, printed by --dry-run); "
-            "the wrapper warns past ~50% of system RAM.",
+            "default": "8GB",
+            "description": "per-session spill ceiling (the engine knob is "
+            "per-instance, so the aggregate on disk is max_sessions x this; "
+            "a startup guard warns when that exceeds free scratch disk)",
         },
         "threads": {
             "type": int,
@@ -212,6 +235,17 @@ RETIRED_SETTINGS_SECTIONS = {
     "section from settings.yaml",
 }
 
+# Knobs that USED to exist in settings.yaml and are now retired (owner
+# ruling 2026-12-13, T-008). Same tombstone pattern as the sections map:
+# a present retired knob gets a louder, more specific refusal than a
+# plain unknown knob - it names the replacement. Keys are "section.knob".
+RETIRED_SETTINGS_KNOBS: dict[str, str] = {
+    "duckdb.memory_limit": "retired by T-008 (the aggregate-memory bound): "
+    "the per-session DuckDB limit is now DERIVED from "
+    "duckdb.budget_percent / duckdb.max_sessions - remove the key; the "
+    "budget knobs are the single source of truth",
+}
+
 
 def validate_knob_registry() -> None:
     """Self-check: the registry itself must be well-formed.
@@ -226,10 +260,20 @@ def validate_knob_registry() -> None:
         "description",
         "positive",
         "min",
+        "max",
         "choices",
         "nonempty",
         "item_type",
     }
+    # KNOB-LEVEL retirement guard: a retired knob must NOT also be live
+    # (owner ruling 2026-12-13, T-008 - same drift class as the section
+    # overlap below).
+    for retired in RETIRED_SETTINGS_KNOBS:
+        r_section, _, r_knob = retired.partition(".")
+        if r_section in SETTINGS_KNOBS and r_knob in SETTINGS_KNOBS[r_section]:
+            raise ValueError(
+                f"registry: '{retired}' is both retired and live - fix the registry"
+            )
     # SECTION-LEVEL retirement check FIRST (bug found 2026-11-20: the
     # old knob-level overlap compared knob names against retired
     # SECTION names and never fired for a retired section itself).

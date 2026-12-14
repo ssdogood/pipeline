@@ -137,7 +137,7 @@ def test_digest_payload_shape():
 def _base_settings():
     return {
         "paths": {"landing_root": "data/staging", "scratch_root": "data/scratch"},
-        "duckdb": {"memory_limit": "16GB"},
+        "duckdb": {},
     }
 
 

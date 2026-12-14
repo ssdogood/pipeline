@@ -281,21 +281,41 @@ class TestOversizedUnderLowMemoryLimit:
     writer's own scratch namespace."""
 
     def test_oversized_completes_under_low_memory_limit(self, tmp_path: Path) -> None:
-        """AC-014/NFR-001: input larger than the engine's memory budget
-        spills under the scratch root and completes - no OOM."""
-        dest, scratch = tmp_path / "dest", tmp_path / "scratch"
-        w = _writer(dest, scratch, memory_limit="256MB", max_part_mb=2)
-        # stream a substantial volume in batches - the staging table
-        # alone exceeds a 256MB budget when payloads add up
-        for chunk in range(4):
-            w.append(_wide_frame(25_000, offset=chunk * 25_000))
-        stats = w.close()
+        """AC-005/AC-014/NFR-001 (T-008): input larger than the POLICY's
+        per-session budget spills under the scratch root and completes with
+        correct data - no OOM. The budget is installed deterministically:
+        since B-004 the writer's memory_limit argument is inert for
+        enforcement (the policy is the only memory surface - R-002), so the
+        test enforces the 256MB premise THROUGH the policy layer
+        (Vivas T-008-TEST-003)."""
+        from dpl.budget.policy import BudgetPolicy, install_policy, reset_policy
 
-        assert stats["published"] is True
-        assert stats["rows_written"] == 100_000
-        assert stats["parts"] >= 1
-        back = _read_all(dest)
-        assert back.height == 100_000
+        install_policy(
+            BudgetPolicy(
+                total_ram_bytes=1024**3,
+                budget_percent=25,
+                budget_bytes=256 * 1024**2,
+                max_sessions=4,
+                per_session_bytes=256 * 1024**2,
+                spill_per_session_bytes=256 * 1024**2,
+            )
+        )
+        try:
+            dest, scratch = tmp_path / "dest", tmp_path / "scratch"
+            w = _writer(dest, scratch, memory_limit=None, max_part_mb=2)
+            # stream a substantial volume in batches - the staging table
+            # alone exceeds the 256MB policy budget when payloads add up
+            for chunk in range(4):
+                w.append(_wide_frame(25_000, offset=chunk * 25_000))
+            stats = w.close()
+
+            assert stats["published"] is True
+            assert stats["rows_written"] == 100_000
+            assert stats["parts"] >= 1
+            back = _read_all(dest)
+            assert back.height == 100_000
+        finally:
+            reset_policy()
 
     def test_spill_dir_rooted_under_scratch(self, tmp_path: Path) -> None:
         """The engine's temp_directory sits under this writer's private

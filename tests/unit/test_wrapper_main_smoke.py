@@ -230,39 +230,155 @@ class TestRunContextTeardown:
         assert self._tagged_run_handlers() == 0
 
 
+class TestObservedPeakLine:
+    """T-008 B-005 (R-008/AC-006; Vivas T-008-TEST-004): the run record's
+    third element - main()'s exit funnel logs the OBSERVED peak concurrent
+    session count (per-process semantics). Driven directly, the same way
+    the warning dedup suite drives warn_memory_worst_case."""
+
+    def test_peak_line_carries_the_observed_peak(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dpl.budget import house_scratch_root, observed_peak
+        from dpl.budget.gate import SessionGate
+
+        fake = TestMemoryWarningDedup._FakeLogger()  # pyright: ignore[reportPrivateUsage]
+        monkeypatch.setattr(
+            run,
+            "get_run_logger",
+            lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+        )
+
+        g = SessionGate(house_scratch_root(), 1)
+        slot = g.acquire()
+        g.release(slot)
+        expected = observed_peak(house_scratch_root())
+        assert expected >= 1
+
+        run.log_observed_peak()
+        assert len(fake.infos) == 1
+        assert (
+            f"observed peak concurrent DuckDB sessions: {expected}" in (fake.infos[0])
+        )
+
+    def test_no_peak_line_when_no_session_was_held(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A config-refused run has nothing to report: no line, no crash."""
+        fake = TestMemoryWarningDedup._FakeLogger()  # pyright: ignore[reportPrivateUsage]
+        monkeypatch.setattr(
+            run,
+            "get_run_logger",
+            lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+        )
+        from dpl.budget import gate as gate_mod
+
+        with gate_mod._STATE_LOCK:  # pyright: ignore[reportPrivateUsage]
+            gate_mod._PEAK.clear()  # pyright: ignore[reportPrivateUsage]
+        run.log_observed_peak()
+        assert fake.infos == []
+
+
 class TestMemoryWarningDedup:
     """Reviewer G1-LOG-001: the real path rebuilds the plan per profile
     step, so the memory warning is deduped - the operator sees each
-    DISTINCT aggregate exactly once per run, never a repeat per step."""
+    DISTINCT aggregate exactly once per run, never a repeat per step.
+
+    T-008 B-005 (R-008/AC-006): the same site now ALSO logs the applied
+    bound (budget %, RAM, derived per-session, cap, spill) - deduped the
+    same way - and the C1-PERF-001 warning consumes the EFFECTIVE
+    (derived) limit, not the retired memory_limit knob."""
 
     class _FakeLogger:
         def __init__(self) -> None:
             self.warnings: list[str] = []
+            self.infos: list[str] = []
 
         def warning(self, msg: str, *args: object) -> None:
             self.warnings.append(msg % args if args else msg)
 
+        def info(self, msg: str, *args: object) -> None:
+            self.infos.append(msg % args if args else msg)
+
     def test_seen_set_dedupes_within_a_run(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # the warning function's RAM view (extraction_config) and the
+        # POLICY's RAM view (budget) are patched apart on purpose: a
+        # 64 GiB policy RAM with a 40% budget and cap 8 yields a 3.2 GiB
+        # per-session limit; x 4 sessions = 12.8 GiB > 8 GiB (half of the
+        # 16 GiB warning view) -> the warning MUST fire.
         monkeypatch.setattr(
             "dpl.stg.lib.extraction_config.total_system_memory_bytes",
             lambda: 16 * 1024**3,
         )
-        fake = TestMemoryWarningDedup._FakeLogger()
+        from dpl.budget import policy as budget_policy
 
-        def _fake_get_logger(name: str) -> TestMemoryWarningDedup._FakeLogger:
-            return fake
+        monkeypatch.setattr(
+            budget_policy, "total_system_memory_bytes", lambda: 64 * 1024**3
+        )
+        budget_policy.reset_policy()
+        try:
+            fake = TestMemoryWarningDedup._FakeLogger()
 
-        monkeypatch.setattr(run, "get_run_logger", _fake_get_logger)
-        settings: dict[str, object] = {"duckdb": {"memory_limit": "10GB"}}
-        plan: dict[str, object] = {"worst_case_sessions": 4}
-        seen: set[str] = set()
-        for _ in range(3):
-            run.warn_memory_worst_case(settings, plan, seen)
-        assert len(fake.warnings) == 1
-        # no seen set (the dry-run path): every call warns
-        fake.warnings.clear()
-        run.warn_memory_worst_case(settings, plan, None)
-        run.warn_memory_worst_case(settings, plan, None)
-        assert len(fake.warnings) == 2
+            def _fake_get_logger(name: str) -> TestMemoryWarningDedup._FakeLogger:
+                return fake
+
+            monkeypatch.setattr(run, "get_run_logger", _fake_get_logger)
+            settings: dict[str, object] = {"duckdb": {}}
+            plan: dict[str, object] = {"worst_case_sessions": 4}
+            seen: set[str] = set()
+            for _ in range(3):
+                run.warn_memory_worst_case(settings, plan, seen)
+            assert len(fake.warnings) == 1
+            # R-008/AC-006: the applied bound is recorded, deduped like
+            # the warning (the hermetic template carries budget 40)
+            assert len(fake.infos) == 2
+            assert "DuckDB memory bound (T-008)" in fake.infos[0]
+            assert "budget 40%" in fake.infos[0]
+            # T-008 capacity rule (J-076/DOC-005): demand beside the cap;
+            # the hermetic cap is 8 and demand is 2 x 4 = 8 -> not exceeded
+            assert "capacity rule" in fake.infos[1]
+            assert "DEMAND EXCEEDS CAP" not in fake.infos[1]
+            # no seen set (the dry-run path): every call logs both
+            fake.warnings.clear()
+            fake.infos.clear()
+            run.warn_memory_worst_case(settings, plan, None)
+            run.warn_memory_worst_case(settings, plan, None)
+            assert len(fake.warnings) == 2
+            assert len(fake.infos) == 4
+        finally:
+            budget_policy.reset_policy()
+
+    def test_capacity_line_warns_when_demand_exceeds_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """J-076/DOC-005: the stall configuration (cap below 2 x the
+        plan's table ceiling) is LOUD at runtime, not silent."""
+        monkeypatch.setattr(
+            "dpl.stg.lib.extraction_config.total_system_memory_bytes",
+            lambda: 16 * 1024**3,
+        )
+        from dpl.budget import policy as budget_policy
+
+        monkeypatch.setattr(
+            budget_policy, "total_system_memory_bytes", lambda: 64 * 1024**3
+        )
+        budget_policy.reset_policy()
+        try:
+            fake = TestMemoryWarningDedup._FakeLogger()  # pyright: ignore[reportPrivateUsage]
+            monkeypatch.setattr(
+                run,
+                "get_run_logger",
+                lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+            )
+            settings: dict[str, object] = {"duckdb": {}}
+            # hermetic cap is 8; demand 2 x 8 = 16 exceeds it -> warn
+            plan: dict[str, object] = {"worst_case_sessions": 8}
+            run.warn_memory_worst_case(settings, plan, None)
+            capacity = [m for m in fake.infos if "capacity rule" in m]
+            assert len(capacity) == 1
+            assert "DEMAND EXCEEDS CAP" in capacity[0]
+            assert "max_sessions" in capacity[0]
+        finally:
+            budget_policy.reset_policy()

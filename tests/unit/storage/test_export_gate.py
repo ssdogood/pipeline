@@ -28,7 +28,7 @@ REQUIRED_SECTIONS: dict[str, Any] = {
         "scratch_root": "s",
         "history_db": "h.db",
     },
-    "duckdb": {"memory_limit": "1GB"},
+    "duckdb": {},
 }
 
 

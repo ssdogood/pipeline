@@ -21,9 +21,15 @@ manifests — but the write choreography underneath got stricter:
   (default 512 MB, parts target ~90%), and part contents are fully
   reproducible for identical input thanks to a hidden arrival-order
   tiebreak the writer stages and never publishes.
-- **Memory is capped everywhere.** The write engine AND the
-  verification engine both honor `duckdb.memory_limit` — previously
-  the verification engine defaulted to 80% of system RAM.
+- **Memory is capped everywhere — by a budget, not a knob.** Since
+  T-008 the aggregate DuckDB memory bound is policy-driven:
+  `duckdb.budget_percent` (default 40, ceiling 60) of machine RAM is
+  divided by `duckdb.max_sessions` (default 8) to derive every session's
+  limit; `duckdb.spill_per_session` (default 8GB) caps each session's
+  spill. The retired `duckdb.memory_limit` key is refused loudly if
+  present. Previously the verification engine defaulted to 80% of system
+  RAM — that class of surprise is gone: the aggregate is bounded by
+  construction.
 - **Named refusals, no mysteries.** Missing key, unwritable
   destination, malformed spec, verification failure — each surfaces
   as a named refusal with an actionable message. Nothing is
@@ -85,4 +91,4 @@ fallback in either direction.
 | Per-table log line | `... published: N rows read, M rows written, P part(s), <K> MB, verified` |
 | `data/scratch/sw_*` folders | swept after every good night (crash leftovers older than a day are safe to delete) |
 | `exports` table (history DB) | `mail_outcome` = sent / transient parked; `pending` older than a day = investigate SMTP |
-| Nightly memory | steady under `duckdb.memory_limit` |
+| Nightly memory | steady under the T-008 budget (per-session limit logged at run start) |
