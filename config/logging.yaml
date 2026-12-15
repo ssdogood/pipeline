@@ -26,6 +26,13 @@ formatters:
       run_id: "-"
       table: "-"
 
+# T-009 B-003 (J-075, owner ruling OQ-004): dpl_pipeline.log carries
+# NON-run activity only - while a run-context handler is attached, the
+# emitted records are run-scoped and belong to the run's sinks, not here.
+filters:
+  run_context:
+    (): dpl.logging.core.RunContextFilter
+
 handlers:
   console:
     class: logging.StreamHandler
@@ -41,6 +48,7 @@ handlers:
     maxBytes: 5242880
     backupCount: 30
     encoding: utf-8
+    filters: [run_context]
 
   errors:
     class: logging.handlers.RotatingFileHandler

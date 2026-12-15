@@ -260,11 +260,16 @@ class FolderSession:
                 self._probe_fn(self.conn)
             except Exception as exc:  # noqa: BLE001 - a probe verdict IS the signal; the swap is the story
                 log.info(
+                    # T-009 B-003 (J-075, owner ruling 2026-12-14):
+                    # the verdict NAMES the exception type - an anonymous
+                    # "'NoneType' object has..." fragment told the office
+                    # nothing about what fired.
                     "[%s] liveness probe failed - replacing session "
-                    "(open #%d becomes #%d after reopen): %s",
+                    "(open #%d becomes #%d after reopen): %s: %s",
                     self.label,
                     self.opens,
                     self.opens + 1,
+                    type(exc).__name__,
                     str(exc)[:200],
                 )
                 self._swap()

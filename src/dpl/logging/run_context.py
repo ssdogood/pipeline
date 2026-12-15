@@ -4,7 +4,9 @@ NEW code (not a move): implements the owner-approved log layout
 (scratchpad A-13/A-14):
 
     logs/runs/<run_id>/run.log        master (every record, chronological)
-    logs/runs/<run_id>/wrapper.log    "dpl.wrapper*" only
+    logs/runs/<run_id>/wrapper.log    "dpl.wrapper*" + dpl.session_pool
+                                       (owner ruling T-009 OQ-001: the lane
+                                       verdicts are wrapper-level activity)
     logs/runs/<run_id>/stg.log        "dpl.stg*" only
     logs/runs/<run_id>/(trf|dwh).log  when those stages emit
     logs/ops/ops.log                  unified non-run activity
@@ -32,29 +34,50 @@ from dpl.logging.core import LOG_DIR
 # when they first emit records (add here at T-001 time).
 RUN_AREA_PREFIXES = ("wrapper", "stg", "trf", "dwh")
 
+#: Owner ruling 2026-12-16 (T-009, OQ-001): the session-pool lane verdicts
+#: are wrapper-level activity for the operator - wrapper.log carries them
+#: alongside the dpl.wrapper* records (single emit site; routing extended
+#: here, not at the emit).
+WRAPPER_EXTRA_LOGGERS: tuple[str, ...] = ("dpl.session_pool",)
+
 OPS_LOG_PATH = LOG_DIR / "ops" / "ops.log"
 
 
 class _AreaFilter(logging.Filter):
-    """Keep only records whose logger name starts with the area prefix."""
+    """Keep only records whose logger name starts with the area prefix.
 
-    def __init__(self, prefix: str) -> None:
+    ``extra_loggers`` names additional FULL logger names that join the
+    area file verbatim (T-009 B-003: dpl.session_pool verdicts join
+    wrapper.log per owner ruling OQ-001).
+    """
+
+    def __init__(self, prefix: str, extra_loggers: tuple[str, ...] = ()) -> None:
         super().__init__()
         self._prefix = f"dpl.{prefix}"
+        self._extra = frozenset(extra_loggers)
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.name == self._prefix or record.name.startswith(self._prefix + ".")
+        return (
+            record.name == self._prefix
+            or record.name.startswith(self._prefix + ".")
+            or record.name in self._extra
+        )
 
 
 def _make_run_file_handler(
-    run_dir: Path, name: str, *, area: str | None = None, level: int = logging.DEBUG
+    run_dir: Path,
+    name: str,
+    *,
+    area: str | None = None,
+    extra_loggers: tuple[str, ...] = (),
+    level: int = logging.DEBUG,
 ) -> logging.Handler:
     # delay=True: the file materializes only when the area first EMITS a
     # record — a stage that never runs leaves no empty file behind.
     handler = logging.FileHandler(run_dir / f"{name}.log", encoding="utf-8", delay=True)
     handler.setLevel(level)
     if area is not None:
-        handler.addFilter(_AreaFilter(area))
+        handler.addFilter(_AreaFilter(area, extra_loggers))
     return handler
 
 
@@ -77,7 +100,8 @@ def attach_run_context(run_id: str) -> Path:
     root.addHandler(master)
 
     for area in RUN_AREA_PREFIXES:
-        h = _make_run_file_handler(run_dir, area, area=area)
+        extra = WRAPPER_EXTRA_LOGGERS if area == "wrapper" else ()
+        h = _make_run_file_handler(run_dir, area, area=area, extra_loggers=extra)
         h._dpl_run_id = run_id  # type: ignore[attr-defined]
         root.addHandler(h)
 
