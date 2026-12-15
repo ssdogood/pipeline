@@ -22,7 +22,8 @@ dict in, machine RAM probed, refusal on unknown RAM). Owner ruling
 per-session limit is DERIVED, never configured (one source of truth).
 
 Template defaults (owner ruling 2026-12-13 [user]): budget 40% of total
-RAM, session cap 8, spill 8GB/session; the CEILING on budget_percent is 60
+RAM, session cap 8, spill 8GiB/session (binary family since T-009 B-001,
+owner ruling 2026-12-15); the CEILING on budget_percent is 60
 (owner ruling: DuckDB's 80% default assumes sole occupancy - DPL is a
 co-tenant). They live HERE as the single source of truth; the knob registry
 (B-002) references these constants.
@@ -75,20 +76,38 @@ DEFAULT_MAX_SESSIONS = 8
 #: Template value; the engine knob is per-instance, so the aggregate on
 #: disk is cap x this - guarded at resolve time (DD-006). The STRING form
 #: is what the settings templates carry; the BYTES form is the policy
-#: constant - a test pins that the two agree.
-DEFAULT_SPILL_PER_SESSION = "8GB"
+#: constant - a test pins that the two agree. T-009 B-001 (owner ruling
+#: 2026-12-15, OQ-003): the string carries the BINARY family ("8GiB") so
+#: the effective cap stays exactly 8 x 1024^3 now that the parser scores
+#: "GB" decimal (DuckDB semantics, J-072).
+DEFAULT_SPILL_PER_SESSION = "8GiB"
 DEFAULT_SPILL_PER_SESSION_BYTES: int = 8 * 1024**3
 
 # --------------------------------------------- memory-domain primitives ---
-_MEMORY_UNITS = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
+#: DuckDB unit semantics (T-009 B-001, owner ruling 2026-12-15, J-072):
+#: the SHORT family KB..TB is DECIMAL (1000^i); the BINARY family
+#: KiB..TiB is 1024^i. Verified empirically against DuckDB 2.0.0 on
+#: 2026-12-15 ("8GB" reads back 7.4 GiB; "8GiB" reads back 8.0 GiB).
+#: Unit matching is case-insensitive - DuckDB accepts "8gb"/"8gib" alike.
+_MEMORY_UNITS_DECIMAL = {
+    "B": 1,
+    "KB": 1000,
+    "MB": 1000**2,
+    "GB": 1000**3,
+    "TB": 1000**4,
+}
+_MEMORY_UNITS_BINARY = {"KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4}
 
 
 def parse_memory_limit_bytes(text: object) -> int | None:
     """Parse a DuckDB-style memory limit into bytes.
 
-    "10GB" / "512 MB" / "1073741824" -> bytes; DuckDB scopes GB as
-    binary (1024^3), so the parser matches. None when the value does
-    not parse - callers skip the worst-case check rather than guess.
+    DuckDB unit semantics (owner ruling 2026-12-15, J-072): the SHORT
+    family KB..TB is DECIMAL (1000^i) and the BINARY family KiB..TiB is
+    1024^i - "8GB" is 8 x 1000^3, "8GiB" is 8 x 1024^3. Unit matching
+    is case-insensitive (DuckDB accepts both cases). "8B" and unitless
+    strings stay exact bytes (parser-side leniency). None when the value
+    does not parse - callers skip the worst-case check rather than guess.
     """
     if not isinstance(text, str):
         return None
@@ -98,7 +117,9 @@ def parse_memory_limit_bytes(text: object) -> int | None:
     number, unit = m.group(1), m.group(2).upper()
     if unit == "":
         return int(float(number))
-    mult = _MEMORY_UNITS.get(unit)
+    mult = _MEMORY_UNITS_DECIMAL.get(unit)
+    if mult is None:
+        mult = _MEMORY_UNITS_BINARY.get(unit)
     if mult is None:
         return None
     return int(float(number) * mult)
@@ -199,7 +220,7 @@ class BudgetPolicy:
         budget_bytes: total_ram_bytes x budget_percent / 100.
         max_sessions: the machine-wide concurrent-session cap (template 8).
         per_session_bytes: the derived per-session limit (DD-002).
-        spill_per_session_bytes: the per-session spill ceiling (template 8GB).
+        spill_per_session_bytes: the per-session spill ceiling (template 8GiB).
     """
 
     total_ram_bytes: int

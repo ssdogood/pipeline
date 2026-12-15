@@ -58,8 +58,9 @@ paths:
 #                    legs (stg/trf/dwh) share it when trf/dwh arrive.
 # spill_per_session : per-session spill ceiling; the engine knob is
 #                    per-instance, so the aggregate on disk is max_sessions
-#                    x this. Template 8GB; a startup guard warns when the
-#                    product exceeds free scratch disk.
+#                    x this. Template 8GiB (binary family, T-009: "GB"
+#                    scores decimal per DuckDB semantics); a startup guard
+#                    warns when the product exceeds free scratch disk.
 # memory_limit      : RETIRED (T-008, owner ruling 2026-12-13) - the
 #                    per-session limit is DERIVED from the budget knobs;
 #                    a settings file still carrying the key is refused
@@ -69,7 +70,7 @@ paths:
 duckdb:
   budget_percent: 40
   max_sessions: 8
-  spill_per_session: 8GB
+  spill_per_session: 8GiB
   threads: 4
 
 # --- writer (optional section) -------------------------------------------------
