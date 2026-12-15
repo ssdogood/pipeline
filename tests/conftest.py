@@ -168,6 +168,42 @@ def _cold_pass_mgr():
     _reset_pass_mgr()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _t009_root_entry_armor():
+    """T-009 B-004 (J-079; the J-068 cwd-leak class): the suite's world
+    must never reach the repo tree.
+
+    A SESSION-scoped snapshot of the repo root, taken before the first
+    test runs, asserted at session end: NO new root entry may be born by
+    a full-suite run. Rule-based and mechanical - not vigilance (T-008
+    lesson: lessons applied as vigilance recur; the cwd-leak class has now
+    recursed twice, T-007 and T-008). HOME NOTE: the DD-007 draft placed
+    this fixture in test_hermetic_world.py; a module-local session fixture
+    only guards from THAT module's first test onward, so a leak born in an
+    alphabetically earlier module (tests/unit/budget/...) would slip
+    through - conftest is imported first and guards the WHOLE session.
+    """
+    before = set(os.listdir(_REPO_ROOT))
+    yield
+    after = set(os.listdir(_REPO_ROOT))
+    # T009-IMPL-005 (Vivas, 2026-12-16): coverage.py's OWN per-worker temp
+    # files (`.coverage.<host>.pid*`) are born at the root during a
+    # parallel (`-n auto`) run and are removed by the controller at exit -
+    # the armour's session-end diff would catch them mid-run (race-dependent
+    # teardown ERRORs). Exempt the coverage tool's own artefact family by
+    # its naming convention; every OTHER new root entry still fails the
+    # armour. Zero false positives is the armour's credibility (T-008
+    # lesson: alarm fatigue is the vigilance failure mode).
+    new = sorted(e for e in after - before if not e.startswith(".coverage"))
+    assert not new, (
+        "the full-suite run BIRTHED new repo-root entr(ies): "
+        f"{new} - the J-068/J-079 cwd-leak class: a test wrote outside "
+        "its throwaway world (relative-path scratch arg? unanchored "
+        "path?). Anchor the world absolutely or neutralise the write seam "
+        "(the _neutralise precedent). See T-009 BR R-006."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Temp project tree builder
 # ---------------------------------------------------------------------------
