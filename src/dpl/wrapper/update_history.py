@@ -356,8 +356,19 @@ def main(argv: list[str] | None = None) -> int:
 
     from dpl.env.environment import resolve_environment
 
-    settings_path = args.settings or str(resolve_environment().folder / "settings.yaml")
-    settings = load_settings(settings_path)
+    # T-009 B-002 (J-084): the loader raises ValueError LOUDLY on a
+    # validation refusal (house pattern, PT-040 Phase 2); the ENTRY
+    # converts - a settings fault is a clean config refusal on stderr,
+    # never a stack trace that "looks like the system crashed".
+    try:
+        settings_path = args.settings or str(
+            resolve_environment().folder / "settings.yaml"
+        )
+        settings = load_settings(settings_path)
+    except ValueError as exc:
+        log.error("history update failed: %s", exc)
+        print(f"history update failed: {exc}", file=sys.stderr)
+        return 3
     if settings is None:
         return 3  # config error
 
