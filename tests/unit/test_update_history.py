@@ -198,6 +198,18 @@ def test_main_exit_3_on_missing_settings(tmp_path: Path) -> None:
     assert rc == 3, "config problems must exit 3 (wrapper contract)"
 
 
+def test_main_exit_3_on_empty_duckdb_section(tmp_path: Path) -> None:
+    """T-009 B-002 (J-084): an empty/None duckdb section is a CONFIG
+    fault at the entry - clean exit 3, never a raw ValueError traceback
+    (owner office run 2026-12-11: "looks like the system crashed")."""
+    from dpl.wrapper.update_history import main
+
+    bad = tmp_path / "settings.yaml"
+    bad.write_text("duckdb:\n", encoding="utf-8")
+    rc = main(["--settings", str(bad), "--db", str(tmp_path / "unused.db")])
+    assert rc == 3, "settings validation refusal must exit 3, not traceback"
+
+
 # ------------------------------------------------------ standalone runner ----
 
 
@@ -223,6 +235,10 @@ def main() -> int:
             test_discover_finds_only_dated_dirs_with_runid,
         ),
         ("main_exit_3_on_missing_settings", test_main_exit_3_on_missing_settings),
+        (
+            "main_exit_3_on_empty_duckdb_section",
+            test_main_exit_3_on_empty_duckdb_section,
+        ),
     ]
     failures: list[str] = []
     with tempfile.TemporaryDirectory() as td:

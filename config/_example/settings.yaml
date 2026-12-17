@@ -20,7 +20,7 @@ paths:
 duckdb:
   budget_percent: 40
   max_sessions: 8
-  spill_per_session: 8GB
+  spill_per_session: 8GiB
   threads: 1
 
 writer:

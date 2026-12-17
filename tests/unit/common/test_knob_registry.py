@@ -261,7 +261,9 @@ def test_t008_duckdb_knobs_registered():
     assert knobs["budget_percent"]["max"] == 60  # owner ceiling ruling
     assert knobs["max_sessions"]["default"] == 8
     assert knobs["max_sessions"]["min"] == 1
-    assert knobs["spill_per_session"]["default"] == "8GB"
+    # T-009 B-001 (owner ruling 2026-12-15): binary family - "8GB" would
+    # now score 8 x 1000^3 under DuckDB unit semantics (J-072)
+    assert knobs["spill_per_session"]["default"] == "8GiB"
     # the legacy knob is RETIRED (owner ruling 2026-12-13)
     assert "memory_limit" not in knobs
 
@@ -291,7 +293,7 @@ def test_duckdb_defaults_fill_via_schema_layer():
     validated = SETTINGS_SCHEMA.validate(_base_settings() | {"duckdb": {"threads": 2}})
     assert validated["duckdb"]["budget_percent"] == 40
     assert validated["duckdb"]["max_sessions"] == 8
-    assert validated["duckdb"]["spill_per_session"] == "8GB"
+    assert validated["duckdb"]["spill_per_session"] == "8GiB"
 
 
 def test_duckdb_section_may_be_absent_entirely(tmp_path):

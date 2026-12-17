@@ -172,6 +172,35 @@ def _neutralise_vault_seams(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run, "_ensure_staging_readme", _noop)
 
 
+class TestSettingsRefusalSurfacesCleanly:
+    """T-009 B-002 (J-084): settings-validation refusals are CONFIG faults
+    at the entry surface - exit 3 with the loader's message logged, never
+    a raw ValueError/traceback (owner office run: "looks like the system
+    crashed while it isn't"). The loader raises loudly (house pattern,
+    PT-040 Phase 2); the ENTRY converts - that conversion is the contract
+    proven here."""
+
+    def test_empty_duckdb_section_exits_three(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home = _minimal_world(tmp_path)
+        (home / "config" / "development" / "settings.yaml").write_text(
+            "duckdb:\n", encoding="utf-8"
+        )
+        monkeypatch.setenv("DPL_HOME", str(home))
+        assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+
+    def test_unknown_knob_exits_three(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home = _minimal_world(tmp_path)
+        (home / "config" / "development" / "settings.yaml").write_text(
+            "duckdb:\n  bogus_knob: 1\n", encoding="utf-8"
+        )
+        monkeypatch.setenv("DPL_HOME", str(home))
+        assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+
+
 class TestRunContextTeardown:
     """T-007 (J-069; owner ruling T007-BR-001): the four post-attach
     EXIT_CONFIG refusal paths detach the run's logging handlers via

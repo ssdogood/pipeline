@@ -397,10 +397,13 @@ class TestMemoryWorstCase:
     """
 
     def test_parse_memory_limit_bytes(self) -> None:
-        assert parse_memory_limit_bytes("10GB") == 10 * 1024**3
-        assert parse_memory_limit_bytes("512 MB") == 512 * 1024**2
+        # T-009 B-001 (J-072): DuckDB unit semantics - KB..TB are DECIMAL
+        # (1000^i); the full parity table is pinned in
+        # tests/unit/budget/test_policy.py::test_parse_memory_limit_bytes_duckdb_parity
+        assert parse_memory_limit_bytes("10GB") == 10 * 1000**3
+        assert parse_memory_limit_bytes("512 MB") == 512 * 1000**2
         assert parse_memory_limit_bytes("1073741824") == 1073741824
-        assert parse_memory_limit_bytes(" 8gb ") == 8 * 1024**3
+        assert parse_memory_limit_bytes(" 8gb ") == 8 * 1000**3
         assert parse_memory_limit_bytes("garbage") is None
         assert parse_memory_limit_bytes("") is None
         assert parse_memory_limit_bytes(None) is None

@@ -16,6 +16,11 @@ Logger tree (children inherit handlers automatically via propagation):
     Run-context handlers (run.log + per-area files under logs/runs/<id>/)
     attach DYNAMICALLY per run via dpl.logging.run_context.
 
+    T-009 B-003 (J-075, owner rulings OQ-001/OQ-004): while a run-context
+    handler is attached, records are run-scoped - dpl_pipeline.log carries
+    NON-run activity only (RunContextFilter), and the session-pool lane
+    verdicts join wrapper.log (WRAPPER_EXTRA_LOGGERS in run_context).
+
 Run-context fields: every log line carries %(run_id)s and %(table)s.
 Formatter defaults render them as '-' for plain loggers; the extractor
 wraps its per-table scope in a LoggerAdapter (get_run_logger) that
@@ -70,6 +75,23 @@ class UtcFormatter(logging.Formatter):
     converter = time.gmtime
 
 
+class RunContextFilter(logging.Filter):
+    """T-009 B-003 (J-075, owner ruling OQ-004): dpl_pipeline.log carries
+    NON-run activity only.
+
+    While a run-context handler (tagged ``_dpl_run_id`` by
+    run_context.attach_run_context) is attached to the "dpl" logger, the
+    emitted records are run-scoped: they belong to the run's sinks
+    (run.log + per-area files), not to the process-level pipeline log.
+    The filter reads the LIVE handler list - no separate state to keep in
+    sync with attach/teardown.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        root = logging.getLogger(ROOT_LOGGER_NAME)
+        return not any(getattr(h, "_dpl_run_id", None) for h in root.handlers)
+
+
 def _load_config(path: Path = DEFAULT_CONFIG_PATH) -> dict:
     """Load logging config from YAML; fall back to built-in defaults if missing."""
     if path.exists():
@@ -94,6 +116,11 @@ def _default_config() -> dict:
                 "defaults": CONTEXT_DEFAULTS,
             },
         },
+        "filters": {
+            "run_context": {
+                "()": "dpl.logging.core.RunContextFilter",
+            },
+        },
         "handlers": {
             "console": {
                 "class": "logging.StreamHandler",
@@ -112,6 +139,9 @@ def _default_config() -> dict:
                 "maxBytes": 5242880,  # 5 MB
                 "backupCount": 30,
                 "encoding": "utf-8",
+                # T-009 B-003 (J-075, owner ruling OQ-004): run-scoped
+                # records live in the run sinks, never here
+                "filters": ["run_context"],
             },
             "errors": {
                 "class": "logging.handlers.RotatingFileHandler",

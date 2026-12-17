@@ -99,9 +99,15 @@ def test_engine_session_carries_the_installed_policy(
         eng.close(con)
 
 
-def test_engine_gate_caps_concurrent_sessions(policy_1gib: BudgetPolicy) -> None:
+def test_engine_gate_caps_concurrent_sessions(
+    policy_1gib: BudgetPolicy, tmp_path: Path
+) -> None:
     """cap=1 (installed): while session A is held, a second create_session
-    BLOCKS until close - the turnstile is live through the seam."""
+    BLOCKS until close - the turnstile is live through the seam.
+
+    Scratch args are tmp_path-anchored (T-009 B-004, J-079): Path(".")
+    here birthed pipeline/engine_spill/ at the repo root during the gate
+    battery - the J-068 cwd-leak class, third instance."""
     cap1 = BudgetPolicy(
         total_ram_bytes=8 * GIB,
         budget_percent=50,
@@ -117,13 +123,13 @@ def test_engine_gate_caps_concurrent_sessions(policy_1gib: BudgetPolicy) -> None
     blocked_done = threading.Event()
 
     def holder() -> None:
-        con = eng.create_session(scratch_dir=Path("."), memory_limit=None, threads=None)
+        con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         held.set()
         released.wait(timeout=15)
         eng.close(con)
 
     def blocked() -> None:
-        con = eng.create_session(scratch_dir=Path("."), memory_limit=None, threads=None)
+        con = eng.create_session(scratch_dir=tmp_path, memory_limit=None, threads=None)
         eng.close(con)
         blocked_done.set()
 

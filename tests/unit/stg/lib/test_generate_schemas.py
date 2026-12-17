@@ -417,6 +417,28 @@ def test_generator_silently_skips_paused_tables(env, monkeypatch, tmp_path):
     assert "T3" in csv_text and "T1" not in csv_text and "T2" not in csv_text
 
 
+def test_empty_duckdb_section_returns_1(env, monkeypatch, tmp_path):
+    """T-009 B-002 (J-084): the generator's standalone boundary maps the
+    settings ValueError to a clean exit 1 (the same surface the None path
+    already uses) - no raw traceback to the operator."""
+    from dpl.env.loader import load_settings as real_load_settings
+
+    # the env fixture neutralises load_settings; restore the REAL one so
+    # the genuine validation refusal fires
+    monkeypatch.setattr(gs, "load_settings", real_load_settings)
+    bad = tmp_path / "settings.yaml"
+    bad.write_text("duckdb:\n", encoding="utf-8")
+    rc = gs.generate_schemas(
+        "cfg.yaml",
+        str(tmp_path / "master.csv"),
+        force=True,
+        dry_run=False,
+        source_type="oracle",
+        settings_path=str(bad),
+    )
+    assert rc == 1
+
+
 def test_generator_all_paused_exit_zero_no_connection(env, monkeypatch, tmp_path):
     monkeypatch.setattr(
         gs,

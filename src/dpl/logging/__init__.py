@@ -8,12 +8,16 @@ and the DYNAMIC run-context layer added per run:
     logs/
       runs/<run_id>/            <- created per run by configure_run_context
         run.log                 <- master: everything, chronological
-        wrapper.log             <- "dpl.wrapper*" records only
+        wrapper.log             <- "dpl.wrapper*" + dpl.session_pool lane
+                                   verdicts (owner ruling T-009 OQ-001)
         stg.log                 <- "dpl.stg*" records only
         (trf.log / dwh.log appear when those stages exist — file only
          materializes when the stage emits its first record)
       ops/ops.log               <- unified non-run activity stream
       dpl_errors.log            <- error-level from EVERYTHING (runs+ops)
+      dpl_pipeline.log          <- NON-run activity only (owner ruling
+                                   T-009 OQ-004: run-scoped records live
+                                   in the run sinks, never here)
 
 Design decisions (owner-approved, scratchpad A-13/A-14; 2026-12-01):
 - Run folders keyed by RUN ID (confirmed to exist; emails/history DB

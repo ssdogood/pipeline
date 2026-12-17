@@ -131,7 +131,10 @@ SETTINGS_KNOBS: dict[str, dict[str, dict[str, Any]]] = {
             "type": str,
             "required": False,
             "nonempty": True,
-            "default": "8GB",
+            # T-009 B-001 (owner ruling 2026-12-15, OQ-003): binary family
+            # keeps the effective cap at 8 x 1024^3 now that "GB" scores
+            # decimal (DuckDB unit semantics, J-072).
+            "default": "8GiB",
             "description": "per-session spill ceiling (the engine knob is "
             "per-instance, so the aggregate on disk is max_sessions x this; "
             "a startup guard warns when that exceeds free scratch disk)",

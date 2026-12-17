@@ -141,6 +141,40 @@ def test_probe_dead_swaps(factory: Factory, clock: FakeClock) -> None:
     assert conn.gen == 2 and s.recycles == 1
 
 
+class _RecordingLogger:
+    """Captures info() calls - the house fake-logger pattern."""
+
+    def __init__(self) -> None:
+        self.infos: list[str] = []
+
+    def info(self, msg: str, *args: object) -> None:
+        self.infos.append(msg % args if args else msg)
+
+
+def test_probe_dead_verdict_names_the_exception_type(
+    factory: Factory, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-009 B-003 (J-075, owner ruling 2026-12-14 Option 1): the
+    dead-verdict log line names the EXCEPTION TYPE next to the message -
+    an anonymous "'NoneType' object has..." fragment told the office
+    nothing about WHAT fired."""
+    from dpl.connectors import session_pool as sp_module
+
+    rec = _RecordingLogger()
+    monkeypatch.setattr(sp_module, "log", rec)
+
+    def probe(conn: Any) -> None:
+        raise TypeError("'NoneType' object has no attribute 'cursor'")
+
+    s = _session(factory, clock, probe_fn=probe)
+    s.open()
+    s.ensure_fresh()
+    verdicts = [m for m in rec.infos if "liveness probe failed" in m]
+    assert len(verdicts) == 1
+    assert "TypeError" in verdicts[0], "the verdict must name the exception type"
+    assert "'NoneType' object has no attribute 'cursor'" in verdicts[0]
+
+
 def test_probe_off_emits_no_sql_but_idle_recycle_still_works(
     factory: Factory, clock: FakeClock
 ) -> None:

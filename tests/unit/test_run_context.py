@@ -111,3 +111,65 @@ def test_teardown_unknown_run_id_is_a_safe_noop() -> None:
     before = list(logging.getLogger("dpl").handlers)
     teardown_run_context(run_id)  # must not raise
     assert list(logging.getLogger("dpl").handlers) == before
+
+
+# ------------------------------------- T-009 B-003 (J-075) routing rulings ---
+
+
+def test_wrapper_log_carries_session_pool_verdicts() -> None:
+    """T-009 B-003 (J-075, owner ruling OQ-001 2026-12-16): the probe
+    dead-verdict record (dpl.session_pool) lands in wrapper.log alongside
+    the dpl.wrapper* records - single emit site, routing extended here."""
+    from dpl.logging import setup_logging
+    from dpl.logging.core import LOG_DIR
+
+    setup_logging()  # the base config sets the "dpl" tree to DEBUG; a bare
+    # session would sit at the WARNING default and drop the INFO verdicts
+    run_id = _run_id()
+    marker = f"t009-{uuid.uuid4().hex[:12]}"
+    attach_run_context(run_id)
+    try:
+        logging.getLogger("dpl.session_pool").info("VERDICT %s", marker)
+        logging.getLogger("dpl.wrapper.lane0").info("WRAP %s", marker)
+    finally:
+        teardown_run_context(run_id)
+    run_dir = LOG_DIR / "runs" / run_id
+    wrapper_content = (run_dir / "wrapper.log").read_text(encoding="utf-8")
+    assert f"VERDICT {marker}" in wrapper_content
+    assert f"WRAP {marker}" in wrapper_content
+    # the master run.log carries both too (unchanged contract)
+    master_content = (run_dir / "run.log").read_text(encoding="utf-8")
+    assert f"VERDICT {marker}" in master_content
+    assert f"WRAP {marker}" in master_content
+
+
+def test_dpl_pipeline_log_carries_non_run_records_only() -> None:
+    """T-009 B-003 (J-075, owner ruling OQ-004 confirmed 2026-12-16):
+    run-scoped records are confined to the run-context sinks; dpl_pipeline.log
+    keeps the NON-run record trail (startup/config-time activity)."""
+    from dpl.logging import setup_logging
+    from dpl.logging.core import LOG_DIR
+
+    setup_logging()  # the base handlers (console + dpl_pipeline + errors)
+    pipeline_log = LOG_DIR / "dpl_pipeline.log"
+    marker = f"t009-{uuid.uuid4().hex[:12]}"
+    log = logging.getLogger("dpl.t009.routing")
+
+    log.info("OUTSIDE %s", marker)  # no run attached: non-run activity
+    run_id = _run_id()
+    attach_run_context(run_id)
+    try:
+        log.info("INSIDE %s", marker)  # run-scoped: run sinks only
+    finally:
+        teardown_run_context(run_id)
+    log.info("AFTER %s", marker)  # torn down: non-run activity again
+
+    content = pipeline_log.read_text(encoding="utf-8")
+    assert f"OUTSIDE {marker}" in content
+    assert f"AFTER {marker}" in content
+    assert f"INSIDE {marker}" not in content, (
+        "run-scoped records must NOT duplicate into dpl_pipeline.log"
+    )
+    # the run master still carried the run-scoped record
+    run_master = (LOG_DIR / "runs" / run_id / "run.log").read_text(encoding="utf-8")
+    assert f"INSIDE {marker}" in run_master

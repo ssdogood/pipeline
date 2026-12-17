@@ -8,8 +8,9 @@ Proves the BR requirements that live in dpl/budget/policy.py:
   - R-005: unparseable knob values warn loudly and fall back to the
     template value (owner ruling OI-02) — never a silent default;
   - R-007: unknown total RAM REFUSES (never a silent guess);
-  - the template constants (40 / 8 / 8GB) are pinned, and the string
-    and bytes spill constants agree;
+  - the template constants (40 / 8 / 8GiB) are pinned, and the string
+    and bytes spill constants agree (8GiB since T-009 B-001: "GB" scores
+    decimal under DuckDB unit semantics, J-072);
   - total_system_memory_bytes' platform branches are all exercised,
     including the Windows ctypes path via a fake ctypes module
     (sys.modules patch — no private-attribute tricks).
@@ -66,11 +67,42 @@ def _raise_oserror(name: str) -> int:
     raise OSError(f"sysconf({name!r}) unavailable in test")
 
 
+# ------------------------------------------------- DuckDB parity (J-072) ---
+def test_parse_memory_limit_bytes_duckdb_parity() -> None:
+    """T-009 B-001 (J-072, owner ruling 2026-12-15): the parser mirrors
+    DuckDB's OWN unit semantics - SHORT units KB..TB are DECIMAL (1000^i),
+    the BINARY family KiB..TiB is 1024^i, and unit matching is
+    case-insensitive (DuckDB accepts "8gb"/"8gib" alike). Verified against
+    DuckDB 2.0.0 on 2026-12-15: "8GB" reads back 7.4 GiB, "8GiB" reads
+    back 8.0 GiB - decimal vs binary, exactly as pinned here."""
+    # decimal family (DuckDB: KB..TB = 1000^i)
+    assert parse_memory_limit_bytes("1KB") == 1000
+    assert parse_memory_limit_bytes("512 MB") == 512 * 1000**2
+    assert parse_memory_limit_bytes("8GB") == 8 * 1000**3
+    assert parse_memory_limit_bytes("1TB") == 1000**4
+    # binary family (DuckDB: KiB..TiB = 1024^i)
+    assert parse_memory_limit_bytes("1KiB") == 1024
+    assert parse_memory_limit_bytes("512MiB") == 512 * 1024**2
+    assert parse_memory_limit_bytes("8GiB") == 8 * GIB
+    assert parse_memory_limit_bytes("1TiB") == 1024**4
+    # case-insensitivity (empirically confirmed on DuckDB 2.0.0)
+    assert parse_memory_limit_bytes("8gb") == 8 * 1000**3
+    assert parse_memory_limit_bytes("8gib") == 8 * GIB
+    # B and unitless stay exact bytes (parser-side leniency, unchanged)
+    assert parse_memory_limit_bytes("8B") == 8
+    assert parse_memory_limit_bytes("1073741824") == 1073741824
+    # unknown unit still refuses to guess
+    assert parse_memory_limit_bytes("8XY") is None
+
+
 # ------------------------------------------------------- template constants ---
 def test_template_constants_pinned() -> None:
     assert DEFAULT_BUDGET_PERCENT == 40
     assert DEFAULT_MAX_SESSIONS == 8
-    assert DEFAULT_SPILL_PER_SESSION == "8GB"
+    # T-009 B-001 (owner ruling 2026-12-15, OQ-003): the template string
+    # carries the BINARY family so the effective cap stays 8 x 1024^3 even
+    # though the parser now scores "GB" decimal (DuckDB semantics)
+    assert DEFAULT_SPILL_PER_SESSION == "8GiB"
     # the string and bytes forms of the spill default AGREE (the policy
     # uses the bytes constant; the templates carry the string)
     assert parse_memory_limit_bytes(DEFAULT_SPILL_PER_SESSION) == (
@@ -135,7 +167,9 @@ def test_resolve_honours_explicit_knobs(
         "duckdb": {
             "budget_percent": 60,
             "max_sessions": 4,
-            "spill_per_session": "1GB",
+            # T-009 B-001 (J-072): the BINARY family keeps this pin exact -
+            # "1GB" now scores 1000^3 (DuckDB semantics), "1GiB" scores GIB
+            "spill_per_session": "1GiB",
         }
     }
     pol = resolve_policy(settings)

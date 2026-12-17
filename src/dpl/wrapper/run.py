@@ -632,7 +632,17 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     wcfg = load_wrapper_config(wrapcfg_path)
-    settings = load_settings(settings_path)
+    # T-009 B-002 (J-084): the settings loader raises ValueError LOUDLY on
+    # a validation refusal (house pattern, PT-040 Phase 2); the ENTRY
+    # converts - the refusal is logged as the loader's own message and
+    # exits 3, never a raw traceback (owner office run: "looks like the
+    # system crashed while it isn't"). Same Tier-1 treatment as every
+    # neighbouring config loader below.
+    try:
+        settings = load_settings(settings_path)
+    except ValueError as e:
+        log.error("settings config validation failed - aborting: %s", e)
+        return EXIT_CONFIG
     if wcfg is None or settings is None:
         log.error("wrapper/settings config validation failed - aborting")
         return EXIT_CONFIG

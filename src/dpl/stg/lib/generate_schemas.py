@@ -381,7 +381,14 @@ def generate_schemas(
 
     # Vault-backed logins: settings name the pass_mgr environment; init
     # before connect() (introspection opens real connections).
-    settings = load_settings(settings_path)
+    # T-009 B-002 (J-084): the loader raises ValueError LOUDLY on a
+    # validation refusal (house pattern); the boundary converts - clean
+    # exit 1 with the loader's own message, never a raw traceback.
+    try:
+        settings = load_settings(settings_path)
+    except ValueError as exc:
+        log.critical("settings load failed: %s", exc)
+        return 1
     if settings is None:
         log.critical("settings load failed: %s", settings_path)
         return 1
