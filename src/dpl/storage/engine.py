@@ -36,13 +36,14 @@ a scratch-backed spill/temp directory for larger-than-memory work
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 import duckdb
 
 from dpl.budget import policy as _budget_policy
-from dpl.budget.gate import SessionGate
+from dpl.budget.gate import SessionGate, attach_abandonment_backstop
 from dpl.storage.errors import LocationUnwritable
 
 __func_msg__ = {
@@ -197,7 +198,14 @@ class DuckDBEngine:
                 con.close()
             gate.release(slot)
             raise
-        self._slots[id(con)] = slot
+        _key = id(con)
+        self._slots[_key] = slot
+        # T-010 B-010 (R-011/DD-009): the GC abandonment backstop - the
+        # slot is released when the last reference to the session
+        # disappears, WITHOUT vigilance (abandonment, worker death,
+        # teardown crash). The callback captures the engine + int key,
+        # never the connection.
+        attach_abandonment_backstop(con, functools.partial(self._abandon_key, _key))
         return con
 
     def register_key(self, session: object, label: str, material: str) -> None:
@@ -213,6 +221,17 @@ class DuckDBEngine:
         lbl = '"' + label.replace('"', '""') + '"'
         mat = '"' + material.replace('"', '""') + '"'
         _need_duckdb_session(session).execute(f"PRAGMA add_parquet_key({lbl}, {mat})")
+
+    def _abandon_key(self, key: int) -> None:
+        """T-010 B-010 (R-011) backstop callback: pop the slot and release.
+
+        Captures the engine + int key only - never the connection (a
+        capture of the connection would keep it alive and defeat the
+        backstop). Idempotent with the explicit close path.
+        """
+        slot = self._slots.pop(key, None)
+        if slot is not None and self._gate is not None:
+            self._gate.release(slot)
 
     def close(self, session: object) -> None:
         """Tear the session down; safe on already-closed sessions.

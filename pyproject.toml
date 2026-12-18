@@ -224,6 +224,8 @@ strict = [
     "tests/unit/scripts/test_classifier_gitignore_parity.py",
     # T-010 B-008 (J-073/J-074): setup_secrets.bat structural guards born strict.
     "tests/unit/scripts/test_setup_secrets_bat.py",
+    # T-010 B-010 (R-011): SessionGate release-guarantee armour born strict.
+    "tests/unit/budget/test_gate_release_armor.py",
     # T-006 B-004: the wrapper close-cleanup home is born strict (new
     # test file joins the zone per the ratchet rule).
     "tests/unit/test_wrapper_handoff_cleanup.py",
