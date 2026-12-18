@@ -212,6 +212,8 @@ strict = [
     "tests/unit/stg/lib/test_handoff_marker_set.py",
     # T-010 B-001 (J-082): marker-timing armour born strict.
     "tests/unit/stg/lib/test_marker_timing.py",
+    # T-010 B-002 (J-083): AD child/MV marker armour born strict.
+    "tests/unit/stg/lib/test_ad_child_markers.py",
     # T-006 B-004: the wrapper close-cleanup home is born strict (new
     # test file joins the zone per the ratchet rule).
     "tests/unit/test_wrapper_handoff_cleanup.py",

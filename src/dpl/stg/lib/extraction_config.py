@@ -312,6 +312,15 @@ def validate_dpl_table_ids(
     the cross-pipe namespace only the wrapper sees - the same doctrine
     as build_plan's duplicate-folder check.
 
+    T-010 B-002 (J-083, DD-002): an AD table entry MAY declare
+    `child_ids: {<child_table_name>: <dpl_table_child_id>}` - the
+    operator-declared source of child marker identities. Every VALUE
+    joins the SAME single identity namespace checked here (grammar +
+    cross-pipe uniqueness): one namespace, one validator, not a parallel
+    rule. The structural parentage rule (key set vs the master's
+    mv=child flags) is AD-pipe knowledge and lives stage-side
+    (ad_to_stg._validate_child_ids).
+
     Args:
         pipe_tables: one (pipe_name, tables) pair per registered pipe,
             in registration order; `tables` is the pipe yaml's raw
@@ -320,7 +329,8 @@ def validate_dpl_table_ids(
     Raises:
         ValueError: naming pipe, table position, and the offending value
             on the first violation (non-mapping entry, missing key,
-            grammar failure, duplicate ID). Refusal, never a guess.
+            grammar failure, duplicate ID, malformed/invalid child_ids).
+            Refusal, never a guess.
     """
     seen: dict[str, str] = {}
     for pipe_name, tables in pipe_tables:
@@ -355,6 +365,33 @@ def validate_dpl_table_ids(
                     f"pipes"
                 )
             seen[value] = ctx
+            # T-010 B-002: child_ids values join the SAME namespace.
+            child_ids = entry.get("child_ids")
+            if child_ids is None:
+                continue
+            if not isinstance(child_ids, dict):
+                raise ValueError(
+                    f"{ctx}: 'child_ids' must be a mapping "
+                    f"{{<child_table_name>: <dpl_table_child_id>}}, got "
+                    f"{child_ids!r}"
+                )
+            for child_name, child_id in child_ids.items():
+                cctx = f"{ctx} child_ids[{child_name!r}]"
+                if not is_dpl_table_id(child_id):
+                    raise ValueError(
+                        f"{cctx}: 'dpl_table_child_id' {child_id!r} must "
+                        f"match {DPL_TABLE_ID_PATTERN.pattern} (max "
+                        f"{DPL_TABLE_ID_MAX_LEN} chars) - child marker "
+                        f"identities share the parent identity namespace"
+                    )
+                first = seen.get(child_id)
+                if first is not None:
+                    raise ValueError(
+                        f"child identity {child_id!r} is declared twice: "
+                        f"{first} and {cctx} - IDs must be unique across "
+                        f"ALL registered pipes (one namespace)"
+                    )
+                seen[child_id] = cctx
 
 
 # ------------------------------------------------------------------- plan ---

@@ -59,6 +59,14 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def _nothing(*a: object) -> None:
         return None
 
+    def _ad_master(_p: object) -> dict[str, dict[str, Any]]:
+        """T-010 B-002 (J-083): the AD extractor's structural child_ids
+        validation reads the master, so the fixture must serve a real entry
+        for the test's table. Child marker identities are YAML-DECLARED
+        (`child_ids`) - the master drives structural validation only; with
+        no mv flags here, parent-only markers are the truthful set."""
+        return {"ad-main.subd-users": {"columns": {}, "flags": {}}}
+
     for mod in (orx, adx):
         monkeypatch.setattr(mod, "validate_secrets_layout", _no_secrets)
         monkeypatch.setattr(mod, "resolve_environment", _resolve_env)
@@ -67,6 +75,7 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(mod, "validate_master_vs_config", _nothing)
         monkeypatch.setattr(mod, "load_table_rules", _empty_dict)
         monkeypatch.setattr(mod, "validate_rules_references", _nothing)
+    monkeypatch.setattr(adx, "load_schema_master", _ad_master)
 
 
 @pytest.fixture

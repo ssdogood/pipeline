@@ -4,18 +4,18 @@
 Usage:
     python -m dpl.stg.extractors.ad_to_stg                    # run all, skip if exists
     python -m dpl.stg.extractors.ad_to_stg --force           # run all, ignore skips
-    python -m dpl.stg.extractors.ad_to_stg --tables subd-users
-    python -m dpl.stg.extractors.ad_to_stg --force --tables subd-users,subd-groups
+    python -m dpl.stg.extractors.ad_to_stg --tables subd_users
+    python -m dpl.stg.extractors.ad_to_stg --force --tables subd_users,subd_groups
 
 Manifests: written by extract_all() to settings.paths.runs_root as <runs_root>/<date>/<folder>/_manifest_<run_id>.json (archive location).
 Envelope carries run-level fields (run_id, profile, times, status,
 pending_tables) so history can be rebuilt from files alone. Contract mirrors dpl.stg.extractors.oracle_to_stg exactly.
 
 Declared schema (M3/M5):
-    The master CSV (config/<env>/stg/schema_master_ad_to_stg.csv) is the
-    SINGLE source of truth for column names, order and dtypes. It is loaded
-    once per run, cross-checked against the config YAML, and drives both
-    the LDAP attribute request list and the constructed DataFrame dtypes.
+    The master CSV (config/<env>/stg/extractors/schema_master_ad_to_stg.csv)
+    is the SINGLE source of truth for column names, order and dtypes. It is
+    loaded once per run, cross-checked against the config YAML, and drives
+    both the LDAP attribute request list and the constructed DataFrame dtypes.
 
 MV child tables:
     Columns flagged 'mv=child' in the master's policy_flags are requested
@@ -23,6 +23,17 @@ MV child tables:
     child table '<parent>_<attr>' with columns (objectguid, value), one
     row per multi-value element. Parent and children are fed from the SAME
     paged search - one LDAP pass, both always consistent.
+
+    Child marker identities (T-010 B-002, J-083):
+    The AD pipe yaml may declare, per table,
+    child_ids: {<child_table_name>: <dpl_table_child_id>} - the SINGLE
+    declared source of .ready marker identities for child tables (parent
+    identity: dpl_table_id). Absent child_ids = no child markers declared
+    (truthful absence, never reconstructed). Validation at prepare:
+    values share the parent identity namespace (grammar + cross-pipe
+    uniqueness, validate_dpl_table_ids); the KEY set must equal the
+    parent's STRUCTURALLY derived child set (its own mv=child flags),
+    checked here by _validate_child_ids.
 
 AD-specific conventions (differ from Oracle deliberately):
     - values are CASE-PRESERVED (SMTP prefixes, DNs, display names);
@@ -181,6 +192,67 @@ def _mv_columns_for(entry: dict) -> list[str]:
     if not isinstance(flags, dict):
         return []
     return [col for col, fl in flags.items() if _flag_is_mv_child(fl)]
+
+
+def _validate_child_ids(cfg: dict, schema_master: dict) -> None:
+    """T-010 B-002 (J-083, DD-002): the STRUCTURAL child_ids contract.
+
+    Per AD-pipe table, a declared `child_ids` mapping's KEY set must
+    equal the parent's expected child set derived STRUCTURALLY from the
+    master's own mv=child policy flags (expected child table name =
+    <parent_table_name>_<flagged_attr>, the house convention the master
+    follows). Lexical prefix scanning is banned: a parent whose name is a
+    prefix of a sibling's (`users` + `users_groups`) would misfire there;
+    flags cannot. Absent `child_ids` = no child markers declared -
+    absence is truthful, never reconstructed (DD-002 rule 4). Value
+    grammar/uniqueness belongs to the one namespace validator
+    (extraction_config.validate_dpl_table_ids), not here.
+
+    Raises:
+        ValueError: naming the table and the offending keys when a
+            declaration is malformed or diverges from the master's flags.
+    """
+    problems: list[str] = []
+    for t in cfg["tables"]:
+        conn_cfg = cfg["connections"].get(t["connection"], {})
+        if conn_cfg.get("type") != SOURCE_TYPE:
+            continue
+        declared = t.get("child_ids")
+        if declared is None:
+            continue  # absence = no child markers declared (rule 4)
+        if not isinstance(declared, dict):
+            problems.append(
+                f"table '{t['name']}': 'child_ids' must be a mapping "
+                f"{{<child_table_name>: <dpl_table_child_id>}}, got "
+                f"{declared!r}"
+            )
+            continue
+        key = f"{conn_cfg['folder']}.{t['name']}".lower()
+        entry = schema_master.get(key)
+        mv_attrs = _mv_columns_for(entry) if isinstance(entry, dict) else []
+        expected = {f"{t['name'].lower()}_{attr}".lower() for attr in mv_attrs}
+        got = {str(k).lower() for k in declared}
+        missing = sorted(expected - got)
+        extra = sorted(got - expected)
+        if missing or extra:
+            detail: list[str] = []
+            if missing:
+                parent = t["name"].lower()
+                missing_attrs = sorted(
+                    attr for attr in mv_attrs if f"{parent}_{attr}".lower() in missing
+                )
+                detail.append(f"missing keys for mv=child attributes {missing_attrs}")
+            if extra:
+                detail.append(f"orphan keys not backed by any mv=child flag: {extra}")
+            problems.append(
+                f"table '{t['name']}': child_ids diverges from the master's "
+                f"mv=child flags - {'; '.join(detail)}"
+            )
+    if problems:
+        raise ValueError(
+            "child_ids declarations inconsistent with the master's "
+            "mv=child flags:\n  - " + "\n  - ".join(problems)
+        )
 
 
 def _check_exists(
@@ -571,6 +643,9 @@ def prepare_run(
     # --- master CSV: load once, cross-check against config, then it rules ---
     schema_master = load_schema_master(_master_auto())
     validate_master_vs_config(cfg, schema_master, SOURCE_TYPE)
+    # T-010 B-002 (J-083): the structural child_ids contract - declared
+    # keys must equal the parents' mv=child-flag-derived child set.
+    _validate_child_ids(cfg, schema_master)
     rules = load_table_rules(_rules_csv())
     validate_rules_references(schema_master, rules)
 
@@ -905,17 +980,38 @@ def extract_folder(
 
     def _marker_on_done(name: str, result: dict[str, Any]) -> None:
         if result.get("status") == "extracted":
-            marker = emit_table_marker(
-                run_id, conn_name, _by_name[name].get("dpl_table_id")
-            )
+            t = _by_name[name]
+            parent_id = t.get("dpl_table_id")
+            marker = emit_table_marker(run_id, conn_name, parent_id)
             rlog.info(
                 "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
                 folder,
                 name,
                 conn_name,
-                _by_name[name].get("dpl_table_id"),
+                parent_id,
                 marker,
             )
+            # T-010 B-002 (J-083): child marker identities are
+            # operator-DECLARED in the pipe yaml (child_ids) - the ONE
+            # identity source (owner ruling 2026-12-18). Absent
+            # child_ids = no child markers (truthful, never reconstructed).
+            # Value grammar/uniqueness is owned by the one-namespace
+            # validator (extraction_config.validate_dpl_table_ids, wrapper
+            # Tier-1); marker_filename stays the emission-time backstop.
+            # Truthful absence holds: children are marked exactly when the
+            # parent's unit published (a failed/paused parent emits none).
+            child_ids = t.get("child_ids") or {}
+            for child_id in child_ids.values():
+                child_marker = emit_table_marker(run_id, conn_name, child_id)
+                rlog.info(
+                    "[%s] %s: child ready marker (conn=%s child=%s parent=%s) -> %s",
+                    folder,
+                    name,
+                    conn_name,
+                    child_id,
+                    parent_id,
+                    child_marker,
+                )
 
     outcomes = run_folder_tables(
         folder,
