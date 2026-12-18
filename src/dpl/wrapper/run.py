@@ -743,7 +743,12 @@ def main(argv: list[str] | None = None) -> int:
     run_id = make_run_id(prefix=rid["prefix"], ts_format=rid["ts_format"])
     # T-002 B-010: per-run log folder — master + per-area files under
     # logs/runs/<run_id>/; attached dynamically (run id exists only now).
-    from dpl.logging import attach_run_context, teardown_run_context
+    from dpl.logging import (
+        DEFAULT_RUN_LOG_DAYS,
+        attach_run_context,
+        prune_old_run_logs,
+        teardown_run_context,
+    )
 
     attach_run_context(run_id)
     log = get_run_logger("dpl.wrapper", run_id=run_id)
@@ -1239,6 +1244,31 @@ def main(argv: list[str] | None = None) -> int:
             log.info("handoff: run folder pruned at close (run_id=%s)", run_id)
         except OSError as exc:
             log.error("handoff: could not prune run folder at close: %s", exc)
+
+        # ── T-010 B-004 (J-077, owner ruling 2026-12-17): logs/runs/ ──
+        # retention. The A-13 layout made the per-run folders the ONLY run
+        # history; they are now kept for `retention.run_log_days` days
+        # (ABSENT key -> 30; present -> honoured; junk refused at the
+        # WRAPPER_SCHEMA gate, exit 3, before any run). Age comes from the
+        # configured run_id stamp (mtime fallback); the CURRENT run is
+        # exempt. Same debris-not-fatal doctrine as the handoff prune above.
+        run_log_days = wcfg["retention"].get("run_log_days", DEFAULT_RUN_LOG_DAYS)
+        try:
+            pruned = prune_old_run_logs(
+                run_log_days,
+                keep_run_id=run_id,
+                prefix=rid["prefix"],
+                ts_format=rid["ts_format"],
+            )
+            if pruned:
+                log.info(
+                    "retention: pruned %d run-log folder(s) >= %d day(s) old: %s",
+                    len(pruned),
+                    run_log_days,
+                    ", ".join(pruned),
+                )
+        except OSError as exc:
+            log.error("retention: could not prune old run-log folders: %s", exc)
 
         log.info(
             "wrapper done: run_id=%s profile=%s exit=%s%s",

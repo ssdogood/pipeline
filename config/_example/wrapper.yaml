@@ -9,6 +9,12 @@
 retention:
   landing_days: 10
   manifest_days: 90
+  # run_log_days: 30      # T-010 (J-077): logs/runs/<run_id> folders kept.
+  #   OPTIONAL - absent means the default 30; a present value is honoured
+  #   as-is; anything that is not an integer >= 1 refuses the run loudly
+  #   at startup (the schema names the key). Age is read from the run_id
+  #   stamp (run_id.prefix/ts_format); the CURRENT run is never pruned;
+  #   pruning happens at run close and is idempotent.
 
 run_id:
   prefix: "run_"

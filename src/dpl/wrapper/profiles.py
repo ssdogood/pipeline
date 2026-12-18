@@ -7,6 +7,8 @@ goes INTO the extractor, not here (thin-wrapper rule, design note §5).
 
 from __future__ import annotations
 
+from typing import Any
+
 from schema import And, Optional, Schema
 
 STEP_NAMES = frozenset(
@@ -24,6 +26,11 @@ WRAPPER_SCHEMA = Schema(
         "retention": {
             "landing_days": And(int, lambda n: n > 0),
             "manifest_days": And(int, lambda n: n > 0),
+            # T-010 B-004 (J-077, owner ruling 2026-12-17): logs/runs/
+            # retention. OPTIONAL: absent -> DEFAULT_RUN_LOG_DAYS (30)
+            # applied; present -> honoured; junk (<1, non-int) -> the
+            # SchemaError path of load_wrapper_config refuses loudly.
+            Optional("run_log_days"): And(int, lambda n: n > 0),
         },
         "run_id": {
             "prefix": And(str, len),
@@ -44,7 +51,9 @@ WRAPPER_SCHEMA = Schema(
 )
 
 
-def load_wrapper_config(path: str) -> dict | None:
+def load_wrapper_config(path: str) -> dict[str, Any] | None:
+    # T-010 B-004: element type annotated so strict-zone callers (the
+    # born-STRICT retention test home) see a fully-known type.
     """Load + validate wrapper.yaml. Returns None (logged) on failure."""
     import yaml
     from schema import SchemaError
