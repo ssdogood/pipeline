@@ -88,9 +88,9 @@ if not exist "%ENV_DIR%" (
     exit /b 1
 )
 
-if not exist "%ENV_DIR%\pass_mgr.yaml" (
+if not exist "%ENV_DIR%\secrets\pass_mgr.yaml" (
     echo.
-    echo SETUP FAILED: %ENV_DIR%\pass_mgr.yaml is missing - the env folder
+    echo SETUP FAILED: %ENV_DIR%\secrets\pass_mgr.yaml is missing - the env folder
     echo was minted but not filled. Copy the pass_mgr skeleton from
     echo _templates, fill the values, then re-run.
     echo.
@@ -179,9 +179,18 @@ if exist "%STG_MASTER%" (
     )
 )
 
-rem --- Step 6: lock key file permissions + report -------------------------
+rem --- Step 6: lock permissions + report --------------------------------
+rem  T-010 B-008 (J-074): DIRECTORIES go through :lock_dir (the
+rem  inheritance:r + (OI)(CI)F propagation flags), key FILES through
+rem  :lock_file - mirroring the .sh reference exactly: dirs 700-equivalent
+rem  on ~/.dpl, the keys root, the fernet parent and the stg_keys dir;
+rem  600-equivalent on BOTH key files (fernet + stg master).
+call :lock_dir "%USERPROFILE%\.dpl"
+call :lock_dir "%HOME_KEYROOT%"
+call :lock_dir "!FERNET_PARENT!"
+call :lock_dir "%STG_KEYS_DIR%"
 call :lock_file "%FERNET_PATH%"
-call :lock_file "%STG_KEYS_DIR%"
+call :lock_file "%STG_MASTER%"
 
 echo.
 echo ==============================================
