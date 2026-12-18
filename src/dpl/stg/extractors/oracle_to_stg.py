@@ -14,7 +14,8 @@ fields (run_id, profile, times, status, pending_tables) so history can
 be rebuilt from files alone.
 
 Declared schema (M3/M5):
-    The master CSV (config/<env>/stg/schema_master_oracle_to_stg.csv) is
+    The master CSV (config/<env>/stg/extractors/schema_master_oracle_to_stg.csv)
+    is
     the SINGLE source of truth for column names, order and dtypes. It is
     loaded once per run, cross-checkedagainst config.yaml, and handed to
     iter_batches() so every batch DataFrame is CONSTRUCTED with the declared
@@ -69,6 +70,7 @@ from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
     load_table_rules,
+    refuse_legacy_registry_csvs,
     table_collision_check,
     validate_config_folders,
     validate_master_vs_config,
@@ -97,8 +99,10 @@ SETTINGS_FILE = "<env-folder>/settings.yaml"
 # any other extractor's registries.
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
-MASTER_AUTO = "<env-folder>/stg/schema_master_oracle_to_stg.csv"
-RULES_CSV = "<env-folder>/stg/table_rules_oracle_to_stg.csv"
+# T-010 B-005 (J-085): the contracted home is stg/extractors/ - the
+# hints match the runtime resolvers below (owner ruling 2026-12-17/18).
+MASTER_AUTO = "<env-folder>/stg/extractors/schema_master_oracle_to_stg.csv"
+RULES_CSV = "<env-folder>/stg/extractors/table_rules_oracle_to_stg.csv"
 
 
 def _master_auto() -> str:
@@ -439,6 +443,10 @@ def prepare_run(
     # --- guards: fail loudly before opening anything ---
     validate_config_folders(cfg)
     table_collision_check(cfg)
+
+    # T-010 B-005 (J-085): migration safety - a registry CSV at the
+    # LEGACY stg/ root refuses loudly, naming the file + contracted home.
+    refuse_legacy_registry_csvs(resolve_environment().folder)
 
     # secrets/ holds vault files only - refuse before any connection.
     validate_secrets_layout()
@@ -804,6 +812,26 @@ def extract_folder(
         for pos, t in enumerate(folder_tables, start=1)
     ]
 
+    # T-010 B-001 (J-082): THE marker moment moves into the lane - the
+    # callback below fires inside run_folder_tables the instant a table's
+    # publish verifies, so .ready markers are observable per-table DURING
+    # the run (T-006 BR R-001), never batched at connection-end.
+    _by_name = {t["name"]: t for t in folder_tables}
+
+    def _marker_on_done(name: str, result: dict[str, Any]) -> None:
+        if result.get("status") == "extracted":
+            marker = emit_table_marker(
+                run_id, conn_name, _by_name[name].get("dpl_table_id")
+            )
+            rlog.info(
+                "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
+                folder,
+                name,
+                conn_name,
+                _by_name[name].get("dpl_table_id"),
+                marker,
+            )
+
     outcomes = run_folder_tables(
         folder,
         tasks,
@@ -818,6 +846,7 @@ def extract_folder(
         # on arms the safety net).
         idle_recycle_minutes=idle_recycle,
         probe_factory=probe_factory,
+        on_table_done=_marker_on_done,
     )
 
     results: list[dict[str, Any]] = []
@@ -846,24 +875,12 @@ def extract_folder(
         stats["attempts"] = oc["attempts"]
         results.append(stats)
 
-        # T-006 B-003 (T6-09): the marker moment - ONE positive .ready
-        # marker per successfully extracted table, written immediately
-        # after the publish is verified (the stats' truth word). Failed /
-        # paused / skipped / not-scheduled tables emit NOTHING (truthful
-        # absence, R-001). A missing/malformed dpl_table_id raises through
-        # marker_filename - the folder is recorded failed, loudly (the
-        # wrapper's Tier-1 already refused such markup upstream).
-        if stats["status"] == "extracted":
-            marker = emit_table_marker(run_id, conn_name, t.get("dpl_table_id"))
-            rlog.info(
-                "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
-                folder,
-                t["name"],
-                conn_name,
-                t.get("dpl_table_id"),
-                marker,
-            )
-
+        # T-010 B-001 (J-082): the marker moment is NO LONGER here - it
+        # moved into the lane (the _marker_on_done callback above), so a
+        # marker exists the instant its table publishes, mid-run. Failed /
+        # paused / skipped / not-scheduled tables still emit NOTHING
+        # (truthful absence, T-006 R-001); the callback filters on the
+        # same truth word.
         if stats["status"] in FAILURE_STATUSES:
             rlog.warning(
                 "[%s] %s failed after %d attempt(s) - continuing",

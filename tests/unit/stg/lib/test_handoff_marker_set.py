@@ -14,6 +14,11 @@ The proof: run_folder_tables is stubbed to report mixed outcomes
 (extracted / paused / failed); the handoff folder must contain exactly
 the extracted tables' markers - truthful absence for everything else
 (R-001: failed or paused emits NO marker).
+
+T-010 B-001 (J-082): the stubs are CONTRACT-FAITHFUL - they invoke the
+extractor's on_table_done callback for every ok outcome, exactly as the
+real run_folder_tables does in-lane; the marker-set assertions below now
+prove the callback wiring, not a post-hoc loop.
 """
 
 from __future__ import annotations
@@ -54,6 +59,14 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def _nothing(*a: object) -> None:
         return None
 
+    def _ad_master(_p: object) -> dict[str, dict[str, Any]]:
+        """T-010 B-002 (J-083): the AD extractor's structural child_ids
+        validation reads the master, so the fixture must serve a real entry
+        for the test's table. Child marker identities are YAML-DECLARED
+        (`child_ids`) - the master drives structural validation only; with
+        no mv flags here, parent-only markers are the truthful set."""
+        return {"ad-main.subd-users": {"columns": {}, "flags": {}}}
+
     for mod in (orx, adx):
         monkeypatch.setattr(mod, "validate_secrets_layout", _no_secrets)
         monkeypatch.setattr(mod, "resolve_environment", _resolve_env)
@@ -62,6 +75,7 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(mod, "validate_master_vs_config", _nothing)
         monkeypatch.setattr(mod, "load_table_rules", _empty_dict)
         monkeypatch.setattr(mod, "validate_rules_references", _nothing)
+    monkeypatch.setattr(adx, "load_schema_master", _ad_master)
 
 
 @pytest.fixture
@@ -198,7 +212,13 @@ class TestMarkerSetEqualsExtractedSet:
         ctx = orx.prepare_run(cfg, settings)
 
         def _stub(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-            return _mixed_oracle_outcomes(cfg["tables"], load_date)
+            outs = _mixed_oracle_outcomes(cfg["tables"], load_date)
+            cb = kwargs.get("on_table_done")
+            if cb is not None:
+                for i, oc in enumerate(outs):
+                    if oc["status"] == "ok":
+                        cb(cfg["tables"][i]["name"], oc["result"])
+            return outs
 
         monkeypatch.setattr(orx, "run_folder_tables", _stub)
         env = orx.extract_folder(ctx, cfg, settings, load_date, "stg", run_id="run_x")
@@ -247,7 +267,13 @@ class TestMarkerSetEqualsExtractedSet:
         ctx = adx.prepare_run(cfg, settings)
 
         def _stub(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-            return _mixed_ad_outcomes(cfg["tables"], load_date)
+            outs = _mixed_ad_outcomes(cfg["tables"], load_date)
+            cb = kwargs.get("on_table_done")
+            if cb is not None:
+                for i, oc in enumerate(outs):
+                    if oc["status"] == "ok":
+                        cb(cfg["tables"][i]["name"], oc["result"])
+            return outs
 
         monkeypatch.setattr(adx, "run_folder_tables", _stub)
         env = adx.extract_folder(

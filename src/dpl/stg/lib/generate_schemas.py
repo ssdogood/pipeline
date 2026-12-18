@@ -54,7 +54,11 @@ from dpl.logging import get_run_logger, setup_logging
 from dpl.secrets.layout import validate_secrets_layout
 from dpl.stg.lib import schema_dispatch
 from dpl.stg.lib.connector_routes import CONNECTORS
-from dpl.stg.lib.registry import SCHEMA_MASTER_COLUMNS, _read_registry_csv
+from dpl.stg.lib.registry import (
+    SCHEMA_MASTER_COLUMNS,
+    _read_registry_csv,
+    refuse_legacy_registry_csvs,
+)
 from dpl.stg.lib.write_parquet import classify_session_error
 
 __func_msg__ = {
@@ -74,8 +78,21 @@ log = get_run_logger("dpl.schema")
 # the ACTIVE ENV FOLDER at runtime (see main()).
 CONFIG_FILE = "<env-folder>/stg/oracle_to_stg.yaml"
 SETTINGS_FILE = "<env-folder>/settings.yaml"
-OUTPUT_FILE = "<env-folder>/stg/schema_master_oracle_to_stg.csv"
+OUTPUT_FILE = "<env-folder>/stg/extractors/schema_master_oracle_to_stg.csv"
 BACKUP_KEEP = 30
+
+
+def default_master_out() -> str:
+    """T-010 B-005 (J-085): the generator's default output IS the
+    contracted home - stg/extractors/ (owner ruling 2026-12-17/18;
+    the runtime resolvers read from there). Seam function so the
+    placement-parity test (test_csv_placement.py) pins it."""
+    return str(
+        resolve_environment().folder
+        / "stg"
+        / "extractors"
+        / "schema_master_oracle_to_stg.csv"
+    )
 
 
 # ----------------------------------------------------------- type mapping
@@ -642,8 +659,12 @@ def main() -> int:
         description="Bootstrap schema master CSV from configured sources"
     )
     env = resolve_environment()
+    # T-010 B-005 (J-085): migration safety - a registry CSV at the
+    # LEGACY stg/ root refuses loudly, naming the file + contracted home.
+    refuse_legacy_registry_csvs(env.folder)
     default_config = str(env.folder / "stg" / "oracle_to_stg.yaml")
-    default_out = str(env.folder / "stg" / "schema_master_oracle_to_stg.csv")
+    # T-010 B-005 (J-085): the contracted home - stg/extractors/
+    default_out = default_master_out()
     parser.add_argument(
         "--config",
         default=default_config,

@@ -8,45 +8,65 @@
 # Registered pipe name = this file's stem (minus .yaml) MINUS the trailing
 # "_to_stg" — the wrapper routes <name>_to_stg.yaml by that stem. The
 # registered name in run.yaml is the SAME stem without the suffix.
+#
+# SHAPE (T-010 B-006, J-063): the loader (_route_pipe) requires a
+# TOP-LEVEL `connections:` mapping — this file shows exactly that shape.
+# Registry CSVs (schema_master_*/table_rules_*) live in stg/extractors/,
+# one level DOWN from this file (see README.txt alongside).
 # ==============================================================================
 
-ad_example:
-  connections:
-    ad_conn:
-      type: ldap
-      schema: REPLACE_ME_AD_SCHEMA
-      uri: REPLACE_ME_LDAP_URI
-      auth: simple
-      page_size: 1000
-      folder: REPLACE_ME_FOLDER_LABEL
-      table_concurrency: 1
-      retries: 3
-      retry_backoff_seconds: 30
-      # as_of: T-0|T-1|T-2 and schedule: on:/except: also live here at
-      # connection level (identical rules to the oracle example above;
-      # see docs/Schedules & As-Of Operator Guide.md).
+connections:
+  ad_conn:
+    type: ldap
+    schema: REPLACE_ME_AD_SCHEMA
+    uri: REPLACE_ME_LDAP_URI
+    auth: simple
+    page_size: 1000
+    folder: REPLACE_ME_FOLDER_LABEL
+    table_concurrency: 1
+    retries: 3
+    retry_backoff_seconds: 30
+    # as_of: T-0|T-1|T-2 and schedule: on:/except: also live here at
+    # connection level (identical rules to the oracle example above;
+    # see docs/Schedules & As-Of Operator Guide.md).
 
-      # ----------------------------------------------------------------------
-      # CREDENTIALS — THE ONE RULE THAT IS ENFORCED, NOT ADVISED:
-      # passwords NEVER appear in this file. Each user entry carries ONLY a
-      # credential_ref: naming the secret in the pass_mgr vault. The keyword
-      # 'credential_ref' is what the code looks up and the ONLY recognized
-      # credential key — legacy 'username:'/'secret:' keys are REJECTED by
-      # the validator, not ignored. The login name is the map key; for AD
-      # the NTLM-style 'DOMAIN\user' form works as the key.
-      # In pass_mgr.yaml's secrets: map, register the SAME name the
-      # credential_ref points to, and fill the real password into the
-      # vault via: ./vault.sh scan
-      # ----------------------------------------------------------------------
-      users:
-        REPLACE_ME_DOMAIN_USER:
-          credential_ref: REPLACE_ME_VAULT_SECRET_NAME
+    # ----------------------------------------------------------------------
+    # CREDENTIALS — THE ONE RULE THAT IS ENFORCED, NOT ADVISED:
+    # passwords NEVER appear in this file. Each user entry carries ONLY a
+    # credential_ref: naming the secret in the pass_mgr vault. The keyword
+    # 'credential_ref' is what the code looks up and the ONLY recognized
+    # credential key — legacy 'username:'/'secret:' keys are REJECTED by
+    # the validator, not ignored. The login name is the map key; for AD
+    # the NTLM-style 'DOMAIN\user' form works as the key.
+    # In pass_mgr.yaml's secrets: map, register the SAME name the
+    # credential_ref points to, and fill the real password into the
+    # vault via: ./vault.sh scan
+    # ----------------------------------------------------------------------
+    users:
+      REPLACE_ME_DOMAIN_USER:
+        credential_ref: REPLACE_ME_VAULT_SECRET_NAME
 
-  tables:
-    - name: REPLACE_ME_TABLE_NAME
-      dpl_table_id: REPLACE_ME_DPL_TABLE_ID  # REQUIRED (T-006): the stable per-table identity - lowercase-first snake_case (^[a-z][a-z0-9_]*$, <=64 chars), unique across ALL registered pipes; .ready markers + history rows carry it (T6-11). Note: physical names with '-' (e.g. subd-users) map to an underscored ID (subd_users)
-      connection: ad_conn
-      schema: REPLACE_ME_AD_SCHEMA
-      search_base: REPLACE_ME_DN
-      filter: REPLACE_ME_LDAP_FILTER
-      type: master             # REQUIRED: master | transaction (PT-015-6)
+tables:
+  - name: REPLACE_ME_TABLE_NAME
+    dpl_table_id: REPLACE_ME_DPL_TABLE_ID  # REQUIRED (T-006): the stable per-table identity - lowercase-first snake_case (^[a-z][a-z0-9_]*$, <=64 chars), unique across ALL registered pipes; .ready markers + history rows carry it (T6-11). Note: physical names with '-' (e.g. subd-users) map to an underscored ID (subd_users)
+    # ----------------------------------------------------------------------
+    # CHILD MARKER IDENTITIES (T-010 B-002, J-083) — OPTIONAL, per table:
+    #   child_ids:
+    #     <child_table_name>: <dpl_table_child_id>
+    # MV child tables (<parent>_<attr>, from the master's mv=child policy
+    # flags) are published artifacts of THIS table's task. This mapping is
+    # the ONE declared source of their .ready marker identities (parent
+    # identity: dpl_table_id above). Rules, all enforced at prepare:
+    #   - values join the parent identity namespace (grammar + uniqueness
+    #     across ALL registered pipes);
+    #   - the KEY set must equal the master's mv=child-flagged attributes
+    #     for this table (missing/orphan refuses loudly, naming the attr);
+    #   - ABSENT child_ids = no child markers (truthful, never
+    #     reconstructed).
+    # child_ids: {}
+    # ----------------------------------------------------------------------
+    connection: ad_conn
+    schema: REPLACE_ME_AD_SCHEMA
+    search_base: REPLACE_ME_DN
+    filter: REPLACE_ME_LDAP_FILTER
+    type: master             # REQUIRED: master | transaction (PT-015-6)

@@ -39,7 +39,7 @@ if errorlevel 1 (
 )
 
 REM Per-machine log of the SCHEDULER'S OWN view (did the task fire, exit code).
-REM The wrapper writes its detailed log itself - logs\dpl_pipeline.log.
+REM The wrapper writes its per-run detailed log itself - logs\runs\<run_id>\run.log.
 set "RUN_LOG=%REPO_DIR%\logs\scheduler_runs.log"
 if not exist "%REPO_DIR%\logs" mkdir "%REPO_DIR%\logs"
 

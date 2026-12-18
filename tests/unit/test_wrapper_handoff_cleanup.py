@@ -223,7 +223,8 @@ def _outcomes_stub(
         if folder in failed_folders:
             raise RuntimeError(f"folder '{folder}' failed (B-004 test stub)")
         load_date = dt.date.today()
-        return [
+        tables = tables_by_folder[folder]
+        outs = [
             {
                 "status": "ok",
                 "result": orx._build_stats(  # pyright: ignore[reportPrivateUsage]
@@ -231,8 +232,16 @@ def _outcomes_stub(
                 ),
                 "attempts": 1,
             }
-            for t in tables_by_folder[folder]
+            for t in tables
         ]
+        # T-010 B-001 (J-082): contract-faithful - the real
+        # run_folder_tables invokes on_table_done in-lane per ok task.
+        cb = kwargs.get("on_table_done")
+        if cb is not None:
+            for t, oc in zip(tables, outs):
+                if oc["status"] == "ok":
+                    cb(t["name"], oc["result"])
+        return outs
 
     return _stub
 

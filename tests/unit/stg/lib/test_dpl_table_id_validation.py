@@ -123,3 +123,83 @@ class TestRefusals:
         ]
         with pytest.raises(ValueError, match="tables\\[0\\]"):
             validate_dpl_table_ids(pipes)
+
+
+class TestChildIdsNamespace:
+    """T-010 B-002 (J-083, DD-002/DD-005): child_ids VALUES join the
+    SAME single identity namespace - one namespace, one validator."""
+
+    def _entry_with_children(
+        self, dpl_id: str, child_ids: Any, name: str = "t1"
+    ) -> dict[str, Any]:
+        entry = _entry(dpl_id, name=name)
+        entry["child_ids"] = child_ids
+        return entry
+
+    def test_valid_child_ids_pass_silently(self) -> None:
+        pipes: PipeTables = [
+            (
+                "ad_to_stg",
+                [
+                    self._entry_with_children(
+                        "subd_users", {"subd_users_memberof": "subd_users_memberof"}
+                    )
+                ],
+            ),
+            ("oracle_to_stg", [_entry("acct_opening")]),
+        ]
+        assert validate_dpl_table_ids(pipes) is None
+
+    def test_malformed_child_value_refused_naming_the_offender(self) -> None:
+        pipes: PipeTables = [
+            (
+                "ad_to_stg",
+                [self._entry_with_children("subd_users", {"c": "Bad-Value"})],
+            )
+        ]
+        with pytest.raises(ValueError, match="dpl_table_child_id"):
+            validate_dpl_table_ids(pipes)
+
+    def test_non_mapping_child_ids_refused(self) -> None:
+        pipes: PipeTables = [
+            ("ad_to_stg", [self._entry_with_children("subd_users", ["x"])])
+        ]
+        with pytest.raises(ValueError, match="must be a mapping"):
+            validate_dpl_table_ids(pipes)
+
+    def test_child_id_colliding_with_parent_id_refused(self) -> None:
+        # ONE namespace: a child value may not repeat ANY id, parent included
+        pipes: PipeTables = [
+            (
+                "ad_to_stg",
+                [
+                    self._entry_with_children("subd_users", {"c": "subd_users"}),
+                    _entry("other", name="t2"),
+                ],
+            )
+        ]
+        with pytest.raises(ValueError, match="declared twice"):
+            validate_dpl_table_ids(pipes)
+
+    def test_child_id_duplicate_across_pipes_refused(self) -> None:
+        pipes: PipeTables = [
+            ("ad_to_stg", [self._entry_with_children("a", {"c": "shared_id"})]),
+            ("oracle_to_stg", [self._entry_with_children("b", {"d": "shared_id"})]),
+        ]
+        with pytest.raises(ValueError, match="declared twice"):
+            validate_dpl_table_ids(pipes)
+
+    def test_child_id_duplicate_within_one_table_refused(self) -> None:
+        pipes: PipeTables = [
+            (
+                "ad_to_stg",
+                [
+                    self._entry_with_children(
+                        "subd_users",
+                        {"c1": "dup", "c2": "dup"},
+                    )
+                ],
+            )
+        ]
+        with pytest.raises(ValueError, match="declared twice"):
+            validate_dpl_table_ids(pipes)

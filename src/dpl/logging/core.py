@@ -57,6 +57,30 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "logging.yaml"
 # safe for every plain logger that shares the format string.
 CONTEXT_DEFAULTS = {"run_id": "-", "table": "-"}
 
+# T-010 B-003 (J-077): the ONE format contract, as constants - the
+# built-in fallback and the run-context handlers share them (the live
+# config/logging.yaml keeps its mirrored copy; the keep-in-sync rule and
+# test_logger_utc.py's parity test pin the pair).
+STANDARD_FORMAT = (
+    "%(asctime)s | tid=%(thread)d | %(name)s | %(funcName)s | "
+    "%(levelname)-8s | run_id=%(run_id)s | table=%(table)s | %(message)s"
+)
+STANDARD_DATEFMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def standard_formatter() -> logging.Formatter:
+    """The ONE formatter contract (T-010 B-003, DD-003).
+
+    Built from the module constants - NO new format string, no new
+    formatter class. Consumers that must render identically to the base
+    `file` handler (the run-context handlers, T-010 B-003/J-077) call
+    this instead of hand-rolling a format.
+    """
+    return UtcFormatter(
+        fmt=STANDARD_FORMAT, datefmt=STANDARD_DATEFMT, defaults=CONTEXT_DEFAULTS
+    )
+
+
 ROOT_LOGGER_NAME = "dpl"
 
 
@@ -108,11 +132,8 @@ def _default_config() -> dict:
         "formatters": {
             "standard": {
                 "()": "dpl.logging.core.UtcFormatter",
-                "format": "%(asctime)s | tid=%(thread)d | %(name)s | "
-                "%(funcName)s | %(levelname)-8s | "
-                "run_id=%(run_id)s | table=%(table)s | "
-                "%(message)s",
-                "datefmt": "%Y-%m-%dT%H:%M:%SZ",
+                "format": STANDARD_FORMAT,
+                "datefmt": STANDARD_DATEFMT,
                 "defaults": CONTEXT_DEFAULTS,
             },
         },

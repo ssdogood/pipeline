@@ -92,6 +92,7 @@ into those legacy modules (boundary rule, operator-agreed 2026-11-25).
 
 from __future__ import annotations
 
+import functools
 import shutil
 import time
 import uuid
@@ -107,7 +108,7 @@ import duckdb
 import polars as pl
 
 from dpl.budget import resolve_policy
-from dpl.budget.gate import SessionGate
+from dpl.budget.gate import SessionGate, attach_abandonment_backstop
 from dpl.budget.policy import format_memory_bytes
 from dpl.common.contract import landing_dir, parse_dedup_spec  # pyright: ignore[reportUnknownVariableType] - legacy module outside the strict zone, narrowed at use sites
 from dpl.connectors.session_pool import classify_error
@@ -191,6 +192,15 @@ def _utc_now_iso() -> str:
 _SESSION_SLOTS: dict[int, tuple[SessionGate, int]] = {}
 
 
+def _abandon_slot(key: int) -> None:
+    """T-010 B-010 (R-011) backstop callback: pop the registry entry and
+    release the slot. Captures only the int key - never the connection."""
+    entry = _SESSION_SLOTS.pop(key, None)
+    if entry is not None:
+        gate, slot = entry
+        gate.release(slot)
+
+
 def _release_gate_slot(con: duckdb.DuckDBPyConnection | None) -> None:
     """Release this session's gate slot; unknown/absent is a safe no-op."""
     if con is None:
@@ -238,7 +248,12 @@ def _duckdb_session(
             con.close()
         gate.release(slot)
         raise
-    _SESSION_SLOTS[id(con)] = (gate, slot)
+    _key = id(con)
+    _SESSION_SLOTS[_key] = (gate, slot)
+    # T-010 B-010 (R-011/DD-009): the GC abandonment backstop - the
+    # slot is released when the last reference to the session disappears,
+    # WITHOUT vigilance (abandonment, worker death, teardown crash).
+    attach_abandonment_backstop(con, functools.partial(_abandon_slot, _key))
     return con
 
 

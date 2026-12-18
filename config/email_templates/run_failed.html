@@ -8,5 +8,5 @@
 <tr><td style="padding:4px 16px 4px 0;color:#666;">Exit code</td><td style="padding:4px 0;">${exit_code}</td></tr>
 <tr><td style="padding:4px 16px 4px 0;color:#666;">Failed pipes</td><td style="padding:4px 0;">${failed_pipes}</td></tr>
 </table>
-<p style="font-size:12px;color:#888;margin:12px 0 0;">Full log: grep "run_id=${run_id}" logs/dpl_pipeline.log<br/>History repair if needed: python -m dpl.wrapper.update_history</p>
+<p style="font-size:12px;color:#888;margin:12px 0 0;">Full log: logs/runs/${run_id}/run.log<br/>History repair if needed: python -m dpl.wrapper.update_history</p>
 </div></body></html>

@@ -5,4 +5,4 @@ Profile: ${profile}
 Pipes:   ${pipes}
 Status:  ${status}
 
-Full log: grep "run_id=${run_id}" logs/dpl_pipeline.log
+Full log: logs/runs/${run_id}/run.log

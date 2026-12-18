@@ -22,10 +22,12 @@ knowledge lives with the connectors:
         explicit error - never a silent skip.
 
 Naming conventions (derived by run.py, never configured per pipe):
-    <env-folder>/stg/<name>.yaml  ->  <env-folder>/stg/schema_master_<name>.csv
+    <env-folder>/stg/<name>.yaml  ->  <env-folder>/stg/extractors/schema_master_<name>.csv
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from dpl.connectors.ldap_connect import LDAP_CONFIG_SCHEMA
 from dpl.connectors.oracle_connect import ORACLE_CONFIG_SCHEMA
@@ -37,7 +39,7 @@ __func_msg__ = {
     "purpose": ("Connector registry: maps connection types to extraction paths"),
 }
 
-CONNECTORS: dict[str, dict] = {
+CONNECTORS: dict[str, dict[str, Any]] = {
     # schema    : validates <env-folder>/stg/<name>.yaml at load time
     # extractor : module exporting extract_all(); run.py imports it
     # generator : module exporting generate_schemas() for the

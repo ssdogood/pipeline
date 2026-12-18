@@ -146,8 +146,8 @@ Top level (`email:`):
 | `attachments.allowed_extensions` | list | Whitelist: csv, xlsx, log, txt, parquet. Anything else fails loudly at compose time. |
 | `attachments.max_total_mb` | number, default 10 | Total cap across all attachments of one send. Exceeding fails the send (loudly, before the socket opens). |
 | `retries` | small integer, default 2 | Retries for *transient* errors only (timeouts, resets, 4xx). Non-transient errors (auth refused, sender refused, 5xx) fail fast — retrying a permanent refusal only wastes time and fills the relay's logs. |
-| `park_retry_limit` | integer, default 10 | B-008: drain-time retry cap per parked message; reaching it moves the park to `failed/` (terminal — see §9a). |
-| `outbox_retention_days` | integer, default 30 | B-008: age gate for sweeping **dry-run** `.eml` files only — never `parked/` or `failed/` (see §9a). |
+| `park_retry_limit` | integer, default 10 | drain-time retry cap per parked message; reaching it moves the park to `failed/` (terminal — see §9a). |
+| `outbox_retention_days` | integer, default 30 | age gate for sweeping **dry-run** `.eml` files only — never `parked/` or `failed/` (see §9a). |
 | `timeout_sec` | number, default 30 | Socket timeout per attempt. |
 | `dry_run` | **required key — no default** | `true` = outbox mode. The absence of the key is an error precisely so that going live is a deliberate act. |
 | `templates_dir` | required | Path to templates. Missing directory fails at load. |
@@ -253,7 +253,7 @@ Going live is the deliberate flip: `dry_run: false`, after §10's
 checklist. Because the key is required with no default, there is no
 state between "never sends" and "clearly live".
 
-### 9a. Park, drain, and the failed/ terminal state (B-008)
+### 9a. Park, drain, and the failed/ terminal state
 
 Live sends that exhaust their retries on **transient** errors (relay
 down, network reset, 4xx) are not lost and not failed — they are
@@ -288,7 +288,7 @@ retry budget remains. Rules:
 
 **Auditing:** the drain writes an attempt row per attempt; a parked
 send that later drains transitions its row to `drained` and deletes
-the artifact. The `storage_export` caller (T-003 B-010) additionally
+the artifact. The `storage_export` caller additionally
 stamps the matching `exports` row's `drained_at` — one email, three
 audit channels, no key material anywhere.
 

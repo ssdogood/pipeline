@@ -43,6 +43,7 @@ import os
 import random
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
@@ -230,6 +231,15 @@ class SessionGate:
         """The cap this gate admits (read-only view for callers/logging)."""
         return self._cap
 
+    def held_count(self) -> int:
+        """Slots THIS process currently holds (the in-process bitmap view).
+
+        T-010 B-010 (R-011): observability for the release guarantee —
+        the armour test (test_gate_release_armor.py) and any future
+        health surface read this instead of reaching into module globals.
+        """
+        return len(_HELD.get(self._key, set()))
+
     def acquire(self) -> int:
         """Block until a slot is free; return its index (0..cap-1).
 
@@ -294,6 +304,29 @@ class SessionGate:
         path = self._dir / f"slot-{index}.lock"
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         return os.fdopen(fd, "rb+", buffering=0)
+
+
+def attach_abandonment_backstop(con: object, on_abandon: Callable[[], None]) -> None:
+    """T-010 B-010 (R-011/DD-009): the GC-driven release backstop.
+
+    CPython's reference counting makes this effectively deterministic: when
+    the LAST reference to ``con`` disappears (abandonment, a worker thread
+    dying on BaseException, a teardown crash), ``on_abandon`` fires and the
+    gate slot is released — MODULE-GLOBAL held state can no longer strand a
+    bit against the owner's will. The explicit close path remains primary
+    (release is idempotent); this backstop covers exactly the abandonment
+    class close cannot see.
+
+    ``on_abandon`` must NOT capture ``con`` itself (that would keep the
+    object alive and defeat the backstop): capture the gate, slot and
+    plain int keys instead.
+    """
+    try:
+        weakref.finalize(con, on_abandon)
+    except TypeError:
+        # A non-weakrefable object: the explicit close path remains the
+        # sole release owner (a platform fact, not an error).
+        pass
 
 
 class _Admission:

@@ -6,6 +6,6 @@ Status:       ${status}
 Exit code:    ${exit_code}
 Failed pipes: ${failed_pipes}
 
-Full log: grep "run_id=${run_id}" logs/dpl_pipeline.log
+Full log: logs/runs/${run_id}/run.log
 History repair (if status=history_error):
     python -m dpl.wrapper.update_history

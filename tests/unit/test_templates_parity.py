@@ -283,20 +283,16 @@ def test_template_pipe_examples_one_per_family():
     ora = _yaml_sections(TEMPLATES_DIR / "stg" / "oracle_to_stg.yaml.example")
     ad = _yaml_sections(TEMPLATES_DIR / "stg" / "ad_to_stg.yaml.example")
     assert ora and ad, "family examples must be non-empty yaml mappings"
-    # one file per family, each with the right connection type(s)
-    for sec in ora.values():
-        assert "connections" in sec
-        assert any(c["type"] == "oracle" for c in sec["connections"].values())
-    for sec in ad.values():
-        assert "connections" in sec
-        assert any(c["type"] == "ldap" for c in sec["connections"].values())
+    # T-010 B-006 (J-063): the loader-accepted shape is a TOP-LEVEL
+    # connections: mapping (_route_pipe demands it); the examples were
+    # name-nested before and documented a shape the loader REFUSES.
+    assert "connections" in ora
+    assert "connections" in ad
+    assert any(c["type"] == "oracle" for c in ora["connections"].values())
+    assert any(c["type"] == "ldap" for c in ad["connections"].values())
     # cross-family contamination check: no ldap in oracle example, vice versa
-    assert all(
-        c["type"] == "oracle" for s in ora.values() for c in s["connections"].values()
-    )
-    assert all(
-        c["type"] == "ldap" for s in ad.values() for c in s["connections"].values()
-    )
+    assert all(c["type"] == "oracle" for c in ora["connections"].values())
+    assert all(c["type"] == "ldap" for c in ad["connections"].values())
     # placement rule shipped with the skeletons: both extractors/ homes exist
     assert (TEMPLATES_DIR / "stg" / "extractors").is_dir()
     assert (EXAMPLE_DIR / "stg" / "extractors").is_dir()

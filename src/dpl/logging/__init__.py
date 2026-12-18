@@ -52,11 +52,13 @@ from dpl.logging.core import (
     setup_logging,
 )
 from dpl.logging.run_context import (
+    DEFAULT_RUN_LOG_DAYS,
     OPS_LOG_PATH,
     attach_ops_stream,
     attach_run_context,
     configure_ops_logging,
     configure_run_context,
+    prune_old_run_logs,
     teardown_run_context,
 )
 
@@ -67,10 +69,12 @@ __all__ = [
     "UtcFormatter",
     "get_run_logger",
     "setup_logging",
+    "DEFAULT_RUN_LOG_DAYS",
     "OPS_LOG_PATH",
     "configure_ops_logging",
     "attach_ops_stream",
     "attach_run_context",
     "configure_run_context",
+    "prune_old_run_logs",
     "teardown_run_context",
 ]

@@ -157,6 +157,31 @@ BIN_DIR = PROJECT_ROOT / "bin"
 
 
 @pytest.fixture(autouse=True)
+def _gate_state_reset():
+    """T-010 (owner-observed intermittent suite hang, 2026-12-18):
+    SessionGate keeps its held-bitmap in MODULE GLOBALS; a test exercising
+    a failure/teardown path can leave a slot held after the test ends,
+    and a LATER test opening a cap=1 gate (the smoke suite's peak-line
+    test) then blocks forever in acquire()'s poll loop. Resetting the
+    gate's process-global state after EVERY test makes the suite
+    order-independent by MECHANICS - not vigilance (the J-068/J-079
+    lesson: lessons applied as vigilance recur)."""
+    yield
+    import dpl.budget.gate as gate_mod
+
+    for key, idxs in list(gate_mod._HELD.items()):
+        handles = gate_mod._HANDLES.get(key, {})
+        for i in list(idxs):
+            h = handles.pop(i, None)
+            if h is not None:
+                try:
+                    h.close()  # closing the fd drops the flock
+                except OSError:
+                    pass
+        idxs.clear()
+
+
+@pytest.fixture(autouse=True)
 def _cold_pass_mgr():
     """Reset the module-level dispatcher before and after every test.
 
