@@ -220,6 +220,8 @@ strict = [
     "tests/unit/stg/lib/test_csv_placement.py",
     # T-010 B-006 (J-063): pipe-example shape dry-run born strict.
     "tests/unit/test_pipe_examples_shape.py",
+    # T-010 B-007 (J-061): classifier/gitignore parity guard born strict.
+    "tests/unit/scripts/test_classifier_gitignore_parity.py",
     # T-006 B-004: the wrapper close-cleanup home is born strict (new
     # test file joins the zone per the ratchet rule).
     "tests/unit/test_wrapper_handoff_cleanup.py",
