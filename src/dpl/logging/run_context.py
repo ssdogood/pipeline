@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from dpl.logging.core import LOG_DIR
+from dpl.logging.core import LOG_DIR, standard_formatter
 
 # Areas that get their own per-run file today. trf/dwh join this tuple
 # when they first emit records (add here at T-001 time).
@@ -76,6 +76,13 @@ def _make_run_file_handler(
     # record — a stage that never runs leaves no empty file behind.
     handler = logging.FileHandler(run_dir / f"{name}.log", encoding="utf-8", delay=True)
     handler.setLevel(level)
+    # T-010 B-003 (J-077, DD-003): the run-scoped files carry the SAME
+    # formatted record as the base file handler — one formatter contract
+    # (core.standard_formatter), sourced, never hand-rolled. Before this
+    # the handlers were born WITHOUT a formatter (Python default
+    # %(message)s): the per-run master documented as "everything,
+    # chronological" carried no timestamps.
+    handler.setFormatter(standard_formatter())
     if area is not None:
         handler.addFilter(_AreaFilter(area, extra_loggers))
     return handler

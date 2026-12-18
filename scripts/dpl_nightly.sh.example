@@ -35,7 +35,7 @@ set -u
 cd "$REPO_DIR" || { echo "[dpl-nightly] FATAL: repo dir not found: $REPO_DIR"; exit 10; }
 
 # Per-machine log of the SCHEDULER'S OWN view (did cron fire, exit code).
-# The wrapper writes its detailed log itself - logs/dpl_pipeline.log.
+# The wrapper writes its per-run detailed log itself - logs/runs/<run_id>/run.log.
 mkdir -p "$REPO_DIR/logs"
 RUN_LOG="$REPO_DIR/logs/scheduler_runs.log"
 

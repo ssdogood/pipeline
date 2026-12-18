@@ -15,4 +15,4 @@ still holds the data:
 (the override extracts despite the schedule; the report above is
 never silenced by it). Widen the query window in a temporary config
 if the missed days fall outside the normal pull window.
-Full log: grep "run_id=${run_id}" logs/dpl_pipeline.log
+Full log: logs/runs/${run_id}/run.log

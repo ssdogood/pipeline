@@ -143,6 +143,36 @@ def test_wrapper_log_carries_session_pool_verdicts() -> None:
     assert f"WRAP {marker}" in master_content
 
 
+def test_run_log_lines_are_fully_formatted() -> None:
+    """T-010 B-003 (J-077, owner symptom 1): the per-run files are NOT
+    information-poor - every line carries the standard formatted record
+    (UTC timestamp | tid | logger | funcName | level | run_id | table).
+    Before the fix the run-context handlers were born WITHOUT a formatter
+    (Python default %(message)s) while dpl_pipeline.log looked rich."""
+    import re
+
+    from dpl.logging import setup_logging
+    from dpl.logging.core import LOG_DIR
+
+    setup_logging()
+    run_id = _run_id()
+    marker = f"t010-{uuid.uuid4().hex[:12]}"
+    attach_run_context(run_id)
+    try:
+        logging.getLogger("dpl.wrapper.formatted").info("FORMATTED %s", marker)
+    finally:
+        teardown_run_context(run_id)
+    content = (LOG_DIR / "runs" / run_id / "run.log").read_text(encoding="utf-8")
+    line = next(l for l in content.splitlines() if marker in l)
+    # the standard formatter contract, field for field
+    assert re.search(
+        r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z \| tid=\d+ \| "
+        r"dpl\.wrapper\.formatted \| .* \| INFO\s+\| run_id=\S+ \| "
+        r"table=\S+ \| FORMATTED ",
+        line,
+    ), f"run.log line lacks the standard formatting: {line!r}"
+
+
 def test_dpl_pipeline_log_carries_non_run_records_only() -> None:
     """T-009 B-003 (J-075, owner ruling OQ-004 confirmed 2026-12-16):
     run-scoped records are confined to the run-context sinks; dpl_pipeline.log
