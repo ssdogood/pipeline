@@ -119,6 +119,13 @@ reportMissingImports = "warning"
 # annotation project into feature batches. They join the zone when
 # the extractor package does.
 strict = [
+    # T-010 B-009 (owner ruling 2026-12-18, option b): the free
+    # conversions - these three carry ZERO strict errors today; the heavy
+    # twelve (980 errors) are raised as a dedicated per-package ratchet
+    # item (journal capture J-086), not dragged into this batch.
+    "src/dpl/logging/run_context.py",
+    "src/dpl/logging/__init__.py",
+    "src/dpl/stg/lib/connector_routes.py",
     "src/dpl/common/schedule.py", "tests/unit/common/test_schedule.py",
     "src/dpl/common/asof.py", "tests/unit/common/test_asof.py",
     "src/dpl/stg/lib/missed_days.py", "tests/unit/stg/lib/test_missed_days.py",

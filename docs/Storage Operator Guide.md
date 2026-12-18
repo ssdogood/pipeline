@@ -1,7 +1,7 @@
 # Storage Layer Operator Guide
 
-*Delivered: 2026-12-08 (T-003 — full operating detail lives in
-`Tracker/items/T-003/OG.md` and `RB.md` in the notes tree)*
+*Delivered: 2026-12-08 — full operating detail lives in the item's
+OG and RB documents in the notes tree*
 
 ## What the storage layer changed
 
@@ -22,7 +22,7 @@ manifests — but the write choreography underneath got stricter:
   reproducible for identical input thanks to a hidden arrival-order
   tiebreak the writer stages and never publishes.
 - **Memory is capped everywhere — by a budget, not a knob.** Since
-  T-008 the aggregate DuckDB memory bound is policy-driven:
+  the aggregate DuckDB memory bound is policy-driven:
   `duckdb.budget_percent` (default 40, ceiling 60) of machine RAM is
   divided by `duckdb.max_sessions` (default 8) to derive every session's
   limit; `duckdb.spill_per_session` (default 8GB) caps each session's
@@ -91,4 +91,4 @@ fallback in either direction.
 | Per-table log line | `... published: N rows read, M rows written, P part(s), <K> MB, verified` |
 | `data/scratch/sw_*` folders | swept after every good night (crash leftovers older than a day are safe to delete) |
 | `exports` table (history DB) | `mail_outcome` = sent / transient parked; `pending` older than a day = investigate SMTP |
-| Nightly memory | steady under the T-008 budget (per-session limit logged at run start) |
+| Nightly memory | steady under the DuckDB memory budget (per-session limit logged at run start) |

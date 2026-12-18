@@ -20,6 +20,14 @@ Everything else is internal machinery: no new settings, no new flags, and
 no operator action on the marker files. The nightly extraction itself
 requires no new operator action.
 
+The LDAP pipe adds one OPTIONAL declaration: **`child_ids`** — multi-value
+(MV) child tables (`<parent>_<attribute>`) are published artifacts of their
+parent's extraction and now carry their own `.ready` markers. The mapping
+`child_ids: {<child_table_name>: <dpl_table_child_id>}` is the ONE place
+child marker identities are declared; absent it, child tables emit no
+markers (truthful absence). Validation refuses loudly on a malformed or
+incomplete declaration (see below).
+
 ## The new operator obligation: dpl_table_id
 
 Every table entry of every pipe yaml gains a `dpl_table_id`. The rules,
@@ -33,6 +41,28 @@ enforced at startup:
 - **Refusal:** missing / malformed / duplicated → a named error naming
   the pipe, the table position, and the offending value; exit 3, before
   any extraction. A named refusal, never a guess.
+
+### child_ids — the LDAP pipe's optional child declaration
+
+Multi-value columns flagged `mv=child` in the schema master are extracted
+into child tables named `<parent>_<attribute>`. To give those child tables
+their own marker identities, declare them on the parent's table entry:
+
+```yaml
+tables:
+  - name: subd_users
+    dpl_table_id: subd_users
+    child_ids:
+      subd_users_memberof: subd_users_memberof   # <child_table_name>: <child_id>
+```
+
+Rules, all enforced at startup with a named refusal:
+
+- values join the SAME identity namespace as `dpl_table_id` (grammar +
+  uniqueness across all registered pipes);
+- the key set must match the master's `mv=child`-flagged attributes for
+  that table — a missing or orphan entry refuses, naming the attribute;
+- absent `child_ids` = no child markers (truthful, never reconstructed).
 
 ```yaml
 tables:
