@@ -139,12 +139,13 @@ def test_templates_run_registry_skeleton_shape():
 
 
 def test_templates_pipe_skeleton_is_yaml_with_connections():
-    """Family examples: each parses and carries connections (CR-015)."""
+    """Family examples: each parses and carries a TOP-LEVEL connections:
+    mapping (CR-015; shape per T-010 B-006/J-063 - _route_pipe requires
+    connections at the document root)."""
     for name in ("oracle_to_stg.yaml.example", "ad_to_stg.yaml.example"):
         skel = _load(CONFIG / "_templates" / "stg" / name)
         assert isinstance(skel, dict) and skel, f"{name} must be non-empty yaml"
-        first = next(iter(skel.values()))
-        assert "connections" in first, f"{name} section lacks connections"
+        assert "connections" in skel, f"{name} lacks a top-level connections: block"
 
 
 # ---------------------------------------------------------------- _example parity
