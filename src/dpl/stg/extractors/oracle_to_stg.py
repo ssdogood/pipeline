@@ -804,6 +804,26 @@ def extract_folder(
         for pos, t in enumerate(folder_tables, start=1)
     ]
 
+    # T-010 B-001 (J-082): THE marker moment moves into the lane - the
+    # callback below fires inside run_folder_tables the instant a table's
+    # publish verifies, so .ready markers are observable per-table DURING
+    # the run (T-006 BR R-001), never batched at connection-end.
+    _by_name = {t["name"]: t for t in folder_tables}
+
+    def _marker_on_done(name: str, result: dict[str, Any]) -> None:
+        if result.get("status") == "extracted":
+            marker = emit_table_marker(
+                run_id, conn_name, _by_name[name].get("dpl_table_id")
+            )
+            rlog.info(
+                "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
+                folder,
+                name,
+                conn_name,
+                _by_name[name].get("dpl_table_id"),
+                marker,
+            )
+
     outcomes = run_folder_tables(
         folder,
         tasks,
@@ -818,6 +838,7 @@ def extract_folder(
         # on arms the safety net).
         idle_recycle_minutes=idle_recycle,
         probe_factory=probe_factory,
+        on_table_done=_marker_on_done,
     )
 
     results: list[dict[str, Any]] = []
@@ -846,24 +867,12 @@ def extract_folder(
         stats["attempts"] = oc["attempts"]
         results.append(stats)
 
-        # T-006 B-003 (T6-09): the marker moment - ONE positive .ready
-        # marker per successfully extracted table, written immediately
-        # after the publish is verified (the stats' truth word). Failed /
-        # paused / skipped / not-scheduled tables emit NOTHING (truthful
-        # absence, R-001). A missing/malformed dpl_table_id raises through
-        # marker_filename - the folder is recorded failed, loudly (the
-        # wrapper's Tier-1 already refused such markup upstream).
-        if stats["status"] == "extracted":
-            marker = emit_table_marker(run_id, conn_name, t.get("dpl_table_id"))
-            rlog.info(
-                "[%s] %s: ready marker (conn=%s dpl_table_id=%s) -> %s",
-                folder,
-                t["name"],
-                conn_name,
-                t.get("dpl_table_id"),
-                marker,
-            )
-
+        # T-010 B-001 (J-082): the marker moment is NO LONGER here - it
+        # moved into the lane (the _marker_on_done callback above), so a
+        # marker exists the instant its table publishes, mid-run. Failed /
+        # paused / skipped / not-scheduled tables still emit NOTHING
+        # (truthful absence, T-006 R-001); the callback filters on the
+        # same truth word.
         if stats["status"] in FAILURE_STATUSES:
             rlog.warning(
                 "[%s] %s failed after %d attempt(s) - continuing",

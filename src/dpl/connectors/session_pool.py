@@ -411,6 +411,12 @@ def run_folder_tables(
     idle_recycle_minutes: int = 0,
     probe_factory: Callable[[], Callable[[Any], None]] | None = None,
     clock: Callable[[], float] = time.monotonic,
+    # T-010 B-001 (J-082): the marker moment moves INTO the lane. The
+    # callback fires inside the worker the instant a task's publish
+    # verifies, so per-table signals (the .ready markers) are observable
+    # DURING the run, never batched at connection-end (T-006 BR R-001).
+    # Default None = zero effect for every existing caller.
+    on_table_done: Callable[[str, Any], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Serve one folder's table queue with 1-2 long-lived sessions.
 
@@ -424,6 +430,13 @@ def run_folder_tables(
     tasks: [(table_name, task_fn)] in CONFIG ORDER; task_fn(conn) must
     be fresh-per-call (new writer, new generator - the write_parquet
     retry contract) and returns a result dict or raises.
+
+    on_table_done(name, result): T-010 B-001 (J-082) - invoked INSIDE the
+    worker lane the moment a task's publish verifies (ok outcomes only;
+    failures never call it - truthful absence). This is where the extractors
+    emit their .ready markers, so markers are observable per-table DURING
+    the run. A raising callback is logged, collected, and re-raised after
+    the join (outcomes stay truthful).
 
     Returns one outcome dict per task, IN INPUT ORDER regardless of
     completion order (manifest order is equivalence-sacred):
@@ -454,6 +467,13 @@ def run_folder_tables(
             return i if i < len(tasks) else None
 
     outcomes: list[dict[str, Any] | None] = [None] * len(tasks)
+    # T-010 B-001: callback EXCEPTIONS are collected, never swallowed -
+    # the outcomes stay truthful (the table DID publish) and the first
+    # exception is re-raised on the caller's thread after the join, which
+    # preserves the pre-fix propagation semantics of an emit failure.
+    # BaseException (KeyboardInterrupt/SystemExit) intentionally propagates
+    # uncaught - it is not a task failure to collect (T-010-IMPL-001).
+    callback_errors: list[Exception] = []
 
     def worker(worker_id: int) -> None:
         session = FolderSession(
@@ -496,6 +516,19 @@ def run_folder_tables(
                         pre_attempt=FolderSession.ensure_fresh,
                     )
                     session.mark_used()
+                    if on_table_done is not None:
+                        # THE marker moment (T-010 B-001): invoked here,
+                        # in-lane, the instant the task's publish verifies.
+                        try:
+                            on_table_done(name, result)
+                        except Exception as exc:  # noqa: BLE001 - collected, re-raised after join
+                            log.error(
+                                "[%s] on_table_done raised for table '%s': %s",
+                                folder_label,
+                                name,
+                                exc,
+                            )
+                            callback_errors.append(exc)
                     outcomes[idx] = {
                         "name": name,
                         "status": "ok",
@@ -529,6 +562,11 @@ def run_folder_tables(
         t.start()
     for t in threads:
         t.join()
+
+    # T-010 B-001: a raising callback fails the run loudly, after the join
+    # (outcomes were already recorded truthfully inside the lanes).
+    if callback_errors:
+        raise callback_errors[0]
 
     # all slots filled unless tasks was mutated concurrently - it is not
     return [o for o in outcomes]  # type: ignore[return-value]
