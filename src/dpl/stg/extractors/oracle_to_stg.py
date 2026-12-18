@@ -14,7 +14,8 @@ fields (run_id, profile, times, status, pending_tables) so history can
 be rebuilt from files alone.
 
 Declared schema (M3/M5):
-    The master CSV (config/<env>/stg/schema_master_oracle_to_stg.csv) is
+    The master CSV (config/<env>/stg/extractors/schema_master_oracle_to_stg.csv)
+    is
     the SINGLE source of truth for column names, order and dtypes. It is
     loaded once per run, cross-checkedagainst config.yaml, and handed to
     iter_batches() so every batch DataFrame is CONSTRUCTED with the declared
@@ -69,6 +70,7 @@ from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
     load_table_rules,
+    refuse_legacy_registry_csvs,
     table_collision_check,
     validate_config_folders,
     validate_master_vs_config,
@@ -97,8 +99,10 @@ SETTINGS_FILE = "<env-folder>/settings.yaml"
 # any other extractor's registries.
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
-MASTER_AUTO = "<env-folder>/stg/schema_master_oracle_to_stg.csv"
-RULES_CSV = "<env-folder>/stg/table_rules_oracle_to_stg.csv"
+# T-010 B-005 (J-085): the contracted home is stg/extractors/ - the
+# hints match the runtime resolvers below (owner ruling 2026-12-17/18).
+MASTER_AUTO = "<env-folder>/stg/extractors/schema_master_oracle_to_stg.csv"
+RULES_CSV = "<env-folder>/stg/extractors/table_rules_oracle_to_stg.csv"
 
 
 def _master_auto() -> str:
@@ -439,6 +443,10 @@ def prepare_run(
     # --- guards: fail loudly before opening anything ---
     validate_config_folders(cfg)
     table_collision_check(cfg)
+
+    # T-010 B-005 (J-085): migration safety - a registry CSV at the
+    # LEGACY stg/ root refuses loudly, naming the file + contracted home.
+    refuse_legacy_registry_csvs(resolve_environment().folder)
 
     # secrets/ holds vault files only - refuse before any connection.
     validate_secrets_layout()

@@ -83,6 +83,7 @@ from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
     load_table_rules,
+    refuse_legacy_registry_csvs,
     table_collision_check,
     validate_config_folders,
     validate_master_vs_config,
@@ -641,6 +642,10 @@ def prepare_run(
     pass_mgr.init(resolve_environment().folder / "secrets" / "pass_mgr.yaml")
 
     # --- master CSV: load once, cross-check against config, then it rules ---
+    # T-010 B-005 (J-085): migration safety - a registry CSV at the
+    # LEGACY stg/ root refuses loudly, naming the file + contracted home.
+    refuse_legacy_registry_csvs(resolve_environment().folder)
+
     schema_master = load_schema_master(_master_auto())
     validate_master_vs_config(cfg, schema_master, SOURCE_TYPE)
     # T-010 B-002 (J-083): the structural child_ids contract - declared

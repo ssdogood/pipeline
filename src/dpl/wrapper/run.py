@@ -230,7 +230,8 @@ def _route_pipe(name: str, extractor_dir: Path) -> Pipe:
         name=name,
         path=str(yml),
         source_type=stype,
-        master=str(extractor_dir / f"schema_master_{name}.csv"),
+        # T-010 B-005 (J-085): the contracted CSV home is stg/extractors/
+        master=str(extractor_dir / "extractors" / f"schema_master_{name}.csv"),
         connector=connector,
         connections=raw["connections"],
         tables=tables_raw,

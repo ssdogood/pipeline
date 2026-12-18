@@ -22,7 +22,7 @@ knowledge lives with the connectors:
         explicit error - never a silent skip.
 
 Naming conventions (derived by run.py, never configured per pipe):
-    <env-folder>/stg/<name>.yaml  ->  <env-folder>/stg/schema_master_<name>.csv
+    <env-folder>/stg/<name>.yaml  ->  <env-folder>/stg/extractors/schema_master_<name>.csv
 """
 
 from __future__ import annotations

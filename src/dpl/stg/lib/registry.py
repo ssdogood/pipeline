@@ -309,8 +309,44 @@ def _reject_retired_keys(cfg: dict) -> None:
         detail = ", ".join(f"tables[{i}].{k}" for i, k in offenders)
         raise ValueError(
             f"retired config key(s) present: {detail}. "
-            f"These now live in the env folder's stg/table_rules_oracle_to_stg.csv - remove them "
+            f"These now live in the env folder's stg/extractors/table_rules_oracle_to_stg.csv - remove them "
             f"from config yaml."
+        )
+
+
+def refuse_legacy_registry_csvs(env_folder: Path) -> None:
+    """T-010 B-005 (J-085): migration safety for the CSV home move.
+
+    Owner ruling 2026-12-17/18 (IMPL-005): ``stg/extractors/`` IS the
+    contracted home for the registry CSVs (schema_master_*, table_rules_*);
+    the runtime resolvers already read from there. A CSV found at the
+    LEGACY location (the ``stg/`` root) means a stale copy from before
+    the move - it refuses LOUDLY, naming the file and the contracted
+    home (house pattern: the drift becomes visible, never silent).
+
+    Args:
+        env_folder: the ACTIVE environment folder (e.g. config/development).
+
+    Raises:
+        ValueError: naming every legacy CSV found and the contracted home.
+    """
+    stg = Path(env_folder) / "stg"
+    if not stg.is_dir():
+        return
+    legacy = sorted(
+        p.name
+        for p in stg.iterdir()
+        if p.is_file()
+        and p.suffix == ".csv"
+        and (p.name.startswith("schema_master_") or p.name.startswith("table_rules_"))
+    )
+    if legacy:
+        raise ValueError(
+            "legacy registry CSV location: "
+            + ", ".join(legacy)
+            + f" found in {stg} - the contract places the registry CSVs in "
+            f"{stg / 'extractors'}; move them there (the runtime and the "
+            f"generator read from there)"
         )
 
 

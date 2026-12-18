@@ -216,6 +216,8 @@ strict = [
     "tests/unit/stg/lib/test_ad_child_markers.py",
     # T-010 B-004 (J-077): run-log retention born strict.
     "tests/unit/test_run_log_retention.py",
+    # T-010 B-005 (J-085): registry-CSV placement parity born strict.
+    "tests/unit/stg/lib/test_csv_placement.py",
     # T-006 B-004: the wrapper close-cleanup home is born strict (new
     # test file joins the zone per the ratchet rule).
     "tests/unit/test_wrapper_handoff_cleanup.py",
