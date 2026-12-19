@@ -54,12 +54,10 @@ worker holds at most ONE gated session per table (open-use-close,
 acquire-late). Hold-and-wait stall becomes structurally impossible, not
 merely forbidden: the failure class dies by construction, not by rule.
 
-In the target shape every table completes in ONE DuckDB session; the
-intermediate staging session does not exist. The movement of transforms out
-of stg into trf arrives with the transform-movement implementation; this
-document freezes the contract that movement must satisfy. *(Owner override
-2026-12-19: stg's transforms are REMOVED within this item — no dedup at all,
-sort gone, no cleanse/casting/reorder; stg stores as-is. What trf does, if
+In the shape now built, every table completes in ONE DuckDB session (the
+storage writer's); the intermediate staging session does not exist. *(Owner
+override 2026-12-19: stg's transforms are REMOVED — no dedup at all, sort
+gone, no cleanse/casting/reorder; stg stores as-is. What trf does, if
 anything, is a trf-level decision, outside this item.)* Re-adding table
 rules to stg later would be a documented violation of this contract, not an
 improvisation.
@@ -72,7 +70,7 @@ improvisation.
 definition of the expected-demand formula, with the discipline multiplier as
 one named constant. The runtime capacity line, the startup guard, and the
 run-end tripwire all consume this function and nothing else, so nothing can
-drift from it. When the discipline flips (section 11), it is a one-constant
+drift from it. The discipline has flipped (section 11): it was a one-constant
 change reviewed at the gate — never three copies of a number drifting apart.
 
 ### 5.2 Startup capacity guard — fail-fast refusal
@@ -85,7 +83,7 @@ is loud and named; it carries the offending cap, the demand, the multiplier,
 and the remedy:
 
 ```
-duckdb.max_sessions (cap C) is below the structural session demand (D = 2 x worst_case_sessions N) - raise duckdb.max_sessions to >= D or lower parallelism (T-011 session invariant: source-side sessions never exceed connections x table_concurrency)
+duckdb.max_sessions (cap C) is below the structural session demand (D = 1 x worst_case_sessions N) - raise duckdb.max_sessions to >= D or lower parallelism (T-011 session invariant: source-side sessions never exceed connections x table_concurrency)
 ```
 
 (The parenthetical identifier inside the real refusal text is a system
@@ -120,7 +118,7 @@ An INFO line prints the demand beside the cap — its arithmetic consumes the
 single source — and becomes LOUD when demand exceeds the cap:
 
 ```
-DuckDB capacity rule (T-008/J-076): stg streaming demand ≈ 2 × worst_case_sessions (N) = D; session cap: C
+DuckDB capacity rule (T-008/J-076): stg streaming demand ≈ 1 × worst_case_sessions (N) = D; session cap: C
 ```
 
 With the startup guard in effect, a compliant configuration (D ≤ C) is the
@@ -131,10 +129,10 @@ suffix is a backstop (see Troubleshooting).
 
 | Key | Meaning | Template default | Notes |
 |---|---|---|---|
-| `duckdb.max_sessions` | machine-wide concurrent-session cap (all legs share it) | 8 | **Guarded at startup**: cap < structural demand (2 × worst_case_sessions, interim) REFUSES the run instead of warning. Raising it shrinks per-session memory slices (the aggregate-memory trade-off still applies: per-session limit = RAM × budget% ÷ cap) |
+| `duckdb.max_sessions` | machine-wide concurrent-session cap (all legs share it) | 8 | **Guarded at startup**: cap < structural demand (worst_case_sessions — the discipline multiplier is 1) REFUSES the run instead of warning. Raising it shrinks per-session memory slices (the aggregate-memory trade-off still applies: per-session limit = RAM × budget% ÷ cap) |
 | `duckdb.budget_percent` | aggregate budget as % of machine RAM | 40 | 1–60; raising it enlarges per-session slices |
 | `duckdb.spill_per_session` | per-session spill ceiling | 8GB | aggregate on disk ≈ cap × this; a startup guard warns when cap × spill exceeds free scratch disk (advisory) |
-| the discipline multiplier | interim ×2 for stg | 2 | **Not a config knob — it is code** (one named constant, single source). It flips to 1 as an owner doctrine act when the removal lands; the guards and tripwire follow it automatically |
+| the discipline multiplier | 1 session per stg table (flipped 2→1, owner doctrine 2026-12-19) | 1 | **Not a config knob — it is code** (one named constant, single source). The guards and tripwire follow it automatically; the capacity line prints it |
 
 Settings live in `config/<environment>/settings.yaml` and are read at
 STARTUP; a running process is never reconfigured mid-run.
@@ -143,7 +141,7 @@ STARTUP; a running process is never reconfigured mid-run.
 
 1. Check the applied capacity arithmetic at any time:
    ```
-   python -c "from dpl.budget import structural_demand, DISCIPLINE_SESSIONS_PER_TABLE as M; print(f'interim discipline x{M}: demand = {M} x worst_case_sessions; worst = max_parallel_connections x max(table_concurrency)')"
+   python -c "from dpl.budget import structural_demand, DISCIPLINE_SESSIONS_PER_TABLE as M; print(f'discipline x{M}: demand = {M} x worst_case_sessions; worst = max_parallel_connections x max(table_concurrency)')"
    ```
 2. During a run, confirm the capacity line appears once, with D ≤ C
    (section 5.4). Its absence in a real run means the run died before plan
@@ -201,8 +199,8 @@ STARTUP; a running process is never reconfigured mid-run.
   `config/<environment>/settings.yaml`.
 
 ### Symptom: the run stalls (no progress, no error)
-- **Fix:** check cap against demand (2 × parallel connections ×
-  table_concurrency under the interim discipline). Cap below demand → the
+- **Fix:** check cap against demand (parallel connections ×
+  table_concurrency — the discipline multiplier is 1). Cap below demand → the
   hold-and-wait stall class: raise the cap or lower parallelism and restart.
   Cap adequate → escalate with the bundle. The memory-side stall causes are
   covered by the aggregate-memory guard's own documentation.
@@ -219,14 +217,16 @@ values** in the escalation bundle.
 
 ## 11. The deferral, in writing
 
-- **Interim rule (operative now):** the ×2 discipline for stg. The runtime
-  capacity line prints it; the startup guard enforces it; the tripwire
-  ceiling follows it.
+- **The interim ×2 discipline is RETIRED:** the constant flipped 2→1
+  (owner doctrine, 2026-12-19) when the stg removal landed — stg stores
+  the source result set AS-IS, so ONE table holds ONE gated session (the
+  storage writer's). The runtime capacity line prints it; the startup
+  guard enforces it; the tripwire ceiling follows it.
 - **Final rule (deferred):** the cap formula `cap ≥ Σ per-leg
   tables-in-flight` (no multiplier; slice = RAM × budget% ÷ cap) is
-  confirmed AFTER the removal implementation lands. Due point:
-  confirmed after the removal implementation (owner re-rules the
-  final form).
+  confirmed AFTER the removal implementation lands. Due point reached:
+  the removal implementation has landed (the discipline is 1); the owner
+  re-rules the final form.
 - **The flip is an owner doctrine act** — the owner re-rules; the change is
   applied as the one-constant edit it is; it is reviewed at the gate. The
   flip points are recorded in the internal item record; this operator-facing
