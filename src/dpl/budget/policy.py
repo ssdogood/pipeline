@@ -210,6 +210,45 @@ def derive_limits(total_ram_bytes: int, budget_percent: int, max_sessions: int) 
     return max(1, (total_ram_bytes * budget_percent // 100) // max_sessions)
 
 
+# --------------------------------------------- structural demand (T-011) ---
+#: T-011 (owner rulings 2026-12-14/19; J-078/J-076): the session-
+#: invariant discipline - how many gated DuckDB sessions ONE in-flight
+#: table holds under the CURRENT architecture. Interim value 2: stg
+#: streaming holds TWO per table (ParquetWriter's cleanse/dedup session
+#: + StorageWriter's staging session; J-078 section 2). T-001 removes
+#: the stg set-operations by construction and the OWNER flips this
+#: constant to 1 (the x2 retires; J-076 final form: cap >= per-leg
+#: tables-in-flight, no multiplier). ONE named constant, ONE definition
+#: - "measure at one place and it should be at one place only and
+#: exactly what is being set" (owner's words; T-011 BR R-004 / DD-001).
+DISCIPLINE_SESSIONS_PER_TABLE = 2
+
+
+def structural_demand(worst_case_sessions: int) -> int:
+    """PURE: the gated-session demand the current discipline implies.
+
+    ``worst_case_sessions x DISCIPLINE_SESSIONS_PER_TABLE`` - the
+    SINGLE-SOURCE expected-demand formula (T-011 R-004): the runtime
+    capacity line, the startup guard (B-002), and the run-end tripwire
+    (B-003) all consume THIS and nothing else, so the discipline flip at
+    T-001 is one constant change reviewed at the gate - never three
+    copies drifting apart.
+
+    Args:
+        worst_case_sessions: the plan's hard ceiling on tables in flight
+            (max_parallel_connections x max table_concurrency; an int
+            >= 0). Bools are NOT ints here (house rule).
+
+    Returns:
+        The structural session demand for that plan.
+
+    Raises:
+        ValueError: naming the argument when it is not an int >= 0.
+    """
+    _int_in_range(worst_case_sessions, 0, 10**9, "worst_case_sessions")
+    return worst_case_sessions * DISCIPLINE_SESSIONS_PER_TABLE
+
+
 @dataclass(frozen=True)
 class BudgetPolicy:
     """The resolved aggregate-memory policy for one run (frozen contract).

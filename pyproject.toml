@@ -252,4 +252,7 @@ strict = [
     "tests/unit/budget/test_gate.py",
     # T-008 B-004: the wiring proof home joins the zone (ratchet rule).
     "tests/unit/budget/test_wiring.py",
+    # T-011 B-001 (R-004/DD-001): the single-source structural-demand
+    # home is born strict (new test files join the zone, ratchet rule).
+    "tests/unit/budget/test_structural_demand.py",
 ]

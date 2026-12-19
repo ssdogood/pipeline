@@ -512,15 +512,19 @@ def warn_memory_worst_case(
         seen.add(bound_line)
         log.info("%s", bound_line)
 
-    # T-008 capacity rule (J-076; Vivas DOC-005): the stg streaming path
-    # holds TWO sessions per table in flight (source + destination), while
-    # the plan's worst_case_sessions counts TABLES — so the demand is
-    # 2 × that. Printed beside the cap, and LOUD when demand exceeds it:
-    # the stall configuration (hold-and-wait) made visible at runtime.
+    # T-008 capacity rule (J-076; Vivas DOC-005), T-011 B-001 (R-004):
+    # the demand formula now comes from the SINGLE SOURCE —
+    # dpl.budget.policy.structural_demand (the discipline constant lives
+    # there once; T-001 flips it to 1 under owner doctrine). Today the
+    # stg streaming path holds TWO sessions per table in flight (source +
+    # destination), while the plan's worst_case_sessions counts TABLES.
+    # Printed beside the cap, and LOUD when demand exceeds it: the stall
+    # configuration (hold-and-wait) made visible at runtime.
     worst = int(plan["worst_case_sessions"])
-    demand = 2 * worst
+    demand = budget_policy.structural_demand(worst)
     capacity_line = (
-        "DuckDB capacity rule (T-008/J-076): stg streaming demand ≈ 2 × "
+        "DuckDB capacity rule (T-008/J-076): stg streaming demand ≈ "
+        f"{budget_policy.DISCIPLINE_SESSIONS_PER_TABLE} × "
         f"worst_case_sessions ({worst}) = {demand}; session cap: "
         f"{policy.max_sessions}"
     )

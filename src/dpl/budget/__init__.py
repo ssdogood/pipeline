@@ -18,6 +18,7 @@ from dpl.budget.policy import (
     DEFAULT_BUDGET_PERCENT,
     DEFAULT_MAX_SESSIONS,
     DEFAULT_SPILL_PER_SESSION,
+    DISCIPLINE_SESSIONS_PER_TABLE,
     BudgetPolicy,
     derive_limits,
     format_memory_bytes,
@@ -26,6 +27,7 @@ from dpl.budget.policy import (
     install_policy,
     reset_policy,
     resolve_policy,
+    structural_demand,
 )
 
 __all__ = [
@@ -40,6 +42,9 @@ __all__ = [
     "install_policy",
     "reset_policy",
     "resolve_policy",
+    # structural demand (T-011 R-004/DD-001): the single-source formula
+    "DISCIPLINE_SESSIONS_PER_TABLE",
+    "structural_demand",
     # template defaults (owner ruling 2026-12-13 [user])
     "DEFAULT_BUDGET_PERCENT",
     "DEFAULT_MAX_SESSIONS",
