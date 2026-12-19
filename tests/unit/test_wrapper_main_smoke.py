@@ -60,7 +60,6 @@ def _minimal_world(tmp_path: Path) -> Path:
     (env_dir / "smoke_pipe.yaml").write_text(
         yaml.safe_dump(
             {
-                "transforms": {},
                 "tables": [],
                 "connections": {
                     "ora_conn": {

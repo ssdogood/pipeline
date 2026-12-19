@@ -109,7 +109,7 @@ def test_asis_passthrough(tmp_path):
     Unicode (Greek/Cyrillic/Japanese) rides along untouched; the internal
     sequencing column never reaches the published parquet.
     """
-    cfg = {"transforms": {"uppercase": True}}  # INERT: stg no longer reads it
+    cfg = {}  # the transforms key is retired (T-011 B-008) - stg stores as-is
     settings = _writer_settings(tmp_path)
     load_date = date(2026, 10, 17)
 
@@ -160,7 +160,7 @@ def test_asis_passthrough(tmp_path):
 # ------------------------------------------------------------------ splits
 def test_forced_split(tmp_path):
     """Force splitting at 1 MB; verify naming pattern and full row recovery."""
-    cfg = {"transforms": {}}
+    cfg = {}
     settings = _writer_settings(tmp_path)
     settings["writer"]["max_file_mb"] = 1  # force split
     load_date = date(2026, 10, 17)
@@ -185,7 +185,7 @@ def test_forced_split(tmp_path):
 # ------------------------------------------------------------------ lifecycle
 def test_zero_rows(tmp_path):
     """Empty input -> publish nothing, no folder."""
-    cfg = {"transforms": {}}
+    cfg = {}
     settings = _writer_settings(tmp_path)
     load_date = date(2026, 10, 17)
 
@@ -202,7 +202,7 @@ def test_midstream_failure(tmp_path):
     error, the abandoned writer tears down the storage writer and its
     scratch (T-011 B-007: stg holds no session of its own anymore).
     """
-    cfg = {"transforms": {}}
+    cfg = {}
     settings = _writer_settings(tmp_path)
     load_date = date(2026, 10, 17)
 
@@ -221,7 +221,7 @@ def test_midstream_failure(tmp_path):
 
 def test_rerun_clears_stale_parts(tmp_path):
     """Stale parts from a prior larger --force run are cleared on rerun."""
-    cfg = {"transforms": {}}
+    cfg = {}
     settings = _writer_settings(tmp_path)
     load_date = date(2026, 10, 17)
     batches = [pl.DataFrame({"a": list(range(10))})]

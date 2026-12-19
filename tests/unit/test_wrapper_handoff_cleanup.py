@@ -169,7 +169,7 @@ def _world(
     )
     (env_dir / f"{PIPE}.yaml").write_text(
         yaml.safe_dump(
-            {"transforms": {}, "tables": tables, "connections": connections},
+            {"tables": tables, "connections": connections},
             sort_keys=False,
         ),
         encoding="utf-8",

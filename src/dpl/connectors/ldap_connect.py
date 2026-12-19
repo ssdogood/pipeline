@@ -78,7 +78,6 @@ LDAP_CONFIG_SCHEMA = Schema(
                 Optional(str): object,
             }
         },
-        Optional("transforms"): {Optional(str): object},
         "tables": [
             {
                 "connection": And(str, len),

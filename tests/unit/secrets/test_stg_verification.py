@@ -87,7 +87,7 @@ def test_encrypted_write_publishes_verified(tmp_path: Path) -> None:
     _bind_bin(tmp_path)
     settings = _settings(tmp_path)
     stats = wp.write_table(
-        {"transforms": {}},
+        {},
         settings,
         source=SOURCE,
         table=TABLE,
@@ -106,7 +106,7 @@ def test_unkeyed_read_is_refused(tmp_path: Path) -> None:
     _bind_bin(tmp_path)
     settings = _settings(tmp_path)
     wp.write_table(
-        {"transforms": {}},
+        {},
         settings,
         source=SOURCE,
         table=TABLE,
@@ -125,7 +125,7 @@ def test_keyed_read_roundtrips(tmp_path: Path) -> None:
     _bind_bin(tmp_path)
     settings = _settings(tmp_path)
     wp.write_table(
-        {"transforms": {}},
+        {},
         settings,
         source=SOURCE,
         table=TABLE,
@@ -152,7 +152,7 @@ def test_zero_row_table_leaves_no_stamp_and_no_files(tmp_path: Path) -> None:
     _bind_bin(tmp_path)
     settings = _settings(tmp_path)
     stats = wp.write_table(
-        {"transforms": {}},
+        {},
         settings,
         source=SOURCE,
         table=TABLE,
@@ -181,7 +181,7 @@ def test_missing_key_is_loud_never_plaintext(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     with pytest.raises(stg_keys.StgKeyNotFoundError, match="provision"):
         wp.write_table(
-            {"transforms": {}},
+            {},
             settings,
             source=SOURCE,
             table=TABLE,

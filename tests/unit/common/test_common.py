@@ -276,7 +276,6 @@ def test_table_collision_detection(tmp_path):
                 "service": "",
             },
         },
-        "transforms": {},
         "tables": [
             {
                 "connection": "ora_db",

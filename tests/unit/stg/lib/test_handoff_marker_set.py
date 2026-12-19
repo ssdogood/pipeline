@@ -204,7 +204,6 @@ class TestMarkerSetEqualsExtractedSet:
                     "type": "master",
                 },
             ],
-            "transforms": {},
         }
         load_date = dt.date(2026, 12, 12)
         ctx = orx.prepare_run(cfg, settings)

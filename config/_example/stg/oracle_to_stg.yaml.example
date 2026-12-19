@@ -54,7 +54,6 @@ connections:
       REPLACE_ME_LOGIN_USER:
         credential_ref: REPLACE_ME_VAULT_SECRET_NAME
 
-transforms: []               # optional pipeline transforms (oracle only)
 
 tables:
   - connection: ora_conn

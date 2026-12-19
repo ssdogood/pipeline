@@ -139,7 +139,7 @@ class TestCorruptionPurge:
 
         with pytest.raises(StgVerificationError, match="purged"):
             write_table(
-                {"transforms": {}},
+                {},
                 settings,
                 source=SOURCE,
                 table=TABLE,
@@ -168,7 +168,7 @@ class TestCorruptionPurge:
         monkeypatch.setattr(sw_mod.StorageWriter, "_verify_parts", lying_count)
         with pytest.raises(StgVerificationError, match="purged"):
             write_table(
-                {"transforms": {}},
+                {},
                 settings,
                 source=SOURCE,
                 table=TABLE,
@@ -193,7 +193,7 @@ class TestCorruptionPurge:
 
         with pytest.raises(StgVerificationError, match="purged"):
             write_table(
-                {"transforms": {}},
+                {},
                 settings,
                 source=SOURCE,
                 table=TABLE,
@@ -288,7 +288,7 @@ class TestLeaveNothing:
         _bind_bin(tmp_path)
         settings = _settings(tmp_path)
         stats = write_table(
-            {"transforms": {}},
+            {},
             settings,
             source=SOURCE,
             table=TABLE,
@@ -309,7 +309,7 @@ class TestLeaveNothing:
 
         with pytest.raises(StgVerificationError, match="purged"):
             write_table(
-                {"transforms": {}},
+                {},
                 settings,
                 source=SOURCE,
                 table=TABLE,
@@ -328,7 +328,7 @@ class TestLeaveNothing:
         settings = _settings(tmp_path)
         # a successful sibling table writes first
         write_table(
-            {"transforms": {}},
+            {},
             settings,
             source=SOURCE,
             table="sibling",
@@ -342,7 +342,7 @@ class TestLeaveNothing:
         _corrupt_first_written_part(monkeypatch)
         with pytest.raises(StgVerificationError, match="purged"):
             write_table(
-                {"transforms": {}},
+                {},
                 settings,
                 source=SOURCE,
                 table=TABLE,

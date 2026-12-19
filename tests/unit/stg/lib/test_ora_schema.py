@@ -42,11 +42,7 @@ _USERS = (
     "      user_name:\n"
     "        credential_ref: ora_db.user_name.password\n"
 )
-_TABLE = (
-    "transforms: {}\n"
-    "tables:\n"
-    "  - {connection: ora_db, schema: STG, name: T, query: 'SELECT 1'"
-)
+_TABLE = "tables:\n  - {connection: ora_db, schema: STG, name: T, query: 'SELECT 1'"
 
 
 def _yaml(extra_conn: str = "", extra_table: str = "") -> str:

@@ -49,7 +49,7 @@ def _cfg(pause=None, table_pauses=None):
         if table_pauses and name in table_pauses:
             t["pause"] = dict(table_pauses[name])
         tables.append(t)
-    return {"connections": conns, "tables": tables, "transforms": {}}
+    return {"connections": conns, "tables": tables}
 
 
 @pytest.fixture

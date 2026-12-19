@@ -76,11 +76,6 @@ ORACLE_CONFIG_SCHEMA = Schema(
                 # state set top-level by validate_config_folders(), never config.
             }
         },
-        "transforms": {
-            Optional(
-                str
-            ): object  # Allows you to easily append more text transforms later
-        },
         "tables": [
             {
                 "connection": And(str, len),

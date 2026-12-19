@@ -73,7 +73,7 @@ def _cfg(
             "window_days": 3,
         },
     ]
-    return {"connections": {"ora_db": conn}, "tables": tables, "transforms": {}}
+    return {"connections": {"ora_db": conn}, "tables": tables}
 
 
 @pytest.fixture
