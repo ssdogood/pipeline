@@ -498,8 +498,8 @@ def _guard_startup_capacity(plan: dict[str, Any]) -> None:
     for any (cap, demand) - cap >= demand passes (headroom or exact, neither
     special-cased), cap < demand raises ValueError naming cap, demand, and
     the remedy. Demand comes from the SINGLE SOURCE
-    (dpl.budget.policy.structural_demand), so the T-001 discipline flip
-    moves the guard with it. Nothing persists between runs (DD-002).
+    (dpl.budget.policy.structural_demand), so the discipline flip
+    (T-011 B-009) moves the guard with it. Nothing persists between runs (DD-002).
     """
     budget_policy.validate_startup_capacity(
         budget_policy.get_policy(), int(plan["worst_case_sessions"])
@@ -548,11 +548,11 @@ def warn_memory_worst_case(
         log.info("%s", bound_line)
 
     # T-008 capacity rule (J-076; Vivas DOC-005), T-011 B-001 (R-004):
-    # the demand formula now comes from the SINGLE SOURCE —
+    # the demand formula comes from the SINGLE SOURCE —
     # dpl.budget.policy.structural_demand (the discipline constant lives
-    # there once; T-001 flips it to 1 under owner doctrine). Today the
-    # stg streaming path holds TWO sessions per table in flight (source +
-    # destination), while the plan's worst_case_sessions counts TABLES.
+    # there once; T-011 B-009 flipped it 2→1 under owner doctrine). The
+    # stg path now holds ONE session per table in flight (the storage
+    # writer's), while the plan's worst_case_sessions counts TABLES.
     # Printed beside the cap, and LOUD when demand exceeds it: the stall
     # configuration (hold-and-wait) made visible at runtime.
     worst = int(plan["worst_case_sessions"])

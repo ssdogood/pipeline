@@ -6,10 +6,11 @@ Proves BR R-004 (AC-003) + DD-001, and BR R-002 (AC-001) + DD-002:
 
   - ``structural_demand`` is PURE and exact: worst_case_sessions x
     DISCIPLINE_SESSIONS_PER_TABLE, at the boundaries and beyond;
-  - the discipline constant is the INTERIM 2 (owner ruling 2026-12-19;
-    J-076 x2 rule) — T-001 flips it to 1 under owner doctrine, and that
-    flip must FAIL this pin until the batch updates it deliberately (the
-    ratchet bites, not vigilance);
+  - the discipline constant is 1 (flipped from the interim 2 at T-011
+    B-009, owner doctrine 2026-12-19; J-076 final form: cap >= per-leg
+    tables-in-flight, no multiplier) — the pin test FAILED at the flip
+    until this batch updated it deliberately (the ratchet bites, not
+    vigilance);
   - SINGLE SOURCE parity (AC-003): exactly one production module defines
     the constant, and the wrapper consumes the formula instead of
     carrying its own arithmetic;
@@ -68,14 +69,16 @@ def test_structural_demand_is_pure() -> None:
     assert structural_demand(4) == first  # unaffected by other calls
 
 
-def test_discipline_constant_is_the_interim_two() -> None:
-    """The interim x2 rule (owner ruling 2026-12-19, J-076).
+def test_discipline_constant_is_the_flipped_one() -> None:
+    """ONE gated session per table (owner doctrine 2026-12-19).
 
-    T-001 flips this constant to 1 under owner doctrine; this pin MUST
-    fail at that flip until the T-001 batch updates it deliberately —
-    the ratchet bites, not vigilance.
+    The interim x2 rule was flipped to 1 at T-011 B-009 (stg stores the
+    source result set AS-IS — its cleansing session is gone by
+    construction; J-076 final form: cap >= per-leg tables-in-flight, no
+    multiplier). This pin FAILED at the flip until the B-009 batch
+    updated it deliberately — the ratchet bites, not vigilance.
     """
-    assert DISCIPLINE_SESSIONS_PER_TABLE == 2
+    assert DISCIPLINE_SESSIONS_PER_TABLE == 1
 
 
 @pytest.mark.parametrize("bad", [True, False, -1, "2", 2.0, None])
@@ -88,9 +91,9 @@ def test_structural_demand_refuses_bad_input(bad: object) -> None:
 def test_single_source_parity_ac_003() -> None:
     """The discipline constant has exactly ONE production definition.
 
-    AC-003's mechanical half: a second copy of the x2 arithmetic
-    anywhere in the production tree fails this gate, not a future
-    reviewer's grep.
+    AC-003's mechanical half: a second copy of the discipline
+    arithmetic anywhere in the production tree fails this gate, not a
+    future reviewer's grep.
     """
     definition = re.compile(
         r"^DISCIPLINE_SESSIONS_PER_TABLE\s*(:\s*int)?\s*=", re.MULTILINE
@@ -257,7 +260,7 @@ def test_startup_guard_passes_at_zero_demand() -> None:
 def test_startup_guard_refuses_below_demand() -> None:
     """cap < demand is a loud refusal naming the argument (AC-001)."""
     with pytest.raises(ValueError, match="duckdb.max_sessions"):
-        validate_startup_capacity(_policy(2), 4)  # demand 8 > cap 2
+        validate_startup_capacity(_policy(2), 4)  # demand 4 > cap 2
 
 
 def test_startup_guard_message_names_cap_demand_and_remedy() -> None:
@@ -267,7 +270,7 @@ def test_startup_guard_message_names_cap_demand_and_remedy() -> None:
         validate_startup_capacity(_policy(2), 4)
     msg = str(excinfo.value)
     assert "cap 2" in msg
-    assert "demand (8" in msg
+    assert "demand (4" in msg
     assert "worst_case_sessions 4" in msg
     assert "raise duckdb.max_sessions" in msg
 
@@ -285,7 +288,7 @@ def test_startup_guard_follows_the_discipline_constant(
 ) -> None:
     """The guard consumes the SINGLE SOURCE: with discipline 1 a cap equal
     to worst_case_sessions passes; with discipline 2 the same numbers are
-    refused. The T-001 flip moves the guard automatically (R-004)."""
+    refused. The discipline flip moves the guard automatically (R-004)."""
     monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 1)
     validate_startup_capacity(_policy(4), 4)
     monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 2)

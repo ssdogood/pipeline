@@ -211,7 +211,8 @@ class TestStartupCapacityGuard:
 
     The arithmetic here: the minimal world carries ONE connection at
     table_concurrency 2 and the template's max_parallel_connections is 1,
-    so worst_case_sessions = 1 x 2 = 2 and the interim demand = 2 x 2 = 4.
+    so worst_case_sessions = 1 x 2 = 2 and the demand = 1 x 2 = 2 (the
+    discipline flipped 2→1 at T-011 B-009, owner doctrine).
     """
 
     def test_cap_below_demand_refuses_exit_three(
@@ -225,7 +226,7 @@ class TestStartupCapacityGuard:
             dict[str, object], yaml.safe_load(settings_path.read_text(encoding="utf-8"))
         )
         duckdb = cast(dict[str, object], raw["duckdb"])
-        duckdb["max_sessions"] = 2  # demand is 4 -> refusal
+        duckdb["max_sessions"] = 1  # demand is 2 -> refusal
         settings_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
         monkeypatch.setenv("DPL_HOME", str(home))
         budget_policy.reset_policy()
@@ -245,7 +246,7 @@ class TestStartupCapacityGuard:
             dict[str, object], yaml.safe_load(settings_path.read_text(encoding="utf-8"))
         )
         duckdb = cast(dict[str, object], raw["duckdb"])
-        duckdb["max_sessions"] = 4  # demand is 4 -> exact passes (RV-001)
+        duckdb["max_sessions"] = 2  # demand is 2 -> exact passes (RV-001)
         settings_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
         monkeypatch.setenv("DPL_HOME", str(home))
         budget_policy.reset_policy()
@@ -436,8 +437,8 @@ class TestMemoryWarningDedup:
     def test_capacity_line_warns_when_demand_exceeds_cap(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """J-076/DOC-005: the stall configuration (cap below 2 x the
-        plan's table ceiling) is LOUD at runtime, not silent."""
+        """J-076/DOC-005: the stall configuration (cap below the plan's
+        table ceiling x the discipline) is LOUD at runtime, not silent."""
         monkeypatch.setattr(
             "dpl.stg.lib.extraction_config.total_system_memory_bytes",
             lambda: 16 * 1024**3,
@@ -456,8 +457,10 @@ class TestMemoryWarningDedup:
                 lambda name: fake,  # type: ignore[reportUnknownLambdaType]
             )
             settings: dict[str, object] = {"duckdb": {}}
-            # hermetic cap is 8; demand 2 x 8 = 16 exceeds it -> warn
-            plan: dict[str, object] = {"worst_case_sessions": 8}
+            # hermetic cap is 8; demand 1 x 9 = 9 exceeds it -> warn
+            # (T-011 B-009: the discipline is 1 — worst 8 would now sit
+            # AT the cap, compliant per the ceiling semantics)
+            plan: dict[str, object] = {"worst_case_sessions": 9}
             run.warn_memory_worst_case(settings, plan, None)
             capacity = [m for m in fake.infos if "capacity rule" in m]
             assert len(capacity) == 1

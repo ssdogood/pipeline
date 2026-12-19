@@ -213,15 +213,17 @@ def derive_limits(total_ram_bytes: int, budget_percent: int, max_sessions: int) 
 # --------------------------------------------- structural demand (T-011) ---
 #: T-011 (owner rulings 2026-12-14/19; J-078/J-076): the session-
 #: invariant discipline - how many gated DuckDB sessions ONE in-flight
-#: table holds under the CURRENT architecture. Interim value 2: stg
-#: streaming holds TWO per table (ParquetWriter's cleanse/dedup session
-#: + StorageWriter's staging session; J-078 section 2). T-001 removes
-#: the stg set-operations by construction and the OWNER flips this
-#: constant to 1 (the x2 retires; J-076 final form: cap >= per-leg
-#: tables-in-flight, no multiplier). ONE named constant, ONE definition
-#: - "measure at one place and it should be at one place only and
-#: exactly what is being set" (owner's words; T-011 BR R-004 / DD-001).
-DISCIPLINE_SESSIONS_PER_TABLE = 2
+#: table holds under the CURRENT architecture. Value 1 (flipped from the
+#: interim 2 at T-011 B-009, owner doctrine 2026-12-19): stg now stores
+#: the source result set AS-IS - its cleansing session is gone by
+#: construction - so ONE table = ONE gated session (the storage writer's;
+#: J-076 final form: cap >= per-leg tables-in-flight, no multiplier).
+#: ONE named constant, ONE definition - "measure at one place and it
+#: should be at one place only and exactly what is being set" (owner's
+#: words; T-011 BR R-004 / DD-001). The startup guard, the run-end
+#: tripwire, and the capacity line all consume structural_demand - the
+#: flip moved all three with one edit (R-004).
+DISCIPLINE_SESSIONS_PER_TABLE = 1
 
 
 def structural_demand(worst_case_sessions: int) -> int:
@@ -230,9 +232,9 @@ def structural_demand(worst_case_sessions: int) -> int:
     ``worst_case_sessions x DISCIPLINE_SESSIONS_PER_TABLE`` - the
     SINGLE-SOURCE expected-demand formula (T-011 R-004): the runtime
     capacity line, the startup guard (B-002), and the run-end tripwire
-    (B-003) all consume THIS and nothing else, so the discipline flip at
-    T-001 is one constant change reviewed at the gate - never three
-    copies drifting apart.
+    (B-003) all consume THIS and nothing else, so the discipline flip
+    (T-011 B-009) was one constant change reviewed at the gate - never
+    three copies drifting apart.
 
     Args:
         worst_case_sessions: the plan's hard ceiling on tables in flight
@@ -257,8 +259,8 @@ def validate_startup_capacity(policy: BudgetPolicy, worst_case_sessions: int) ->
     cap >= demand PASSES (headroom or exact - neither is special-cased),
     cap < demand raises ValueError naming cap, demand, and the remedy.
     Demand comes from ``structural_demand`` - the single source (R-004) -
-    so the discipline flip at T-001 moves the guard consistently. Nothing
-    persists between runs: the comparison is live, every start (DD-002).
+    so the discipline flip (T-011 B-009) moved the guard consistently.
+    Nothing persists between runs: the comparison is live, every start (DD-002).
 
     Raises:
         ValueError: naming ``duckdb.max_sessions`` when the cap is below
