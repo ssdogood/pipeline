@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import shutil
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -199,6 +200,60 @@ class TestSettingsRefusalSurfacesCleanly:
         )
         monkeypatch.setenv("DPL_HOME", str(home))
         assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+
+
+class TestStartupCapacityGuard:
+    """T-011 B-002 (R-002/AC-001; owner ruling 2026-12-19, RV-001): the
+    session-invariant guard is a CONFIG fault at the entry surface - a cap
+    below the structural demand refuses with exit 3, before anything runs.
+    Number-agnostic: exact cap == demand PASSES (not special-cased); the
+    demand comes from the single source (dpl.budget.policy), so the T-001
+    discipline flip moves the guard automatically.
+
+    The arithmetic here: the minimal world carries ONE connection at
+    table_concurrency 2 and the template's max_parallel_connections is 1,
+    so worst_case_sessions = 1 x 2 = 2 and the interim demand = 2 x 2 = 4.
+    """
+
+    def test_cap_below_demand_refuses_exit_three(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dpl.budget import policy as budget_policy
+
+        home = _minimal_world(tmp_path)
+        settings_path = home / "config" / "development" / "settings.yaml"
+        raw = cast(
+            dict[str, object], yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+        )
+        duckdb = cast(dict[str, object], raw["duckdb"])
+        duckdb["max_sessions"] = 2  # demand is 4 -> refusal
+        settings_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        monkeypatch.setenv("DPL_HOME", str(home))
+        budget_policy.reset_policy()
+        try:
+            assert run.main(["--dry-run"]) == run.EXIT_CONFIG
+        finally:
+            budget_policy.reset_policy()
+
+    def test_cap_exact_to_demand_passes_exit_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dpl.budget import policy as budget_policy
+
+        home = _minimal_world(tmp_path)
+        settings_path = home / "config" / "development" / "settings.yaml"
+        raw = cast(
+            dict[str, object], yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+        )
+        duckdb = cast(dict[str, object], raw["duckdb"])
+        duckdb["max_sessions"] = 4  # demand is 4 -> exact passes (RV-001)
+        settings_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        monkeypatch.setenv("DPL_HOME", str(home))
+        budget_policy.reset_policy()
+        try:
+            assert run.main(["--dry-run"]) == run.EXIT_OK
+        finally:
+            budget_policy.reset_policy()
 
 
 class TestRunContextTeardown:

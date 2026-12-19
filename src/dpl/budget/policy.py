@@ -249,6 +249,35 @@ def structural_demand(worst_case_sessions: int) -> int:
     return worst_case_sessions * DISCIPLINE_SESSIONS_PER_TABLE
 
 
+def validate_startup_capacity(policy: BudgetPolicy, worst_case_sessions: int) -> None:
+    """Fail-fast refusal when the session cap is below structural demand.
+
+    T-011 R-002 (owner ruling 2026-12-19, RV-001): NUMBER-AGNOSTIC -
+    the guard compares LIVE values at startup for any (cap, demand):
+    cap >= demand PASSES (headroom or exact - neither is special-cased),
+    cap < demand raises ValueError naming cap, demand, and the remedy.
+    Demand comes from ``structural_demand`` - the single source (R-004) -
+    so the discipline flip at T-001 moves the guard consistently. Nothing
+    persists between runs: the comparison is live, every start (DD-002).
+
+    Raises:
+        ValueError: naming ``duckdb.max_sessions`` when the cap is below
+            demand, or when the cap itself is not an int >= 1.
+    """
+    _int_in_range(policy.max_sessions, 1, 10**9, "duckdb.max_sessions")
+    demand = structural_demand(worst_case_sessions)
+    if policy.max_sessions < demand:
+        raise ValueError(
+            f"duckdb.max_sessions (cap {policy.max_sessions}) is below the "
+            f"structural session demand ({demand} = "
+            f"{DISCIPLINE_SESSIONS_PER_TABLE} x worst_case_sessions "
+            f"{worst_case_sessions}) - raise duckdb.max_sessions to >= "
+            f"{demand} or lower parallelism (T-011 session invariant: "
+            f"source-side sessions never exceed connections x "
+            f"table_concurrency)"
+        )
+
+
 @dataclass(frozen=True)
 class BudgetPolicy:
     """The resolved aggregate-memory policy for one run (frozen contract).

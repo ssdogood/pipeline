@@ -471,6 +471,22 @@ def log_observed_peak() -> None:
         )
 
 
+def _guard_startup_capacity(plan: dict[str, Any]) -> None:
+    """T-011 R-002 (owner ruling 2026-12-19, RV-001): fail-fast refusal
+    when the session cap is below the structural demand.
+
+    NUMBER-AGNOSTIC by ruling: the guard compares LIVE values at startup
+    for any (cap, demand) - cap >= demand passes (headroom or exact, neither
+    special-cased), cap < demand raises ValueError naming cap, demand, and
+    the remedy. Demand comes from the SINGLE SOURCE
+    (dpl.budget.policy.structural_demand), so the T-001 discipline flip
+    moves the guard with it. Nothing persists between runs (DD-002).
+    """
+    budget_policy.validate_startup_capacity(
+        budget_policy.get_policy(), int(plan["worst_case_sessions"])
+    )
+
+
 def warn_memory_worst_case(
     settings: dict[str, Any], plan: dict[str, Any], seen: set[str] | None = None
 ) -> None:
@@ -712,6 +728,10 @@ def main(argv: list[str] | None = None) -> int:
                 _namespaced_connections(pipe_conns),
                 load_date,
             )
+            # T-011 R-002: the session-invariant guard fires BEFORE anything
+            # runs - a cap below structural demand is a CONFIG refusal here
+            # (the dry-run block's ValueError handler converts: exit 3).
+            _guard_startup_capacity(plan)
             warn_memory_worst_case(settings, plan)
             print(format_plan(plan))
             log.info("dry run: plan valid - nothing was executed")
@@ -981,6 +1001,12 @@ def main(argv: list[str] | None = None) -> int:
                             ),
                             load_date,
                         )
+                        # T-011 R-002: the session-invariant guard fires
+                        # BEFORE any folder job runs - a cap below structural
+                        # demand refuses the extract step loudly (named values
+                        # + remedy), the same place build_plan's own config
+                        # refusals surface.
+                        _guard_startup_capacity(plan)
                         warn_memory_worst_case(settings, plan, memory_warnings_seen)
                         owners = _folder_owners(ready)
 

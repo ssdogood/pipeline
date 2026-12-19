@@ -1,7 +1,8 @@
 # tests/unit/budget/test_structural_demand.py
-"""T-011 B-001 — the single-source expected-demand formula, born strict.
+"""T-011 B-001/B-002 — the single-source expected-demand formula and the
+startup capacity guard, born strict.
 
-Proves BR R-004 (AC-003) and DD-001:
+Proves BR R-004 (AC-003) + DD-001, and BR R-002 (AC-001) + DD-002:
 
   - ``structural_demand`` is PURE and exact: worst_case_sessions x
     DISCIPLINE_SESSIONS_PER_TABLE, at the boundaries and beyond;
@@ -20,13 +21,33 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from dpl.budget import policy as budget_policy
-from dpl.budget.policy import DISCIPLINE_SESSIONS_PER_TABLE, structural_demand
+from dpl.budget.policy import (
+    DISCIPLINE_SESSIONS_PER_TABLE,
+    BudgetPolicy,
+    structural_demand,
+    validate_startup_capacity,
+)
 
 SRC_DPL = Path(budget_policy.__file__).resolve().parent.parent  # src/dpl
+
+
+def _policy(cap: object) -> BudgetPolicy:
+    """A frozen policy carrying the cap under test (and nothing else that
+    matters here). cap is typed object on purpose: the guard must refuse
+    non-int caps too (house rule: bools are NOT ints)."""
+    return BudgetPolicy(
+        total_ram_bytes=64 * 1024**3,
+        budget_percent=40,
+        budget_bytes=64 * 1024**3 * 40 // 100,
+        max_sessions=cast(int, cap),  # type: ignore[arg-type]
+        per_session_bytes=1,
+        spill_per_session_bytes=1,
+    )
 
 
 def test_structural_demand_is_exact_multiplication() -> None:
@@ -84,3 +105,60 @@ def test_wrapper_consumes_the_formula_not_own_arithmetic() -> None:
     run_py = (SRC_DPL / "wrapper" / "run.py").read_text(encoding="utf-8")
     assert "structural_demand" in run_py
     assert "2 * worst" not in run_py
+
+
+# ------------------------------------------------- B-002: startup guard ---
+
+
+def test_startup_guard_passes_at_exact_cap() -> None:
+    """cap == demand PASSES - exact is not special-cased (RV-001)."""
+    validate_startup_capacity(_policy(4), 2)  # demand = 2 x 2 = 4 = cap
+
+
+def test_startup_guard_passes_with_headroom() -> None:
+    """cap > demand passes (headroom is healthy, never refused)."""
+    validate_startup_capacity(_policy(8), 2)
+
+
+def test_startup_guard_passes_at_zero_demand() -> None:
+    """A plan with zero tables in flight demands zero; any cap >= 1 passes."""
+    validate_startup_capacity(_policy(1), 0)
+
+
+def test_startup_guard_refuses_below_demand() -> None:
+    """cap < demand is a loud refusal naming the argument (AC-001)."""
+    with pytest.raises(ValueError, match="duckdb.max_sessions"):
+        validate_startup_capacity(_policy(2), 4)  # demand 8 > cap 2
+
+
+def test_startup_guard_message_names_cap_demand_and_remedy() -> None:
+    """The refusal names cap, demand, the multiplier, and the remedy
+    (NFR-002: mis-blaming pre-empted by evidence, not vigilance)."""
+    with pytest.raises(ValueError) as excinfo:
+        validate_startup_capacity(_policy(2), 4)
+    msg = str(excinfo.value)
+    assert "cap 2" in msg
+    assert "demand (8" in msg
+    assert "worst_case_sessions 4" in msg
+    assert "raise duckdb.max_sessions" in msg
+
+
+@pytest.mark.parametrize("bad_cap", [True, False, 0, -1, "8", 8.0, None])
+def test_startup_guard_refuses_bad_cap(bad_cap: object) -> None:
+    """A non-int or < 1 cap is refused, naming the knob (bools are NOT
+    ints - house rule)."""
+    with pytest.raises(ValueError, match="duckdb.max_sessions"):
+        validate_startup_capacity(_policy(bad_cap), 4)
+
+
+def test_startup_guard_follows_the_discipline_constant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard consumes the SINGLE SOURCE: with discipline 1 a cap equal
+    to worst_case_sessions passes; with discipline 2 the same numbers are
+    refused. The T-001 flip moves the guard automatically (R-004)."""
+    monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 1)
+    validate_startup_capacity(_policy(4), 4)
+    monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 2)
+    with pytest.raises(ValueError, match="duckdb.max_sessions"):
+        validate_startup_capacity(_policy(4), 4)
