@@ -447,7 +447,7 @@ Non-date files at this root (like this README) are never pruned.
 """
 
 
-def log_observed_peak() -> None:
+def log_observed_peak(expected: int | None = None) -> None:
     """T-008 B-005 (R-008/AC-006; Vivas T-008-TEST-004): the run record's
     THIRD element - the OBSERVED peak concurrent-session count.
 
@@ -456,6 +456,15 @@ def log_observed_peak() -> None:
     process logs its OWN peak; machine-wide is the sum across co-running
     processes (OG/RB say so). Logged only when the process actually held
     a session (peak > 0) - a config-refused run has nothing to report.
+
+    T-011 B-003 (R-003; owner ruling RV-002): when ``expected`` is given -
+    the run's structural ceiling, computed by the caller from the SINGLE
+    SOURCE (``dpl.budget.policy.structural_demand``) - the line gains
+    tripwire semantics: an observed peak ABOVE expected is a provable
+    regression and logs a named WARNING; at-or-below is compliant (ceiling
+    semantics: a lower observed peak means less concurrency was used -
+    healthy, never a violation). ``expected=None`` keeps the pre-T-011
+    behaviour exactly.
 
     Public (no underscore) deliberately: the smoke suite drives it
     directly (same pattern as warn_memory_worst_case).
@@ -468,6 +477,16 @@ def log_observed_peak() -> None:
         get_run_logger("dpl.wrapper").info(
             "DuckDB memory bound (T-008): observed peak concurrent DuckDB sessions: %d",
             peak,
+        )
+    if expected is not None and peak > expected:
+        get_run_logger("dpl.wrapper").warning(
+            "SESSION INVARIANT TRIPWIRE (T-011 R-003): observed peak concurrent "
+            "DuckDB sessions (%d) exceeds the structural maximum (%d) - provable "
+            "regression: something holds more sessions per table than the current "
+            "discipline allows; the invariant is source-side sessions never exceed "
+            "connections x table_concurrency",
+            peak,
+            expected,
         )
 
 
@@ -777,6 +796,12 @@ def main(argv: list[str] | None = None) -> int:
 
     attach_run_context(run_id)
     log = get_run_logger("dpl.wrapper", run_id=run_id)
+    # T-011 B-003 (R-003): the tripwire ceiling for this run's observed
+    # peak - MAX structural_demand across every plan built in the step loop
+    # (the observed peak is a process-wide high-water mark, so the honest
+    # ceiling is the max). None until the first plan exists: early-refusal
+    # runs keep the pre-T-011 behaviour exactly.
+    peak_ceiling: int | None = None
     try:
         only_tables = (
             [t.strip() for t in args.tables.split(",")] if args.tables else None
@@ -1007,6 +1032,17 @@ def main(argv: list[str] | None = None) -> int:
                         # + remedy), the same place build_plan's own config
                         # refusals surface.
                         _guard_startup_capacity(plan)
+                        # T-011 B-003 (R-003): the ceiling follows the SINGLE
+                        # SOURCE - structural_demand(plan worst_case_sessions) -
+                        # max across profile steps (process-wide high-water).
+                        _step_ceiling = budget_policy.structural_demand(
+                            int(plan["worst_case_sessions"])
+                        )
+                        peak_ceiling = (
+                            _step_ceiling
+                            if peak_ceiling is None
+                            else max(peak_ceiling, _step_ceiling)
+                        )
                         warn_memory_worst_case(settings, plan, memory_warnings_seen)
                         owners = _folder_owners(ready)
 
@@ -1317,7 +1353,10 @@ def main(argv: list[str] | None = None) -> int:
         # KeyboardInterrupt. Teardown removes only this run's handlers.
         # T-008 B-005 (R-008): the observed-peak line rides the same
         # funnel, logged BEFORE teardown so it lands in this run's files.
-        log_observed_peak()
+        # T-011 B-003 (R-003): the ceiling from the single source rides
+        # with it - the tripwire fires only when this run's own plans make
+        # an above-ceiling peak a provable regression.
+        log_observed_peak(expected=peak_ceiling)
         teardown_run_context(run_id)
 
 

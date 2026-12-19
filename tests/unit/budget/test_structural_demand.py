@@ -1,6 +1,6 @@
 # tests/unit/budget/test_structural_demand.py
-"""T-011 B-001/B-002 — the single-source expected-demand formula and the
-startup capacity guard, born strict.
+"""T-011 B-001/B-002/B-003 — the single-source expected-demand formula,
+the startup capacity guard, and the run-end tripwire, born strict.
 
 Proves BR R-004 (AC-003) + DD-001, and BR R-002 (AC-001) + DD-002:
 
@@ -14,7 +14,11 @@ Proves BR R-004 (AC-003) + DD-001, and BR R-002 (AC-001) + DD-002:
     the constant, and the wrapper consumes the formula instead of
     carrying its own arithmetic;
   - bad input is refused loudly, naming the argument (house rule: bools
-    are NOT ints).
+    are NOT ints);
+  - B-003 (R-003/AC-002, owner ruling RV-002): the run-end tripwire
+    fires ONLY when the observed peak exceeds the structural ceiling
+    (ceiling semantics: at-or-below is compliant, never a violation);
+    the ceiling the wrapper passes follows the discipline constant.
 """
 
 from __future__ import annotations
@@ -105,6 +109,131 @@ def test_wrapper_consumes_the_formula_not_own_arithmetic() -> None:
     run_py = (SRC_DPL / "wrapper" / "run.py").read_text(encoding="utf-8")
     assert "structural_demand" in run_py
     assert "2 * worst" not in run_py
+
+
+# ------------------------------------------------- B-003: run-end tripwire ---
+
+
+class _FakeRunLogger:
+    """Captures formatted log lines for the tripwire assertions (the
+    house _FakeLogger pattern: msg % args, lists per level)."""
+
+    def __init__(self) -> None:
+        self.infos: list[str] = []
+        self.warnings: list[str] = []
+
+    def info(self, msg: str, *args: object) -> None:
+        self.infos.append(msg % args if args else msg)
+
+    def warning(self, msg: str, *args: object) -> None:
+        self.warnings.append(msg % args if args else msg)
+
+
+def _hold_peak(n: int) -> None:
+    """Drive the per-process observed-peak high-water mark to n through a
+    REAL SessionGate (the smoke-suite pattern) - no mocking of the gate."""
+    from dpl.budget import SessionGate
+
+    g = SessionGate(budget_policy.house_scratch_root(), n)
+    slots = [g.acquire() for _ in range(n)]
+    for slot in slots:
+        g.release(slot)
+
+
+def test_tripwire_fires_above_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """observed peak ABOVE the structural maximum -> ONE named WARNING
+    line carrying both numbers (R-003/AC-002); the T-008 observed-peak
+    info line still rides along (never masks the run record)."""
+    from dpl.wrapper import run
+
+    fake = _FakeRunLogger()
+    monkeypatch.setattr(
+        run,
+        "get_run_logger",
+        lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+    )
+    _hold_peak(3)
+    run.log_observed_peak(expected=2)
+    trip = [w for w in fake.warnings if "TRIPWIRE" in w]
+    assert len(trip) == 1
+    assert "(3)" in trip[0]
+    assert "(2)" in trip[0]
+    assert len(fake.infos) == 1
+
+
+def test_tripwire_silent_at_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CEILING semantics (owner ruling RV-002): peak == maximum is
+    COMPLIANT - the tripwire must not false-alarm (alarm fatigue)."""
+    from dpl.wrapper import run
+
+    fake = _FakeRunLogger()
+    monkeypatch.setattr(
+        run,
+        "get_run_logger",
+        lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+    )
+    _hold_peak(3)
+    run.log_observed_peak(expected=3)
+    assert fake.warnings == []
+    assert len(fake.infos) == 1
+
+
+def test_tripwire_silent_below_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lower observed peak means less concurrency was used - healthy,
+    never a violation."""
+    from dpl.wrapper import run
+
+    fake = _FakeRunLogger()
+    monkeypatch.setattr(
+        run,
+        "get_run_logger",
+        lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+    )
+    _hold_peak(1)
+    run.log_observed_peak(expected=4)
+    assert fake.warnings == []
+
+
+def test_tripwire_silent_without_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """expected=None keeps the pre-T-011 behaviour exactly (the smoke
+    suite drives the no-arg call)."""
+    from dpl.wrapper import run
+
+    fake = _FakeRunLogger()
+    monkeypatch.setattr(
+        run,
+        "get_run_logger",
+        lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+    )
+    _hold_peak(3)
+    run.log_observed_peak()
+    assert fake.warnings == []
+    assert len(fake.infos) == 1
+
+
+def test_tripwire_ceiling_follows_discipline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ceiling the wrapper passes comes from the SINGLE SOURCE:
+    with discipline 1 a peak of 3 trips against structural_demand(2)=2;
+    with discipline 2 the same peak is compliant against 4. The T-001
+    flip moves the tripwire automatically (R-004)."""
+    from dpl.wrapper import run
+
+    fake = _FakeRunLogger()
+    monkeypatch.setattr(
+        run,
+        "get_run_logger",
+        lambda name: fake,  # type: ignore[reportUnknownLambdaType]
+    )
+    _hold_peak(3)
+    monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 1)
+    run.log_observed_peak(expected=budget_policy.structural_demand(2))
+    assert len([w for w in fake.warnings if "TRIPWIRE" in w]) == 1
+    monkeypatch.setattr(budget_policy, "DISCIPLINE_SESSIONS_PER_TABLE", 2)
+    fake.warnings.clear()
+    run.log_observed_peak(expected=budget_policy.structural_demand(2))
+    assert fake.warnings == []
 
 
 # ------------------------------------------------- B-002: startup guard ---
