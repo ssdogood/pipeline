@@ -37,7 +37,7 @@ MV child tables:
 
 AD-specific conventions (differ from Oracle deliberately):
     - values are CASE-PRESERVED (SMTP prefixes, DNs, display names);
-    transforms are empty - the writer never uppercases AD data.
+    the writer applies NO transforms at all (T-011 B-007: as-is).
     - column names are lowercase; LDAP returns attribute keys in server
     casing (sAMAccountName, objectGUID), mapped case-insensitively.
     - LDAP omits empty attributes from entries entirely; absent
@@ -82,12 +82,10 @@ from dpl.stg.lib.layout import write_manifest
 from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
-    load_table_rules,
     refuse_legacy_registry_csvs,
     table_collision_check,
     validate_config_folders,
     validate_master_vs_config,
-    validate_rules_references,
 )
 from dpl.stg.lib.write_parquet import ParquetWriter, classify_session_error
 
@@ -105,8 +103,9 @@ SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
+# T-011 B-007 (owner override 2026-12-19): the table_rules CSV is GONE
+# - stg stores the source result set AS-IS (no dedup, no sort, no rules).
 MASTER_AUTO = "<env-folder>/stg/schema_master_ad_to_stg.csv"
-RULES_CSV = "<env-folder>/stg/table_rules_ad_to_stg.csv"
 
 
 def _master_auto() -> str:
@@ -115,15 +114,6 @@ def _master_auto() -> str:
         / "stg"
         / "extractors"
         / "schema_master_ad_to_stg.csv"
-    )
-
-
-def _rules_csv() -> str:
-    return str(
-        resolve_environment().folder
-        / "stg"
-        / "extractors"
-        / "table_rules_ad_to_stg.csv"
     )
 
 
@@ -372,16 +362,6 @@ def _declared_schema_for(
     return declared, _mv_columns_for(entry)
 
 
-def _rules_for(rules: dict | None, folder: str, table_name: str) -> dict:
-    """Rules entry for one table; empty entry when absent (silent degrade)."""
-    if rules is None:
-        return {"dedup": None, "sort_spec": []}
-    return rules.get(
-        f"{folder}.{table_name}".lower(),
-        {"dedup": None, "sort_spec": []},
-    )
-
-
 def _utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -393,7 +373,6 @@ def _task_for(
     load_date: date,
     force: bool,
     schema_master: dict | None,
-    rules: dict | None,
     run_id: str,
     pos: int | None = None,
     total: int | None = None,
@@ -487,10 +466,6 @@ def _task_for(
                     table_cfg, load_date, "skipped", anchor_date=anchor_date
                 )
 
-        rule = _rules_for(rules, folder, table_name)
-        dedup_parsed = rule.get("dedup")
-        sort_spec = rule.get("sort_spec") or []
-
         # PT-048 B2: verification failure of the parent OR any child
         # writer purges that writer's parts (writer-owned) and raises;
         # the whole-table retry unit is this extraction (parent +
@@ -504,25 +479,18 @@ def _task_for(
                     source=folder,
                     table=table_name.lower(),
                     load_date=load_date,
-                    transforms={},  # AD: case-preserved, no cleanse
-                    dedup_columns=dedup_parsed,
-                    sort_spec=sort_spec,
                     run_id=run_id,
                 )
             )
-            # child writers: own rules row, own dedup/sort
+            # child writers: T-011 B-007 - as-is, no rules, no dedup/sort
             cws: dict[str, Any] = {}
             for mv, cname in child_names.items():
-                crule = _rules_for(rules, folder, cname)
                 cws[mv] = stack.enter_context(
                     ParquetWriter(
                         settings,
                         source=folder,
                         table=cname,
                         load_date=load_date,
-                        transforms={},
-                        dedup_columns=crule.get("dedup"),
-                        sort_spec=crule.get("sort_spec") or [],
                         run_id=run_id,
                     )
                 )
@@ -651,8 +619,6 @@ def prepare_run(
     # T-010 B-002 (J-083): the structural child_ids contract - declared
     # keys must equal the parents' mv=child-flag-derived child set.
     _validate_child_ids(cfg, schema_master)
-    rules = load_table_rules(_rules_csv())
-    validate_rules_references(schema_master, rules)
 
     rlog.info("schema master loaded: %d table(s)", len(schema_master))
 
@@ -839,7 +805,6 @@ def prepare_run(
         "started_at": started_at,
         "by_folder": by_folder,
         "schema_master": schema_master,
-        "rules": rules,
         "paused_override": paused_override,
         "ignore_schedule": ignore_schedule,
     }
@@ -967,7 +932,6 @@ def extract_folder(
                 load_date,
                 force,
                 ctx["schema_master"],
-                ctx["rules"],
                 run_id,
                 pos=pos,
                 total=total_tables,

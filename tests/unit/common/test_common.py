@@ -29,8 +29,6 @@ import dpl.secrets.layout as common_layout  # validate_secrets_layout home
 from dpl.common.contract import (
     landing_dir,
     make_run_id,
-    parse_dedup_spec,
-    parse_sort_spec,
     runs_dir,
 )
 from dpl.env.loader import SETTINGS_SCHEMA, load_config, load_settings
@@ -42,13 +40,11 @@ from dpl.stg.lib.layout import (
 )
 from dpl.stg.lib.registry import (
     load_schema_master,
-    load_table_rules,
     read_pending,
     reconcile_pending,
     table_collision_check,
     update_pending,
     validate_config_folders,
-    validate_rules_references,
 )
 
 
@@ -300,64 +296,6 @@ def test_table_collision_detection(tmp_path):
         table_collision_check(cfg)
 
 
-# ------------------------------------------------------------------ dedup spec
-def test_dedup_modes(tmp_path):
-    """All four modes parse correctly; keywords case-insensitive."""
-    cases = [
-        (None, {"mode": "none", "columns": []}),
-        ("none", {"mode": "none", "columns": []}),
-        ("NONE", {"mode": "none", "columns": []}),
-        ("All", {"mode": "all", "columns": []}),
-        (["a", "b"], {"mode": "include", "columns": ["a", "b"]}),
-        (["CUSTOMER_ID"], {"mode": "include", "columns": ["customer_id"]}),
-        (["-updated_at", "-rv"], {"mode": "exclude", "columns": ["updated_at", "rv"]}),
-        (["-A"], {"mode": "exclude", "columns": ["a"]}),
-    ]
-    for spec, expected in cases:
-        got = parse_dedup_spec(spec)
-        assert got == expected, f"spec {spec!r}: expected {expected}, got {got}"
-
-    # empty list == none
-    assert parse_dedup_spec([]) == {"mode": "none", "columns": []}
-
-
-def test_dedup_invalid_specs_raise(tmp_path):
-    """Bad specs raise with useful messages; nothing silently accepted."""
-    bad = [
-        "alll",  # typo'd keyword
-        "*",  # reserved-YAML char someone quoted
-        ["-a", "b"],  # mixed signs
-        ["b", "-a"],  # mixed signs, other order
-        ["-"],  # bare minus
-        [""],  # empty entry
-        ["a", ""],  # one empty entry
-        42,  # wrong type
-    ]
-    for spec in bad:
-        with pytest.raises(ValueError):
-            parse_dedup_spec(spec)
-
-
-# ------------------------------------------------------------------ sort spec
-def test_parse_sort_spec(tmp_path):
-    """Sort grammar: asc default, trailing '-', '+' sugar, combos, errors."""
-    assert parse_sort_spec("") == []
-    assert parse_sort_spec(None) == []
-    assert parse_sort_spec("updated_at") == [("updated_at", "asc")]
-    assert parse_sort_spec("updated_at-") == [("updated_at", "desc")]
-    assert parse_sort_spec("updated_at+") == [("updated_at", "asc")]
-    assert parse_sort_spec("UPDATED_AT-|CUSTNO") == [
-        ("updated_at", "desc"),
-        ("custno", "asc"),
-    ]
-    assert parse_sort_spec("a-|b|c+") == [("a", "desc"), ("b", "asc"), ("c", "asc")]
-
-    bad = ["col--", "col-+", "-", "+", "a|--", "a||b", "a|-"]
-    for cell in bad:
-        with pytest.raises(ValueError):
-            parse_sort_spec(cell)
-
-
 # ------------------------------------------------------------------ registries
 MASTER_HEADER = (
     "folder,connection_name,schema,table_name,"
@@ -401,132 +339,14 @@ def test_master_bad_seq_rejected(tmp_path):
         load_schema_master(bad)
 
 
-def test_load_table_rules(tmp_path):
-    f = _write(
-        tmp_path,
-        "rules.csv",
-        "# curated by hand\n"
-        "folder,table_name,dedup_columns,sort_order\n"
-        "oracle,customer,id|region,id\n"
-        "oracle,customer2,id|region,updated_at|id\n"
-        "oracle,customer3,-update_at|-rv,updated_at\n"
-        "oracle,customer4,all,\n"
-        "etl,plain,,created\n",
-    )
-    rules = load_table_rules(f)
-    assert rules is not None
-    assert rules["oracle.customer"]["dedup"] == {
-        "mode": "include",
-        "columns": ["id", "region"],
-    }
-    assert rules["oracle.customer"]["sort_cols"] == ["id"]
-    assert rules["oracle.customer2"]["dedup"] == {
-        "mode": "include",
-        "columns": ["id", "region"],
-    }
-    assert rules["oracle.customer2"]["sort_cols"] == ["updated_at", "id"]
-    assert rules["oracle.customer3"]["dedup"]["mode"] == "exclude"
-    assert rules["oracle.customer4"]["dedup"]["mode"] == "all"
-    assert rules["etl.plain"]["dedup"] is None
-    assert rules["etl.plain"]["sort_cols"] == ["created"]
-
-    # missing file -> None (the visible-degrade contract)
-    assert load_table_rules(tmp_path / "nope.csv") is None
-
-
 def test_registry_csv_ragged_rows_rejected(tmp_path):
     bad = _write(
         tmp_path,
         "ragged.csv",
-        "folder,table_name,dedup_columns,sort_order\n"
-        "oracle,customer,id|region,updated_at,EXTRA\n",
-    )  # 5 cells
+        MASTER_HEADER + "oracle,ora_db,STG,customer,1,id,Int64,,,EXTRA\n",
+    )  # 10 cells against the 9-column master header
     with pytest.raises(ValueError, match=r":2:"):
-        load_table_rules(bad)
-
-
-def test_validate_rules_references(tmp_path):
-    master = load_schema_master(
-        _write(
-            tmp_path,
-            "m2.csv",
-            MASTER_HEADER + "oracle,ora_db,STG,customer,1,id,Int64,,\n"
-            "oracle,ora_db,STG,customer,2,region,Utf8,,\n"
-            "oracle,ora_db,STG,customer,3,updated_at,Datetime,,\n",
-        )
-    )
-    good = load_table_rules(
-        _write(
-            tmp_path,
-            "r2.csv",
-            "folder,table_name,dedup_columns,sort_order\n"
-            "oracle,customer,id|region,updated_at|id\n",
-        )
-    )
-    validate_rules_references(master, good)  # passes silently
-
-    bad = load_table_rules(
-        _write(
-            tmp_path,
-            "r3.csv",
-            "folder,table_name,dedup_columns,sort_order\n"
-            "oracle,customer,customr_id,id\n",
-        )
-    )
-    with pytest.raises(ValueError, match="customr_id"):
-        validate_rules_references(master, bad)
-
-    ghost = load_table_rules(
-        _write(
-            tmp_path,
-            "r4.csv",
-            "folder,table_name,dedup_columns,sort_order\noracle,nosuchtable,id,\n",
-        )
-    )
-    with pytest.raises(ValueError, match="not in schema master"):
-        validate_rules_references(master, ghost)
-
-
-def test_rules_with_sort(tmp_path):
-    """Rules loader carries parsed sort_spec; validate checks stripped names."""
-    master = load_schema_master(
-        _write(
-            tmp_path,
-            "ms.csv",
-            MASTER_HEADER + "etl,ora_db,STG,customer,1,updated_at,Datetime,,\n"
-            "etl,ora_db,STG,customer,2,custno,Int64,,\n"
-            "etl,ora_db,STG,customer,3,region,Utf8,,\n",
-        )
-    )
-
-    rules = load_table_rules(
-        _write(
-            tmp_path,
-            "rs.csv",
-            "folder,table_name,dedup_columns,sort_order\n"
-            "etl,customer,custno,updated_at-|custno\n",
-        )
-    )
-    assert rules is not None
-    assert rules["etl.customer"]["sort_spec"] == [
-        ("updated_at", "desc"),
-        ("custno", "asc"),
-    ]
-    assert rules["etl.customer"]["sort_cols"] == ["updated_at", "custno"]
-
-    validate_rules_references(master, rules)  # desc column passes
-
-    # typo AFTER the dash must name the stripped column, not 'custn-'
-    bad = load_table_rules(
-        _write(
-            tmp_path,
-            "rb.csv",
-            "folder,table_name,dedup_columns,sort_order\netl,customer,custno,custn-\n",
-        )
-    )
-    with pytest.raises(ValueError) as excinfo:
-        validate_rules_references(master, bad)
-    assert "'custn'" in str(excinfo.value) and "custn-" not in str(excinfo.value)
+        load_schema_master(bad)
 
 
 # ------------------------------------------------------------------ pending ledger

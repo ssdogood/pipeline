@@ -6,13 +6,19 @@ every failure path (exception, worker death, teardown) releases its slot;
 no module-global state can strand a held bit; a cap=1 gate is always
 re-acquirable after a failed task.
 
-The guarantee under test (both session seams):
-  * write_parquet._duckdb_session and storage.engine.create_session
-    attach a GC-driven abandonment backstop (weakref.finalize) — when the
-    last reference to a session disappears (abandonment, a worker thread
-    dying on BaseException, a teardown crash), the slot is released
-    WITHOUT vigilance. CPython's reference counting makes this effectively
-    deterministic at the abandonment moment.
+The guarantee under test (session seams):
+  * storage.engine.create_session attaches a GC-driven abandonment
+    backstop (weakref.finalize) — when the last reference to a session
+    disappears (abandonment, a worker thread dying on BaseException, a
+    teardown crash), the slot is released WITHOUT vigilance. CPython's
+    reference counting makes this effectively deterministic at the
+    abandonment moment.
+
+T-011 B-007 note: the second seam (write_parquet._duckdb_session) died
+with the owner override — stg now stores AS-IS and holds no session of
+its own; the gate guarantee rides the storage engine seam alone. The
+armour was repointed here, not weakened: every release path is still
+pinned through the seam that exists.
 
 Born pyright-STRICT (ratchet: new files join the strict list same batch).
 Hermetic: absolute tmp paths only (the J-068 lesson); cap=1 gates so a
@@ -28,10 +34,15 @@ from typing import Any
 from dpl.budget import policy as _budget_policy
 from dpl.budget.gate import SessionGate
 from dpl.connectors.session_pool import run_folder_tables
-from dpl.stg.lib import write_parquet as wp
 from dpl.storage.engine import DuckDBEngine
 
 CAP1 = {"duckdb": {"max_sessions": 1}}
+
+
+def _engine_session(scratch: Path) -> Any:
+    """A policy-bounded engine session - the seam that survived T-011 B-007."""
+    engine = DuckDBEngine()
+    return engine.create_session(scratch_dir=scratch, memory_limit=None, threads=None)
 
 
 def _observer(scratch: Path) -> SessionGate:
@@ -46,15 +57,19 @@ class TestAbandonmentReleases:
     def test_abandoned_write_parquet_session_is_reacquirable(
         self, tmp_path: Path
     ) -> None:
+        # T-011 B-007: the stg seam is gone - the same AC-011 wording is
+        # pinned through the engine seam (the only DuckDB session factory
+        # left on the stg path).
         scratch = tmp_path / "scratch"
-        con = wp._duckdb_session(CAP1, scratch)  # pyright: ignore[reportPrivateUsage]
+        house = Path(_budget_policy.house_scratch_root())
+        con = _engine_session(scratch)
         assert con.execute("SELECT 1").fetchone() == (1,)
-        assert _observer(scratch).held_count() == 1
+        assert _observer(house).held_count() == 1
         del con
         gc.collect()
-        assert _observer(scratch).held_count() == 0
+        assert _observer(house).held_count() == 0
         # the AC-011 wording, literally: a subsequent acquire at cap=1 succeeds
-        con2 = wp._duckdb_session(CAP1, scratch)  # pyright: ignore[reportPrivateUsage]
+        con2 = _engine_session(scratch)
         assert con2.execute("SELECT 1").fetchone() == (1,)
         con2.close()
 
@@ -81,9 +96,10 @@ class TestAbandonmentReleases:
         """The AC-011 scenario, end to end through the real pool: a task
         that opens a session then raises leaves ZERO held slots."""
         scratch = tmp_path / "scratch"
+        house = Path(_budget_policy.house_scratch_root())
 
         def task_fn(_conn: Any) -> dict[str, Any]:
-            con = wp._duckdb_session(CAP1, scratch)  # pyright: ignore[reportPrivateUsage]
+            con = _engine_session(scratch)
             con.close()
             raise RuntimeError("worker death mid-task")
 
@@ -106,16 +122,17 @@ class TestAbandonmentReleases:
             sleeper=lambda _s: None,
         )
         assert [o["status"] for o in outcomes] == ["failed", "failed"]
-        assert _observer(scratch).held_count() == 0
+        assert _observer(house).held_count() == 0
 
     def test_repeated_failure_paths_converge_to_zero(self, tmp_path: Path) -> None:
         """Convergence: five abandon cycles, zero stranded bits after each."""
         scratch = tmp_path / "scratch"
+        house = Path(_budget_policy.house_scratch_root())
         for _ in range(5):
-            con = wp._duckdb_session(CAP1, scratch)  # pyright: ignore[reportPrivateUsage]
+            con = _engine_session(scratch)
             del con
             gc.collect()
-            assert _observer(scratch).held_count() == 0
+            assert _observer(house).held_count() == 0
 
 
 class TestBackstopMechanics:
@@ -139,11 +156,12 @@ class TestExplicitCloseUnchanged:
         the abandonment backstop — so after the reference disappears the
         slot is back, whatever order the closes happen in."""
         scratch = tmp_path / "scratch"
-        con = wp._duckdb_session(CAP1, scratch)  # pyright: ignore[reportPrivateUsage]
+        house = Path(_budget_policy.house_scratch_root())
+        con = _engine_session(scratch)
         con.close()
         del con
         gc.collect()
-        assert _observer(scratch).held_count() == 0
+        assert _observer(house).held_count() == 0
 
     def test_double_release_is_a_safe_noop(self, tmp_path: Path) -> None:
         gate = _observer(tmp_path / "scratch")

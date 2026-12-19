@@ -116,8 +116,6 @@ def _neutralise(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(orx, "validate_secrets_layout", _noop)
     monkeypatch.setattr(orx, "load_schema_master", _empty_dict)
     monkeypatch.setattr(orx, "validate_master_vs_config", _noop)
-    monkeypatch.setattr(orx, "load_table_rules", _empty_dict)
-    monkeypatch.setattr(orx, "validate_rules_references", _noop)
 
 
 @pytest.fixture

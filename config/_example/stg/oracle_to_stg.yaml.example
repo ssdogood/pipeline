@@ -11,7 +11,7 @@
 #
 # SHAPE (T-010 B-006, J-063): the loader (_route_pipe) requires a
 # TOP-LEVEL `connections:` mapping — this file shows exactly that shape.
-# Registry CSVs (schema_master_*/table_rules_*) live in stg/extractors/,
+# Registry CSVs (schema_master_*) live in stg/extractors/,
 # one level DOWN from this file (see README.txt alongside).
 # ==============================================================================
 

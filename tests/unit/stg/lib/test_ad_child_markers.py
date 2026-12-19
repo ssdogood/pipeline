@@ -65,7 +65,6 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(adx, "resolve_environment", _resolve_env)
     monkeypatch.setattr(adx.pass_mgr, "init", _pass_init)
     monkeypatch.setattr(adx, "validate_master_vs_config", _nothing)
-    monkeypatch.setattr(adx, "validate_rules_references", _nothing)
 
 
 @pytest.fixture
@@ -143,11 +142,6 @@ def _fixed_master(master: dict[str, dict[str, Any]]) -> Any:
     return _load
 
 
-def _empty_rules(_p: object) -> dict[str, Any]:
-    """Typed load_table_rules stub (empty registry)."""
-    return {}
-
-
 def _ok_outcomes_stub() -> Any:
     """Contract-faithful run_folder_tables stub: one extracted outcome for
     'subd_users', invoked through the extractor's on_table_done callback
@@ -192,7 +186,6 @@ class TestAdChildMarkers:
             "load_schema_master",
             _fixed_master(_master(flags={"memberof": {"mv": "child"}})),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
         monkeypatch.setattr(adx, "run_folder_tables", _ok_outcomes_stub())
         cfg = _cfg(
             [_users_table(child_ids={"subd_users_memberof": "subd_users_memberof"})]
@@ -216,7 +209,6 @@ class TestAdChildMarkers:
             "load_schema_master",
             _fixed_master(_master(flags={"memberof": {"mv": "child"}})),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
         monkeypatch.setattr(adx, "run_folder_tables", _ok_outcomes_stub())
         cfg = _cfg([_users_table()])
         ctx = adx.prepare_run(cfg, settings)
@@ -237,7 +229,6 @@ class TestAdChildMarkers:
             "load_schema_master",
             _fixed_master(_master(flags={"memberof": {"mv": "child"}})),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
 
         def _stub(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
             return [{"status": "failed", "error": "boom", "attempts": 1}]
@@ -266,7 +257,6 @@ class TestChildIdsRefusalMatrix:
             "load_schema_master",
             _fixed_master(_master(flags={"memberof": {"mv": "child"}})),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
         cfg = _cfg(
             [
                 _users_table(
@@ -300,7 +290,6 @@ class TestChildIdsRefusalMatrix:
                 )
             ),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
         cfg = _cfg(
             [_users_table(child_ids={"subd_users_memberof": "subd_users_memberof"})]
         )
@@ -319,7 +308,6 @@ class TestChildIdsRefusalMatrix:
             "load_schema_master",
             _fixed_master(_master(flags={"memberof": {"mv": "child"}})),
         )
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
         cfg = _cfg([_users_table()])
         cfg["tables"][0]["child_ids"] = ["subd_users_memberof"]  # type: ignore[assignment]
         with pytest.raises(ValueError, match="must be a mapping"):
@@ -342,7 +330,6 @@ class TestChildIdsRefusalMatrix:
             "flags": {"member": {"mv": "child"}},
         }
         monkeypatch.setattr(adx, "load_schema_master", _fixed_master(master))
-        monkeypatch.setattr(adx, "load_table_rules", _empty_rules)
 
         sibling = _users_table(
             child_ids={"subd_users_groups_member": "subd_users_groups_member"}

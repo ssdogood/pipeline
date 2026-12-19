@@ -1,5 +1,9 @@
-"""dpl.stg.lib.registry — schema-master/table-rules/pending ledger
-cluster and extraction-config validators (T-002 B-007b).
+"""dpl.stg.lib.registry — schema-master/pending ledger cluster and
+extraction-config validators (T-002 B-007b).
+
+T-011 B-007 (owner override 2026-12-19): the table_rules CSV loader and
+its cross-validation are GONE — stg stores the source result set AS-IS;
+no dedup, no sort, no table rules (BR v0.3.1 R-008, DD-007).
 
 Registry CSV loaders, undocumented-columns ledger, folder/collision
 validation. Extraction-domain: stg owns the schema master (D3.2).
@@ -17,7 +21,7 @@ from pathlib import Path
 import yaml
 from schema import SchemaError
 
-from dpl.common.contract import CELL_SEPARATOR, parse_dedup_spec, parse_sort_spec
+from dpl.common.contract import CELL_SEPARATOR
 from dpl.env.loader import CONFIG_DIR
 from dpl.logging import get_run_logger
 
@@ -68,8 +72,6 @@ SCHEMA_MASTER_COLUMNS = [
     "description",
     "policy_flags",
 ]
-TABLE_RULES_COLUMNS = ["folder", "table_name", "dedup_columns", "sort_order"]
-
 PENDING_FILE = CONFIG_DIR / "_pending.yaml"
 
 
@@ -251,54 +253,11 @@ def load_schema_master(
     return master
 
 
-def load_table_rules(path: str | Path) -> dict | None:
-    """Load the curated table rules CSV. OPTIONAL (D3).
-
-    Missing file -> None (caller degrades visibly: no dedup/sort).
-    Malformed -> raises. Dedup cells reuse parse_dedup_spec grammar;
-    multi-value cells split on '|'.
-
-    Returns: { "<folder>.<table>" (lowercased) ->
-                 {"dedup": parsed_spec | None,
-                  "sort_cols": [col, ...],
-                  "raw_dedup": str} }
-    """
-    rows = _read_registry_csv(path, TABLE_RULES_COLUMNS, required=False)
-    if rows is None:
-        return None
-
-    rules: dict = {}
-    for lineno, (folder, table, dedup_cell, sort_cell) in rows:
-        key = f"{folder}.{table}".lower()
-        if key in rules:
-            raise ValueError(f"{path}:{lineno}: duplicate rules entry for '{key}'")
-
-        dedup_parsed = None
-        if dedup_cell:
-            spec = dedup_cell  # default: single token ('all'/'none')
-            if CELL_SEPARATOR in dedup_cell:
-                spec = [c for c in dedup_cell.split(CELL_SEPARATOR)]
-            elif dedup_cell.strip().lower() in ("all", "none"):
-                spec = dedup_cell.strip()
-            else:
-                spec = [dedup_cell.strip()]
-            dedup_parsed = parse_dedup_spec(spec)  # raises on typos
-
-        sort_spec = parse_sort_spec(sort_cell)
-
-        rules[key] = {
-            "dedup": dedup_parsed,
-            "sort_spec": sort_spec,
-            "sort_cols": [c for c, _d in sort_spec],
-            "raw_dedup": dedup_cell,
-        }
-
-    return rules
-
-
 def _reject_retired_keys(cfg: dict) -> None:
-    """Config keys that moved elsewhere (e.g. dedup -> table_rules_oracle_to_stg.csv)
-    must fail loudly if they reappear - silent ignore is drift."""
+    """Retired config keys must fail loudly if they reappear - silent
+    ignore is drift. T-011 B-007: dedup_columns has NO new home - the
+    owner ruled stg stores the source result set AS-IS (no dedup at
+    all); the key is simply retired."""
     offenders = [
         (i, k)
         for i, t in enumerate(cfg.get("tables", []))
@@ -309,8 +268,9 @@ def _reject_retired_keys(cfg: dict) -> None:
         detail = ", ".join(f"tables[{i}].{k}" for i, k in offenders)
         raise ValueError(
             f"retired config key(s) present: {detail}. "
-            f"These now live in the env folder's stg/extractors/table_rules_oracle_to_stg.csv - remove them "
-            f"from config yaml."
+            f"dedup_columns is retired (T-011 owner override 2026-12-19: "
+            f"stg stores the source result set as-is; no dedup, no sort) - "
+            f"remove it from config yaml."
         )
 
 
@@ -347,37 +307,6 @@ def refuse_legacy_registry_csvs(env_folder: Path) -> None:
             + f" found in {stg} - the contract places the registry CSVs in "
             f"{stg / 'extractors'}; move them there (the runtime and the "
             f"generator read from there)"
-        )
-
-
-def validate_rules_references(schema_master: dict, rules: dict | None) -> None:
-    """Every rules column (dedup keys, sort columns) must exist in the master.
-
-    Strict fail (D4) - typo'd rules stop the run BEFORE any connection opens.
-    A rules entry for a table absent from the master also raises: that pair
-    is unresolvable, not merely stale.
-    """
-    if not rules:
-        return
-    problems = []
-    for key, rule in rules.items():
-        entry = schema_master.get(key)
-        if entry is None:
-            problems.append(f"table_rules entry '{key}' not in schema master")
-            continue
-        available = set(entry["columns"])
-        mode = rule["dedup"]["mode"] if rule["dedup"] else "none"
-        if mode in ("include", "exclude"):
-            missing = [c for c in rule["dedup"]["columns"] if c not in available]
-            if missing:
-                problems.append(f"{key}: dedup column(s) {missing} not in master")
-        for c, _direction in rule["sort_spec"]:
-            if c not in available:
-                problems.append(f"{key}: sort column '{c}' not in master")
-
-    if problems:
-        raise ValueError(
-            "table_rules references unknown columns:\n  - " + "\n  - ".join(problems)
         )
 
 

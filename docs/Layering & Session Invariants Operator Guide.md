@@ -46,7 +46,7 @@ rejected at validation, so no configuration can ever exceed the ceiling).
 | Layer | Role | What it may NOT do |
 |---|---|---|
 | **stg** | Faithful landing only. Reads the query from the YAML file, sends it to the source database via the established connection, and writes whatever result set comes back as Parquet **as-is**, applying only the encryption, handing files directly to the storage writer without any manipulation. Lean and clean; no playing with the data. | No table rules. No dedup. No sort. No cleanse/casting/reorder. The schema-existence check MUST happen and MUST NOT be excluded (type lenience; next-day drift catch) — it is the one check stg keeps. |
-| **trf** | The one place where MEANING is decided. Dedup moves here — MANDATORY. Sort moves here — OPTIONAL (default off). Cleanse, casting, column reorder move here. Inherits the 1-session-per-table discipline. | Nothing structural: meaning lives here, nowhere else. |
+| **trf** | The meaning layer — its design is OUT OF SCOPE for this item (owner ruling 2026-12-19: decided at trf level). Per the owner's override: **no dedup at all** (dedup is removed, not moved); **sort is gone**; cleanse/casting/reorder, if any, are trf-level decisions. Inherits the 1-session-per-table discipline. | Nothing structural: whatever meaning is decided lives here, nowhere else. |
 | **dwh** | Lean: stream read/write. The verified-or-nothing row-count check stays. | No re-interpretation of data; it is the landing of decided meaning. |
 
 **Single-pass discipline (fleet-wide).** Every leg operates single-pass — a
@@ -57,7 +57,10 @@ merely forbidden: the failure class dies by construction, not by rule.
 In the target shape every table completes in ONE DuckDB session; the
 intermediate staging session does not exist. The movement of transforms out
 of stg into trf arrives with the transform-movement implementation; this
-document freezes the contract that movement must satisfy. Re-adding table
+document freezes the contract that movement must satisfy. *(Owner override
+2026-12-19: stg's transforms are REMOVED within this item — no dedup at all,
+sort gone, no cleanse/casting/reorder; stg stores as-is. What trf does, if
+anything, is a trf-level decision, outside this item.)* Re-adding table
 rules to stg later would be a documented violation of this contract, not an
 improvisation.
 
@@ -131,7 +134,7 @@ suffix is a backstop (see Troubleshooting).
 | `duckdb.max_sessions` | machine-wide concurrent-session cap (all legs share it) | 8 | **Guarded at startup**: cap < structural demand (2 × worst_case_sessions, interim) REFUSES the run instead of warning. Raising it shrinks per-session memory slices (the aggregate-memory trade-off still applies: per-session limit = RAM × budget% ÷ cap) |
 | `duckdb.budget_percent` | aggregate budget as % of machine RAM | 40 | 1–60; raising it enlarges per-session slices |
 | `duckdb.spill_per_session` | per-session spill ceiling | 8GB | aggregate on disk ≈ cap × this; a startup guard warns when cap × spill exceeds free scratch disk (advisory) |
-| the discipline multiplier | interim ×2 for stg | 2 | **Not a config knob — it is code** (one named constant, single source). It flips to 1 as an owner doctrine act when the transform movement lands; the guards and tripwire follow it automatically |
+| the discipline multiplier | interim ×2 for stg | 2 | **Not a config knob — it is code** (one named constant, single source). It flips to 1 as an owner doctrine act when the removal lands; the guards and tripwire follow it automatically |
 
 Settings live in `config/<environment>/settings.yaml` and are read at
 STARTUP; a running process is never reconfigured mid-run.
@@ -221,8 +224,8 @@ values** in the escalation bundle.
   ceiling follows it.
 - **Final rule (deferred):** the cap formula `cap ≥ Σ per-leg
   tables-in-flight` (no multiplier; slice = RAM × budget% ÷ cap) is
-  confirmed AFTER the transform-movement implementation lands. Due point:
-  confirmed after the transform-movement implementation (owner re-rules the
+  confirmed AFTER the removal implementation lands. Due point:
+  confirmed after the removal implementation (owner re-rules the
   final form).
 - **The flip is an owner doctrine act** — the owner re-rules; the change is
   applied as the one-constant edit it is; it is reviewed at the gate. The

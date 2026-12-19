@@ -11,8 +11,7 @@ extraction config. The placement rule is enforced by the validators:
   │                                    and _example/stg/). Copy, rename to a
   │                                    real pipe name, fill every REPLACE_ME.
   └── extractors/
-      ├── schema_master_<pipe>_to_stg.csv   <- REGISTRY DATA, one per pipe
-      └── table_rules_<pipe>_to_stg.csv     (headers: extractors/README.txt)
+      └── schema_master_<pipe>_to_stg.csv   <- REGISTRY DATA, one per pipe
 
   ONE LEVEL UP (config/<environment>/):
   ├── run.yaml          <- the pipes: list — every pipe name registered here,
@@ -27,12 +26,9 @@ HOW TO PRODUCE THE CSVs (per family):
       python -m dpl.stg.lib.generate_schemas
     It connects, introspects every table's columns, and writes
     schema_master_oracle_to_stg.csv with a "do not edit by hand" banner.
-    The table-rules CSV is OPTIONAL (no dedup/sort without it) and is
-    hand-curated — see extractors/README.txt for its exact format.
-  AD/LDAP pipe: HAND-PREPARE both — the generator has no AD introspection:
+  AD/LDAP pipe: HAND-PREPARE — the generator has no AD introspection:
     schema_master_ad_to_stg.csv: one row per extracted attribute, using
     the exact header in extractors/README.txt.
-    table_rules_ad_to_stg.csv: optional, same format as Oracle.
 
 CREDENTIALS — ENFORCED CONTRACT (see the worked example in the
 *.yaml.example files):

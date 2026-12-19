@@ -73,8 +73,6 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(mod.pass_mgr, "init", _pass_init)
         monkeypatch.setattr(mod, "load_schema_master", _empty_dict)
         monkeypatch.setattr(mod, "validate_master_vs_config", _nothing)
-        monkeypatch.setattr(mod, "load_table_rules", _empty_dict)
-        monkeypatch.setattr(mod, "validate_rules_references", _nothing)
     monkeypatch.setattr(adx, "load_schema_master", _ad_master)
 
 

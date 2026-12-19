@@ -1,5 +1,5 @@
-Schema master and table-rules CSVs live here (one pair per pipe):
-  schema_master_<pipe>_to_stg.csv, table_rules_<pipe>_to_stg.csv
+Schema master CSVs live here (one per pipe):
+  schema_master_<pipe>_to_stg.csv
 Pipe yamls live one level UP in stg/ - never here.
 
 EXACT FILE FORMATS (headers are validated - the loader rejects a wrong
@@ -14,11 +14,3 @@ schema_master_<pipe>_to_stg.csv
   "do not edit by hand" banner) - never hand-write. AD/LDAP pipes: the
   generator has no AD introspection - HAND-PREPARE this file using the
   header above, one row per attribute you extract.
-
-table_rules_<pipe>_to_stg.csv   (OPTIONAL - absent file = no dedup/sort)
-  header row (verbatim):
-    folder, table_name, dedup_columns, sort_order
-  One row per table needing dedup or sort. dedup_columns: column name(s)
-  separated by '|', or 'all'/'none'. sort_order: e.g. 'col1 asc|col2 desc'.
-  Table must appear in the schema master - unknown tables/columns fail
-  loudly at prepare.

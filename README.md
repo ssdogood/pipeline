@@ -227,13 +227,6 @@ Per-extractor config. Defines connections, tables to extract, and folder destina
 
 Single source of truth for column definitions. Regenerate with generate_schemas --force after changing config. Tables in schema master must match config exactly.
 
-### table_rules_*.csv
-
-Curated deduplication and sort rules. Per-table settings for:
-
-* Dedup columns (all, none, or specific columns)
-* Sort order (column_name- for descending)
-
 ### settings.*.yaml
 
 Global runtime settings: batch sizes, compression, memory limits, and path roots. Machine-specific variants (laptop/prod) override defaults.

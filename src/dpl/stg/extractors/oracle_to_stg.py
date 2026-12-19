@@ -69,12 +69,10 @@ from dpl.stg.lib.layout import write_manifest
 from dpl.stg.lib.registry import (
     FAILURE_STATUSES,
     load_schema_master,
-    load_table_rules,
     refuse_legacy_registry_csvs,
     table_collision_check,
     validate_config_folders,
     validate_master_vs_config,
-    validate_rules_references,
 )
 from dpl.stg.lib.write_parquet import ParquetWriter, classify_session_error
 
@@ -94,15 +92,15 @@ CONFIG_FILE = "<env-folder>/stg/oracle_to_stg.yaml"
 SETTINGS_FILE = "<env-folder>/settings.yaml"
 
 # Registry files for THIS extractor, one set per extractor:
-# the schema master is generator-owned (dpl.stg.lib.generate_schemas),
-# the table rules CSV is hand-maintained. They are NOT merged with
-# any other extractor's registries.
+# the schema master is generator-owned (dpl.stg.lib.generate_schemas).
+# They are NOT merged with any other extractor's registries.
+# T-011 B-007 (owner override 2026-12-19): the table_rules CSV is GONE
+# - stg stores the source result set AS-IS (no dedup, no sort, no rules).
 # PT-040 4f: registry paths resolved from the ACTIVE env folder at
 # call time (the constants remain as documentation hints only).
 # T-010 B-005 (J-085): the contracted home is stg/extractors/ - the
 # hints match the runtime resolvers below (owner ruling 2026-12-17/18).
 MASTER_AUTO = "<env-folder>/stg/extractors/schema_master_oracle_to_stg.csv"
-RULES_CSV = "<env-folder>/stg/extractors/table_rules_oracle_to_stg.csv"
 
 
 def _master_auto() -> str:
@@ -111,15 +109,6 @@ def _master_auto() -> str:
         / "stg"
         / "extractors"
         / "schema_master_oracle_to_stg.csv"
-    )
-
-
-def _rules_csv() -> str:
-    return str(
-        resolve_environment().folder
-        / "stg"
-        / "extractors"
-        / "table_rules_oracle_to_stg.csv"
     )
 
 
@@ -239,21 +228,6 @@ def _declared_schema_for(
     return {col: resolve_dtype(dt) for col, dt in entry["columns"].items()}
 
 
-def _rules_for(rules: dict | None, folder: str, table_name: str) -> dict:
-    """Fetch the rules entry for one table; empty entry when absent.
-
-    A table with no row in table_rules.csv simply runs with no dedup and
-    no sort (silent degradation, by design - validated up front by
-    validate_rules_references so a typo'd table name never reaches here).
-    """
-    if rules is None:
-        return {"raw_dedup": None, "sort_spec": []}
-    return rules.get(
-        f"{folder}.{table_name}".lower(),
-        {"raw_dedup": None, "sort_spec": []},
-    )
-
-
 def _utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -265,7 +239,6 @@ def _task_for(
     load_date: date,
     force: bool,
     schema_master: dict | None,
-    rules: dict | None,
     run_id: str,
     pos: int | None = None,
     total: int | None = None,
@@ -354,9 +327,6 @@ def _task_for(
         # through the worker's normal attempt-exhaustion path (email +
         # failed status + continue-on-failure). No bespoke retry here -
         # the ONE retry lives in the existing health gate.
-        rule = _rules_for(rules, folder, table_name)
-        dedup_parsed = rule.get("dedup")
-        sort_spec = rule.get("sort_spec") or []
 
         # PT-046 C3: bound BEFORE the block so static checkers never
         # see a possibly-unbound name (close() always assigns; the
@@ -367,9 +337,6 @@ def _task_for(
             source=folder,
             table=table_name.lower(),
             load_date=load_date,
-            transforms=cfg.get("transforms", {}),
-            dedup_columns=dedup_parsed,
-            sort_spec=sort_spec,
             run_id=run_id,
         ) as w:
             for df in iter_batches(
@@ -388,10 +355,9 @@ def _task_for(
                 f"{folder}.{table_name} - close() was not called?"
             )
         tlog.info(
-            "completed (%d rows, %.1fs%s)",
+            "completed (%d rows, %.1fs)",
             wstats.get("rows_read", 0),
             time.time() - start,
-            ", sorted" if wstats.get("sort_columns") else "",
         )
         return _build_stats(
             table_cfg,
@@ -420,7 +386,7 @@ def prepare_run(
 ) -> dict[str, Any]:
     """Run head carved out of extract_all (Phase 4 C1).
 
-    Guards, vault init, master/rules load and validation, table
+    Guards, vault init, master load and validation, table
     selection, folder grouping - everything that must happen BEFORE
     any connection opens. The wrapper (C2) calls this once per pipe,
     then schedules folders via extract_folder; extract_all calls both,
@@ -462,8 +428,6 @@ def prepare_run(
     # --- master CSV: load once, cross-check against config, then it rules ---
     schema_master = load_schema_master(_master_auto())
     validate_master_vs_config(cfg, schema_master, SOURCE_TYPE)
-    rules = load_table_rules(_rules_csv())
-    validate_rules_references(schema_master, rules)
 
     rlog.info("schema master loaded: %d table(s)", len(schema_master))
 
@@ -650,7 +614,6 @@ def prepare_run(
         "started_at": started_at,
         "by_folder": by_folder,
         "schema_master": schema_master,
-        "rules": rules,
         "paused_override": paused_override,
         "ignore_schedule": ignore_schedule,
     }
@@ -801,7 +764,6 @@ def extract_folder(
                 load_date,
                 force,
                 ctx["schema_master"],
-                ctx["rules"],
                 run_id,
                 pos=pos,
                 total=total_tables,

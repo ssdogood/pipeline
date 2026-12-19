@@ -78,8 +78,6 @@ def neutral(monkeypatch, tmp_path):
         monkeypatch.setattr(mod.pass_mgr, "init", lambda _e: None)
         monkeypatch.setattr(mod, "load_schema_master", lambda _p: {})
         monkeypatch.setattr(mod, "validate_master_vs_config", lambda *a, **k: None)
-        monkeypatch.setattr(mod, "load_table_rules", lambda _p: {})
-        monkeypatch.setattr(mod, "validate_rules_references", lambda *a, **k: None)
 
 
 def _names(ctx):

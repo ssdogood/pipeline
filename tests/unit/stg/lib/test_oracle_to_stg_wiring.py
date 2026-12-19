@@ -115,8 +115,6 @@ def neutral(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(orx.pass_mgr, "init", _pass_init)
     monkeypatch.setattr(orx, "load_schema_master", _empty_dict)
     monkeypatch.setattr(orx, "validate_master_vs_config", _nothing)
-    monkeypatch.setattr(orx, "load_table_rules", _empty_dict)
-    monkeypatch.setattr(orx, "validate_rules_references", _nothing)
 
 
 def _stats_task(tbl: dict[str, Any]) -> Callable[[Any], Any]:

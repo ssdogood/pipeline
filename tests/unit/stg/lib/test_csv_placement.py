@@ -2,8 +2,9 @@
 """T-010 B-005 (J-085): the registry-CSV placement contract.
 
 Owner ruling 2026-12-17/18 (IMPL-005): ``stg/extractors/`` IS the home
-for the schema-master and table-rules CSVs; the stale side was the
-generator default + doc/default messages. This file pins the CONTRACT
+for the schema-master CSVs; the stale side was the generator default +
+doc/default messages. (T-011 B-007: the table-rules CSVs are GONE -
+owner override, stg stores AS-IS.) This file pins the CONTRACT
 end to end so the placement can never drift silently again:
 
   * every runtime resolver (oracle + ad extractors, the wrapper's pipe
@@ -39,17 +40,15 @@ class TestResolverParity:
         assert orx._master_auto().endswith(  # pyright: ignore[reportPrivateUsage]
             "stg/extractors/schema_master_oracle_to_stg.csv"
         )
-        assert orx._rules_csv().endswith(  # pyright: ignore[reportPrivateUsage]
-            "stg/extractors/table_rules_oracle_to_stg.csv"
-        )
+        # T-011 B-007: the table_rules resolver is GONE (owner override -
+        # stg stores AS-IS; no dedup, no sort, no table rules)
 
     def test_ad_resolvers_point_at_extractors(self) -> None:
         assert adx._master_auto().endswith(  # pyright: ignore[reportPrivateUsage]
             "stg/extractors/schema_master_ad_to_stg.csv"
         )
-        assert adx._rules_csv().endswith(  # pyright: ignore[reportPrivateUsage]
-            "stg/extractors/table_rules_ad_to_stg.csv"
-        )
+        # T-011 B-007: the table_rules resolver is GONE (owner override -
+        # stg stores AS-IS; no dedup, no sort, no table rules)
 
     def test_generator_default_points_at_extractors(self) -> None:
         assert gs.default_master_out().endswith(
